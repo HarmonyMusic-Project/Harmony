@@ -7,6 +7,7 @@ import {
 	Slider,
 	SliderFilledTrack,
 	SliderThumb,
+	Show,
 	SliderTrack,
 	Spacer,
 	Spinner,
@@ -14,12 +15,11 @@ import {
 } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom } from 'jotai';
-import Image from 'next/image';
+import Image from '../general/FadeImage';
 import { memo, useEffect, useRef } from 'react';
 import {
 	MdClose,
 	MdDownload,
-	MdFavoriteBorder,
 	MdPause,
 	MdPlayArrow,
 	MdRepeat,
@@ -29,7 +29,8 @@ import {
 	MdVolumeOff,
 	MdVolumeUp
 } from 'react-icons/md';
-import { getImageUrl } from 'src/util/api';
+import { api, getImageUrl } from 'src/util/api';
+import { EntityLink } from '../pages/EntityLinks';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
@@ -53,13 +54,25 @@ export default memo(function Controls() {
 	const handleVolumeChange = (value: number) => {
 		setMediaControls({
 			...(mediaControls ?? defaultMediaControls),
-			isMuted: false
-		});
-		setMediaControls({
-			...(mediaControls ?? defaultMediaControls),
+			isMuted: false,
 			volume: value / 100
 		});
 	};
+
+	const loopButton = (
+		<IconButton
+			icon={mediaControls?.isLooping ? <MdRepeatOn fontSize='24px' /> : <MdRepeat fontSize='24px' />}
+			aria-label='Toggle Loop'
+			aria-pressed={!!mediaControls?.isLooping}
+			onClick={() =>
+				setMediaControls({
+					...(mediaControls ?? defaultMediaControls),
+					isLooping: !mediaControls?.isLooping
+				})
+			}
+			isDisabled={!isHost}
+		/>
+	);
 
 	return (
 		<AnimatePresence mode='popLayout'>
@@ -96,6 +109,7 @@ export default memo(function Controls() {
 								<Flex
 									w={discordActivityStatus.isOverlay ? '100%' : undefined}
 									key={currentMedia.id}
+									maxW={discordActivityStatus.isOverlay ? undefined : { base: '100%', md: '32%' }}
 									as={motion.div}
 									gap='12px'
 									alignItems='center'
@@ -116,18 +130,20 @@ export default memo(function Controls() {
 										referrerPolicy='no-referrer'
 										unoptimized
 									/>
-									<Flex gap='4px' direction='column'>
-										<Heading size={discordActivityStatus.isOverlay ? 'xs' : 'md'}>
+									<Flex gap='4px' direction='column' minW={0}>
+										<Heading size={discordActivityStatus.isOverlay ? 'xs' : 'md'} noOfLines={2}>
 											{currentMedia.name}
 										</Heading>
-										<Text fontSize={discordActivityStatus.isOverlay ? 'sm' : undefined}>
-											{currentMedia.album && `${currentMedia.album.name} - `}
-											{currentMedia.artist.name}
+										<Text fontSize={discordActivityStatus.isOverlay ? 'sm' : undefined} noOfLines={1}>
+											{currentMedia.album && (
+												<>
+													<EntityLink id={currentMedia.album.id}>{currentMedia.album.name}</EntityLink>
+													{' - '}
+												</>
+											)}
+											<EntityLink id={currentMedia.artist.id ?? ''}>{currentMedia.artist.name}</EntityLink>
 										</Text>
 									</Flex>
-									{!discordActivityStatus.isOverlay && (
-										<IconButton icon={<MdFavoriteBorder fontSize='24px' />} aria-label='Favorite' />
-									)}
 									{discordActivityStatus.isOverlay && <Spacer />}
 								</Flex>
 							</AnimatePresence>
@@ -136,10 +152,15 @@ export default memo(function Controls() {
 									gap='10px'
 									w='100%'
 									position={['relative', 'relative', 'absolute']}
+									// The row spans the whole bar to centre the buttons, so it must not swallow clicks
+									// meant for the song info (artist and album links) underneath it.
+									pointerEvents={['auto', 'auto', 'none']}
+									sx={{ '& > button': { pointerEvents: 'auto' } }}
 									alignItems='center'
 								>
 									<Spacer />
 
+									<Show below='sm'>{loopButton}</Show>
 									<IconButton
 										icon={<MdSkipPrevious fontSize='24px' />}
 										aria-label='Previous'
@@ -182,6 +203,14 @@ export default memo(function Controls() {
 											}
 										}}
 									/>
+									<Show below='sm'>
+										<IconButton
+											icon={<MdClose fontSize='24px' />}
+											aria-label='Close'
+											onClick={() => setCurrentMedia(null)}
+											isDisabled={!isHost}
+										/>
+									</Show>
 									<Spacer />
 								</Flex>
 							)}
@@ -200,9 +229,10 @@ export default memo(function Controls() {
 									)}
 								</AnimatePresence>
 								<Flex gap='10px' alignItems='center'>
-									<Flex w='200px' gap='20px'>
+									<Flex w={{ base: 'auto', lg: '200px' }} gap='20px'>
 										<Slider
 											aria-label='volume'
+											display={{ base: 'none', lg: 'block' }}
 											colorScheme='gray'
 											defaultValue={(mediaControls?.volume ?? 100) * 100}
 											onChange={handleVolumeChange}
@@ -230,34 +260,19 @@ export default memo(function Controls() {
 											aria-label='Volume'
 										/>
 									</Flex>
-									<IconButton
-										icon={
-											mediaControls?.isLooping ? (
-												<MdRepeatOn fontSize='24px' />
-											) : (
-												<MdRepeat fontSize='24px' />
-											)
-										}
-										aria-label='Toggle Loop'
-										onClick={() =>
-											setMediaControls({
-												...(mediaControls ?? defaultMediaControls),
-												isLooping: !mediaControls?.isLooping
-											})
-										}
-										isDisabled={!isHost}
-									/>
+									{loopButton}
 									<IconButton
 										icon={<MdDownload fontSize='24px' />}
 										aria-label='Download'
-										onClick={async () => {
-											const url = `https://harmony-streaming.tnfangel.com/stream?dl=1&videoURL=https://www.youtube.com/watch?v=${encodeURIComponent(currentMedia.id)}`;
-											if (typeof window !== 'undefined' && window.discordSDK) {
-												window.discordSDK.commands.openExternalLink({ url });
-											} else {
-												open(url);
-											}
-										}}
+										onClick={() => {
+										const filename = `${currentMedia.artist.name} - ${currentMedia.name}`;
+										const url = api.getDownloadURL(currentMedia.id, filename);
+										if (typeof window !== 'undefined' && window.discordSDK) {
+											window.discordSDK.commands.openExternalLink({ url });
+										} else {
+											open(url);
+										}
+									}}
 									/>
 									<IconButton
 										icon={<MdClose fontSize='24px' />}

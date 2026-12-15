@@ -15,10 +15,11 @@ import {
 	Tabs,
 	Text
 } from '@chakra-ui/react';
-import { AnimatePresence, animate, motion, useMotionValue, useTransform } from 'framer-motion';
+import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { useAtom } from 'jotai';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { MdContentCopy } from 'react-icons/md';
+import { useScrollFade } from '../../hooks/useScrollFade';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
@@ -144,6 +145,111 @@ function parseSyncedLyrics(lyrics: string[]): SyncedLyric[] {
 		}));
 }
 
+// The soft highlight that travels along the line being sung (same look as before: a faint, feathered bar).
+const SWEEP_BAND = 'linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF40 45%, #FFFFFF30 50%, #FFFFFF00 100%)';
+
+const isBlankText = (text: string) =>
+	text === undefined ||
+	text === null ||
+	text.split('').length === 0 ||
+	text.replace(/[\s\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]/g, '') === '';
+
+type LyricState = 'active' | 'past' | 'future';
+
+const lineState = (index: number, current: number): LyricState =>
+	current >= 0 && index === current ? 'active' : current >= 0 && index < current ? 'past' : 'future';
+
+/** One lyric line. Memoized, so a tick of playback time re-renders only the lines whose state changed. */
+const LyricLine = memo(function LyricLine({
+	index,
+	text,
+	timestamp,
+	state,
+	isHost,
+	sweepX,
+	setRef,
+	onSeek
+}: Readonly<{
+	index: number;
+	text: string;
+	timestamp: number;
+	state: LyricState;
+	isHost: boolean;
+	sweepX: MotionValue<string>;
+	setRef: (index: number, element: HTMLDivElement | null) => void;
+	onSeek: (timestamp: number) => void;
+}>) {
+	const isActive = state === 'active';
+	const isPast = state === 'past';
+	const ref = useCallback((element: HTMLDivElement | null) => setRef(index, element), [index, setRef]);
+
+	return (
+		<motion.div
+			ref={ref}
+			initial={{ opacity: 0, y: 20 }}
+			animate={{
+				opacity: isActive ? 1 : isPast ? 0.8 : 0.5,
+				y: 0,
+				scaleY: isActive ? 1.06 : 1,
+				color: isActive ? '#FFFFFF' : isPast ? '#CCCCCC' : '#979797'
+			}}
+			transition={{ duration: 0.3, ease: 'easeOut' }}
+			style={{ transformOrigin: 'left center', width: '100%' }}
+		>
+			<Box
+				position='relative'
+				py='8px'
+				px='5px'
+				borderRadius='4px'
+				bg={isActive ? '#FFFFFF20' : 'transparent'}
+				backdropFilter={isActive ? 'blur(10px)' : 'none'}
+				transition='all 0.3s ease'
+				overflow='hidden'
+				cursor={isHost ? 'pointer' : 'default'}
+				onClick={() => onSeek(timestamp)}
+				_hover={{ bg: isActive ? '#FFFFFF30' : '#FFFFFF10' }}
+			>
+				{isActive && isBlankText(text) ? (
+					<Fade in unmountOnExit>
+						<Center py='4px'>
+							<LogoIcon width='auto' height='20px' color='#FFFFFF' />
+						</Center>
+					</Fade>
+				) : (
+					<Text
+						fontSize={isActive ? '18px' : '16px'}
+						fontWeight={isActive ? 'bold' : 'normal'}
+						wordBreak='break-word'
+						overflowWrap='break-word'
+						whiteSpace='pre-wrap'
+						maxW='100%'
+						w='100%'
+						mr='6px'
+						position='relative'
+						zIndex={2}
+					>
+						{text}
+					</Text>
+				)}
+				{/* The sweep across the line being sung; only the active line has one. */}
+				{isActive && (
+					<Box
+						as={motion.div}
+						position='absolute'
+						top='0'
+						left='0'
+						h='100%'
+						w='6%'
+						zIndex={1}
+						style={{ x: sweepX, background: SWEEP_BAND, willChange: 'transform' }}
+					/>
+				)}
+			</Box>
+		</motion.div>
+	);
+});
+
+
 const SyncedLyrics = memo(function SyncedLyrics({
 	lyrics,
 	currentMedia
@@ -155,16 +261,16 @@ const SyncedLyrics = memo(function SyncedLyrics({
 	const [isHost] = useAtom(isHostAtom);
 	const [mediaControls] = useAtom(mediaControlsAtom);
 
-	const handleLyricClick = (timestamp: number) => {
-		if (!isHost) return;
-		window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds: timestamp } }));
-	};
-
-	const isBlank = (text: string) =>
-		text === undefined ||
-		text === null ||
-		text.split('').length === 0 ||
-		text.replace(/[\s\u00A0\u1680\u180E\u2000-\u200D\u202F\u205F\u3000\uFEFF]/g, '') === '';
+	const handleLyricClick = useCallback(
+		(timestamp: number) => {
+			if (!isHost) return;
+			window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds: timestamp } }));
+		},
+		[isHost]
+	);
+	const setLineRef = useCallback((index: number, element: HTMLDivElement | null) => {
+		lineRefs.current[index] = element;
+	}, []);
 
 	useEffect(() => {
 		if (lyrics.length === 0) return;
@@ -232,13 +338,8 @@ const SyncedLyrics = memo(function SyncedLyrics({
 	}, [currentLineIndex]);
 
 	const progressValue = useMotionValue(0);
-	const gradient = useTransform(progressValue, (p) => {
-		const percent = p * 100;
-		const fadeWidth = 2;
-		const leftFade = Math.max(0, percent - fadeWidth);
-		const rightFade = Math.min(100, percent + fadeWidth);
-		return `linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF40 ${leftFade}%, #FFFFFF30 ${percent}%, #FFFFFF00 ${rightFade}%, #FFFFFF00 100%)`;
-	});
+	// The band is 6% of the line wide; sliding it by a percentage of its own width puts its centre at `p`.
+	const sweepX = useTransform(progressValue, (p) => `${p * 1666.67 - 50}%`);
 
 	const isPlaying = mediaControls?.isPlaying ?? false;
 
@@ -278,98 +379,19 @@ const SyncedLyrics = memo(function SyncedLyrics({
 				maskMode: 'alpha'
 			}}
 		>
-			{lyrics.map((lyric, index) => {
-				const isActive = currentLineIndex >= 0 && index === currentLineIndex;
-				const isPast = currentLineIndex >= 0 && index < currentLineIndex;
-				const isFuture = currentLineIndex < 0 || index > currentLineIndex;
-
-				return (
-					<motion.div
-						ref={(el) => {
-							lineRefs.current[index] = el as HTMLDivElement | null;
-						}}
-						key={`${index}-${lyric.text}`}
-						initial={{ opacity: 0, y: 20 }}
-						animate={{
-							opacity: isActive ? 1 : isPast ? 0.8 : 0.5,
-							y: 0,
-							scaleY: isActive ? 1.06 : 1,
-							color: isActive ? '#FFFFFF' : isPast ? '#CCCCCC' : '#979797'
-						}}
-						transition={{
-							duration: 0.3,
-							ease: 'easeOut'
-						}}
-						style={{
-							transformOrigin: 'left center',
-							width: '100%'
-						}}
-					>
-						<Box
-							position='relative'
-							py='8px'
-							px='5px'
-							borderRadius='4px'
-							bg={isActive ? '#FFFFFF20' : 'transparent'}
-							backdropFilter={isActive ? 'blur(10px)' : 'none'}
-							transition='all 0.3s ease'
-							overflow='hidden'
-							cursor={isHost ? 'pointer' : 'default'}
-							onClick={() => handleLyricClick(lyric.timestamp)}
-							_hover={{
-								bg: isActive ? '#FFFFFF30' : '#FFFFFF10'
-							}}
-						>
-							{isActive && isBlank(lyric.text) ? (
-								<Fade in unmountOnExit>
-									<Center py='4px'>
-										<LogoIcon width='auto' height='20px' color='#FFFFFF' />
-									</Center>
-								</Fade>
-							) : (
-								<Text
-									fontSize={isActive ? '18px' : '16px'}
-									fontWeight={isActive ? 'bold' : 'normal'}
-									wordBreak='break-word'
-									overflowWrap='break-word'
-									whiteSpace='pre-wrap'
-									maxW='100%'
-									w='100%'
-									mr='6px'
-									position='relative'
-									zIndex={2}
-								>
-									{lyric.text}
-								</Text>
-							)}
-							{isActive &&
-								(() => {
-									const nextTime = lyric.nextTimestamp ?? (currentMedia?.duration || 2);
-									const duration = nextTime - lyric.timestamp;
-									const rawProgress = (currentSeconds - lyric.timestamp) / duration;
-									const progress = Math.max(0, Math.min(1, rawProgress));
-									const percent = progress * 100;
-									const fadeWidth = 2;
-									const leftFade = Math.max(0, percent - fadeWidth);
-									const rightFade = Math.min(100, percent + fadeWidth);
-									return (
-										<Box
-											as={motion.div}
-											position='absolute'
-											top='0'
-											left='0'
-											h='100%'
-											style={{ background: gradient }}
-											transition='background 0.1s linear'
-											width='100%'
-											zIndex={1}
-										/>
-									);
-								})()}
-						</Box>
-					</motion.div>
-				);
-			})}
+			{lyrics.map((lyric, index) => (
+				<LyricLine
+					key={`${index}-${lyric.text}`}
+					index={index}
+					text={lyric.text}
+					timestamp={lyric.timestamp}
+					state={lineState(index, currentLineIndex)}
+					isHost={isHost}
+					sweepX={sweepX}
+					setRef={setLineRef}
+					onSeek={handleLyricClick}
+				/>
+			))}
 
 			<Box h='50vh' />
 		</Flex>
@@ -497,6 +519,8 @@ const Related = memo(function Related({ query }: Readonly<{ query?: string }>) {
 });
 
 export default memo(function LeftMenu() {
+	// Top edge only fades once scrolled, so the "Now playing" row isn't dimmed at rest.
+	const playlistFade = useScrollFade({ axis: 'y', fade: 36 });
 	const [currentMedia] = useAtom(currentMediaAtom);
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
@@ -508,16 +532,21 @@ export default memo(function LeftMenu() {
 					as={motion.div}
 					p='20px'
 					pb='10px'
-					pl={['20px', '20px', '10px']}
+					pl={{ base: '20px', lg: '10px' }}
 					h='100%'
-					w={['100%', '100%', '500px']}
-					minW={['100%', '100%', '500px']}
+					w={{ base: '100%', lg: '420px', xl: '500px' }}
+					minW={{ base: '100%', lg: '420px', xl: '500px' }}
 					initial={{ x: 10, opacity: 0 }}
 					animate={{ x: 0, opacity: 1 }}
 					exit={{ x: 10, opacity: 0 }}
 				>
 					<Tabs
 						isManual
+						isLazy
+						display='flex'
+						flexDirection='column'
+						overflow='hidden'
+						minH={0}
 						w='100%'
 						h='100%'
 						p='10px'
@@ -530,7 +559,7 @@ export default memo(function LeftMenu() {
 						alignItems='center'
 						backdropFilter='blur(5px)'
 					>
-						<TabList w='100%'>
+						<TabList w='100%' position='relative' pb='4px'>
 							<Tab>Playlist</Tab>
 							<Tab isDisabled={!currentMedia}>Lyrics</Tab>
 							<Tab isDisabled={!currentMedia}>Related</Tab>
@@ -543,10 +572,18 @@ export default memo(function LeftMenu() {
 									})
 								}
 							/>
+							<TabIndicator bottom={0} height='2px' bg='white' borderRadius='1px' />
 						</TabList>
-						<TabIndicator mt='2px' px='2px' height='2px' bg='white' borderRadius='1px' />
-						<TabPanels h='100%' w='100%'>
-							<TabPanel h='100%' w='100%' pb='40px' overflowY='auto'>
+						<TabPanels flex='1' minH={0} w='100%'>
+							<TabPanel
+								h='100%'
+								w='100%'
+								pb='40px'
+								overflowY='auto'
+								ref={playlistFade.ref}
+								onScroll={playlistFade.onScroll}
+								style={playlistFade.style}
+							>
 								<Flex direction='column'>
 									<Playlist />
 									<UpNext />

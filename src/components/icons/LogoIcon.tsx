@@ -1,6 +1,9 @@
-export default function LogoIcon(props: Readonly<any>) {
+export default function LogoIcon({ width, ...props }: Readonly<any>) {
+	// width='auto' is not a valid SVG length; omit it so the viewBox scales from the height.
+	const sizing = width && width !== 'auto' ? { width } : {};
+
 	return (
-		<svg width='28px' height='42px' viewBox='0 0 28 42' fill='currentColor' {...props}>
+		<svg height='42px' viewBox='0 0 28 42' fill='currentColor' {...sizing} {...props}>
 			<path
 				d='M9.17736 41.2245C6.65359 41.2245 4.49308 40.3275 2.69585 38.5335C0.898617 36.7394 0 34.5828 0 32.0635C0 29.5442 0.898617 27.3876 2.69585 25.5936C4.49308 23.7995 6.65359 22.9025 9.17736 22.9025C10.0569 22.9025 10.8694 23.0075 11.6151 23.2174C12.3608 23.4274 13.0532 23.6278 13.7415 24.0476V2.47863C13.7415 1.27933 14.9394 0.449201 16.0623 0.870303L26.3684 4.7351C27.0389 4.98651 27.483 5.62741 27.483 6.34342V10.4303C27.483 11.6223 26.2986 12.452 25.1783 12.0446L20.3404 10.2854C19.2202 9.87799 18.0357 10.7076 18.0357 11.8996V32.2066C18.0357 34.7259 17.4561 36.7394 15.6589 38.5335C13.8616 40.3275 11.7011 41.2245 9.17736 41.2245Z'
 				fill='white'

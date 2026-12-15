@@ -1,0 +1,128 @@
+'use client';
+
+import { Box, Button, Flex, Heading, Text } from '@chakra-ui/react';
+import Image from '../general/FadeImage';
+import { useMemo } from 'react';
+import { MdPlayArrow, MdRadio, MdShuffle } from 'react-icons/md';
+import { useSetAtom } from 'jotai';
+import { useEffect } from 'react';
+import { pageImageAtom } from '../../atoms/PageImageAtom';
+import { useQueueActions } from '../../hooks/useQueueActions';
+import { useScrollFade } from '../../hooks/useScrollFade';
+import type { ArtistPageData } from '../../types/pages';
+import { getImageUrl } from '../../util/api';
+import { trackToMedia } from '../../util/trackToMedia';
+import ShelfSection from '../layout/home/ShelfSection';
+import { BackButton, Expandable, Section } from './PageParts';
+import TrackTable from './TrackTable';
+
+export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>) {
+	const setPageImage = useSetAtom(pageImageAtom);
+	useEffect(() => {
+		setPageImage(data.thumbnail || null);
+		return () => setPageImage(null);
+	}, [data.thumbnail, setPageImage]);
+	const { playMedia } = useQueueActions();
+	const fade = useScrollFade<HTMLDivElement>({ axis: 'y', fade: 36 });
+
+	const fallback = useMemo(() => ({ artists: [{ id: data.id, name: data.name }] }), [data.id, data.name]);
+	const media = useMemo(() => data.topSongs.map((t) => trackToMedia(t, fallback)), [data.topSongs, fallback]);
+	const stats = [data.subscribers && `${data.subscribers} subscribers`, data.monthly].filter(Boolean).join(' • ');
+
+	return (
+		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' minW={0} overflowY='auto' px={{ base: '14px', md: '20px' }} pt={{ base: '12px', md: '4px' }} pb='40px'>
+			{/* Hero: the wide banner with the name, numbers and actions over a darkening gradient. */}
+			<Box position='relative' h='clamp(260px, 42vh, 420px)' overflow='hidden' borderRadius='16px' bg='#FFFFFF10'>
+				{data.banner && (
+					<Image
+						src={getImageUrl(data.banner)}
+						alt=''
+						fill
+						priority
+						style={{ objectFit: 'cover', objectPosition: 'center 25%' }}
+						referrerPolicy='no-referrer'
+						unoptimized
+					/>
+				)}
+				<Box position='absolute' inset={0} bg='linear-gradient(to bottom, #00000066 0%, transparent 35%, #000000E6 100%)' />
+
+				<Box position='absolute' top={{ base: '12px', md: '16px' }} left={{ base: '12px', md: '16px' }}>
+					<BackButton floating />
+				</Box>
+
+				<Flex
+					position='absolute'
+					left={0}
+					right={0}
+					bottom={0}
+					direction='column'
+					gap='12px'
+					px={{ base: '16px', md: '28px' }}
+					pb={{ base: '16px', md: '24px' }}
+				>
+					<Heading size={{ base: '2xl', md: '4xl' }} textShadow='0 2px 16px #000000AA' noOfLines={2}>
+						{data.name}
+					</Heading>
+					{stats && (
+						<Text fontSize='sm' opacity={0.85}>
+							{stats}
+						</Text>
+					)}
+					<Flex gap='10px' wrap='wrap'>
+						<Button
+							size={{ base: 'sm', md: 'md' }}
+							bg='white'
+							color='black'
+							_hover={{ bg: '#E5E5E5' }}
+							borderRadius='full'
+							leftIcon={<MdPlayArrow fontSize='22px' />}
+							isDisabled={media.length === 0}
+							onClick={() => playMedia(media)}
+						>
+							Play
+						</Button>
+						<Button
+							size={{ base: 'sm', md: 'md' }}
+							variant='outline'
+							borderRadius='full'
+							leftIcon={<MdShuffle fontSize='20px' />}
+							isDisabled={media.length === 0}
+							onClick={() => playMedia(media, { shuffle: true })}
+						>
+							Shuffle
+						</Button>
+						<Button
+							size={{ base: 'sm', md: 'md' }}
+							variant='outline'
+							borderRadius='full'
+							leftIcon={<MdRadio fontSize='20px' />}
+							isDisabled={media.length === 0}
+							// A radio is the first song followed by what plays next, which the player queues itself.
+							onClick={() => media[0] && playMedia([media[0]])}
+						>
+							Radio
+						</Button>
+					</Flex>
+				</Flex>
+			</Box>
+
+			<Flex direction='column' gap='32px' pt='24px'>
+				{data.topSongs.length > 0 && (
+					<Section title='Top songs'>
+						<TrackTable tracks={data.topSongs} fallback={fallback} showThumb showAlbum showPlays />
+					</Section>
+				)}
+
+				{data.shelves.map((shelf, i) => (
+					<ShelfSection key={`${shelf.title}-${i}`} shelf={shelf} />
+				))}
+
+				{data.description && (
+					<Section title='About'>
+						<Expandable text={data.description} lines={5} />
+					</Section>
+				)}
+			</Flex>
+		</Box>
+	);
+}
