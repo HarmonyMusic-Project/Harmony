@@ -1,0 +1,178 @@
+'use client';
+
+import { Box, Button, Center, Flex, Heading, Text } from '@chakra-ui/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useScrollFade } from '../../hooks/useScrollFade';
+import { type Home, type Shelf, api } from '../../util/api';
+import { hiddenScrollbar } from './home/ShelfCard';
+import ShelfSection from './home/ShelfSection';
+import { CardShelfSkeleton, ChipsSkeleton, SongShelfSkeleton } from '../pages/Skeletons';
+
+const STALE_AFTER_MS = 5 * 60 * 1000;
+
+// Survives HomeShelves unmounting (opening an album, searching), so coming back is instant
+// instead of re-showing skeletons; stale data is refreshed in the background.
+const memory: { home: Home | null; chip: string | null; at: number } = { home: null, chip: null, at: 0 };
+
+
+function Greeting() {
+	// Computed after mount: the server-rendered page has no idea of the visitor's date or timezone.
+	const [now, setNow] = useState<Date | null>(null);
+	useEffect(() => setNow(new Date()), []);
+
+	const hour = now?.getHours() ?? 12;
+	const greeting = hour < 5 ? 'Good night' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+
+	return (
+		<Box pt='12px' minH='64px'>
+			<Text fontSize='sm' opacity={0.65} minH='20px'>
+				{now?.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+			</Text>
+			<Heading size={{ base: 'lg', md: 'xl' }}>{greeting}</Heading>
+		</Box>
+	);
+}
+
+export default function HomeShelves() {
+	const [home, setHome] = useState<Home | null>(memory.home);
+	const [activeChip, setActiveChip] = useState<string | null>(memory.chip);
+	const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(memory.home ? 'ready' : 'loading');
+	const [loadingMore, setLoadingMore] = useState(false);
+	const sentinel = useRef<HTMLDivElement>(null);
+	const requestId = useRef(0);
+	const chipsFade = useScrollFade();
+	// Vertical: the top edge only fades once you've scrolled, so the first shelf isn't dimmed at rest.
+	const vFade = useScrollFade({ axis: 'y', fade: 36 });
+
+	const load = useCallback(async (params: string | null, background = false) => {
+		const id = ++requestId.current;
+		if (!background) setStatus('loading');
+		const data = await api.content.getHome({ params: params ?? undefined });
+		if (id !== requestId.current) return;
+
+		if (!data) {
+			// A failed background refresh keeps showing what we already have.
+			if (!background) setStatus('error');
+			return;
+		}
+
+		// Keep the chip row when a mood is picked: its response doesn't include one.
+		const next = { ...data, chips: data.chips.length > 0 ? data.chips : (memory.home?.chips ?? []) };
+		Object.assign(memory, { home: next, chip: params, at: Date.now() });
+		setHome(next);
+		setStatus('ready');
+	}, []);
+
+	useEffect(() => {
+		if (!memory.home) load(null);
+		else if (Date.now() - memory.at > STALE_AFTER_MS) load(memory.chip, true);
+	}, [load]);
+
+	const loadMore = useCallback(async () => {
+		const continuation = home?.continuation;
+		if (!continuation || loadingMore) return;
+
+		const id = requestId.current;
+		setLoadingMore(true);
+		const next = await api.content.getHome({ continuation });
+		if (id === requestId.current && next) {
+			setHome((prev) => {
+				if (!prev) return prev;
+				const merged = { ...prev, shelves: [...prev.shelves, ...next.shelves], continuation: next.continuation };
+				memory.home = merged;
+				return merged;
+			});
+		}
+		setLoadingMore(false);
+	}, [home?.continuation, loadingMore]);
+
+	useEffect(() => {
+		const el = sentinel.current;
+		if (!el || status !== 'ready') return;
+
+		const observer = new IntersectionObserver((entries) => entries[0]?.isIntersecting && loadMore(), {
+			rootMargin: '400px'
+		});
+		observer.observe(el);
+		return () => observer.disconnect();
+	}, [loadMore, status]);
+
+	return (
+		<Flex direction='column' w='100%' h='100%' minW={0} minH={0}>
+			<Box
+				w='100%'
+				flex='1'
+				minH={0}
+				overflowY='auto'
+				px={{ base: '14px', md: '20px' }}
+				pb='40px'
+				display='flex'
+				flexDirection='column'
+				gap='28px'
+				ref={vFade.ref}
+				onScroll={vFade.onScroll}
+				style={vFade.style}
+			>
+				<Greeting />
+
+				{home && home.chips.length > 0 && (
+					<Flex
+						gap='8px'
+						overflowX='auto'
+						flexShrink={0}
+						aria-label='Moods'
+						ref={chipsFade.ref}
+						onScroll={chipsFade.onScroll}
+						style={chipsFade.style}
+						sx={hiddenScrollbar}
+					>
+						{home.chips.map((chip) => (
+							<Button
+								key={chip.params}
+								size='sm'
+								flexShrink={0}
+								borderRadius='full'
+								aria-pressed={activeChip === chip.params}
+								variant={activeChip === chip.params ? 'solid' : 'outline'}
+								onClick={() => {
+									const next = activeChip === chip.params ? null : chip.params;
+									setActiveChip(next);
+									load(next);
+								}}
+							>
+								{chip.title}
+							</Button>
+						))}
+					</Flex>
+				)}
+
+				{status === 'loading' && (
+					<>
+						{!home && <ChipsSkeleton />}
+						<SongShelfSkeleton />
+						<CardShelfSkeleton />
+					</>
+				)}
+
+				{status === 'error' && (
+					<Center flexDirection='column' gap='12px' py='80px'>
+						<Heading size='md'>Couldn't load your feed.</Heading>
+						<Button onClick={() => load(activeChip)}>Try again</Button>
+					</Center>
+				)}
+
+				{status === 'ready' &&
+					home?.shelves.map((shelf, i) => <ShelfSection key={`${shelf.title}-${i}`} shelf={shelf} />)}
+
+				{status === 'ready' && home?.shelves.length === 0 && (
+					<Center py='80px'>
+						<Heading size='md'>Nothing here yet.</Heading>
+					</Center>
+				)}
+
+				<div ref={sentinel} style={{ height: 1, flexShrink: 0 }} />
+				{loadingMore && <CardShelfSkeleton />}
+			</Box>
+		</Flex>
+	);
+}

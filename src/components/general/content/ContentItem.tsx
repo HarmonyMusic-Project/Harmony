@@ -2,10 +2,9 @@ import { Center, Fade, Flex, Heading, IconButton, Spacer, Spinner, Text } from '
 import { useBreakpointValue } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom } from 'jotai';
-import Image from 'next/image';
+import Image from '../FadeImage';
 import { useState } from 'react';
 import { MdDelete, MdPauseCircle, MdPlayCircle, MdPlaylistAdd, MdPlaylistAddCheck } from 'react-icons/md';
-import { currentContentAtom } from '../../../atoms/CurrentContentAtom';
 import { currentMediaAtom } from '../../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../../atoms/CurrentPlaylistAtom';
 import { discordActivityStatusAtom } from '../../../atoms/DiscordActivityStatus';
@@ -15,7 +14,8 @@ import { ContentType } from '../../../types/content/ContentType';
 import type { Media } from '../../../types/content/Media';
 import { api, getImageUrl } from '../../../util/api';
 import formatDuration from '../../../util/formatDuration';
-import { normalizeAlbum, normalizeArtist, normalizePlaylist } from '../../../util/normalizeContent';
+import { useNav } from '../../../hooks/useNav';
+import { EntityLink } from '../../pages/EntityLinks';
 import { isHostAtom, socket } from '../AppFlow';
 
 export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) {
@@ -25,7 +25,7 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 	const [currentPlaylist, setCurrentPlaylist] = useAtom(currentPlaylistAtom);
 	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
 	const [currentMedia, setCurrentMedia] = useAtom(currentMediaAtom);
-	const [, setCurrentContent] = useAtom(currentContentAtom);
+	const { openAlbum, openArtist, openPlaylist } = useNav();
 	const [isProcessing, setIsProcessing] = useState(false);
 	const [isHost] = useAtom(isHostAtom);
 
@@ -38,21 +38,28 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 		case ContentType.Song:
 			specificDetails = (
 				<Text fontSize='sm'>
-					{item.artist.name} {item.album?.name && `- ${item.album.name}`}
+					<EntityLink id={item.artist.id ?? ''}>{item.artist.name}</EntityLink>
+					{item.album?.name && (
+						<>
+							{' - '}
+							<EntityLink id={item.album.id}>{item.album.name}</EntityLink>
+						</>
+					)}
 				</Text>
 			);
 			break;
 		case ContentType.Video:
 			specificDetails = (
 				<Text fontSize='sm'>
-					{item.artist.name} {item.duration > 0 && `- ${formatDuration(item.duration)}`}
+					<EntityLink id={item.artist.id ?? ''}>{item.artist.name}</EntityLink>
+					{item.duration > 0 && ` - ${formatDuration(item.duration)}`}
 				</Text>
 			);
 			break;
 		case ContentType.Album:
 			specificDetails = (
 				<Text fontSize='sm'>
-					{item.artist.name} - {item.year}
+					<EntityLink id={item.artist.id ?? ''}>{item.artist.name}</EntityLink> - {item.year}
 				</Text>
 			);
 			break;
@@ -108,23 +115,13 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 					break;
 				}
 				case ContentType.Album:
-					const albumData = await api.content.album(item.id);
-					if (albumData) {
-						setCurrentContent(normalizeAlbum(albumData));
-					}
+					openAlbum(item.id);
 					break;
 				case ContentType.Playlist:
-					const playlistData = await api.content.playlist(item.id);
-					if (playlistData) {
-						const normalized = normalizePlaylist({ ...playlistData, songs: playlistData.videos ?? [] });
-						setCurrentContent(normalized);
-					}
+					openPlaylist(item.id);
 					break;
 				case ContentType.Artist:
-					const artistData = await api.content.artist(item.id);
-					if (artistData) {
-						setCurrentContent(normalizeArtist(artistData));
-					}
+					openArtist(item.id);
 					break;
 			}
 		} finally {
@@ -157,7 +154,6 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 						alt=' '
 						width={60}
 						height={60}
-						priority
 						style={{
 							height: '60px',
 							minHeight: '60px',

@@ -2,7 +2,7 @@ import { Card, CardBody, Center, Flex, Heading, IconButton, Spacer, Spinner, Tex
 import { useBreakpointValue } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom } from 'jotai';
-import Image from 'next/image';
+import Image from '../FadeImage';
 import { useEffect, useState } from 'react';
 import { MdPauseCircle, MdPlayCircle, MdPlaylistAdd, MdPlaylistAddCheck } from 'react-icons/md';
 import { participantsAtom } from 'src/atoms/ParticipantsAtom';
@@ -102,7 +102,7 @@ export default function MediaCard(media: Readonly<Media>) {
 				scale: 0.98
 			}}
 			bg='#00000010'
-			height='200px'
+			sx={{ aspectRatio: '1 / 1' }}
 			p='0px'
 			onMouseEnter={() => setIsHovering(true)}
 			onMouseLeave={() => setIsHovering(false)}
@@ -112,15 +112,14 @@ export default function MediaCard(media: Readonly<Media>) {
 				<Image
 					src={getImageUrl(thumbnail)}
 					alt=' '
-					width={250}
-					height={200}
-					priority
+					width={340}
+					height={340}
 					style={{
-						height: '200px',
+						height: '100%',
 						width: '100%',
 						zIndex: 2,
 						opacity: 0.85,
-						objectPosition: 'center top',
+						objectPosition: 'center',
 						position: 'absolute',
 						objectFit: 'cover',
 						borderRadius: '10px'

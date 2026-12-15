@@ -10,7 +10,7 @@ import {
 	Text
 } from '@chakra-ui/react';
 import { DiscordSDK, Events } from '@discord/embedded-app-sdk';
-import { useAtom } from 'jotai';
+import { useAtom, useStore, useAtomValue } from 'jotai';
 import { atom } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
 import { MdArrowForward } from 'react-icons/md';
@@ -19,7 +19,6 @@ import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
-import { feedAtom } from '../../atoms/FeedAtom';
 import { hostIDAtom } from '../../atoms/HostIDAtom';
 import { loadingAtom } from '../../atoms/LoadingAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
@@ -42,6 +41,11 @@ try {
 
 export const isHostAtom = atom<boolean>(false);
 
+// Derived from the controls, so a component reading one only re-renders when that value changes (not on
+// every volume-slider tick or buffering flag).
+const isPlayingAtom = atom((get) => get(mediaControlsAtom)?.isPlaying);
+const isLoopingAtom = atom((get) => get(mediaControlsAtom)?.isLooping);
+
 const hasRequestedSyncRef = { current: false };
 
 function generateRoomId() {
@@ -52,12 +56,16 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 	const [, setDiscordActivityStatus] = useAtom(discordActivityStatusAtom);
 	const [, setIsLoading] = useAtom(loadingAtom);
 	const [, setParticipants] = useAtom(participantsAtom);
-	const [, setFeed] = useAtom(feedAtom);
 	const [, setCurrentMedia] = useAtom(currentMediaAtom);
 	const [currentMedia] = useAtom(currentMediaAtom);
-	const [mediaControls] = useAtom(mediaControlsAtom);
+	const isPlaying = useAtomValue(isPlayingAtom);
+	const isLooping = useAtomValue(isLoopingAtom);
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
-	const [currentSeconds] = useAtom(currentSecondsAtom);
+	// The playback time ticks several times a second and the root never renders it, so it is tracked in a ref
+	// (kept current through the store) instead of a subscription that would re-render the whole app.
+	const store = useStore();
+	const currentSecondsRef = useRef(0);
+	const mediaControlsRef = useRef<any>(null);
 	const [isHost] = useAtom(isHostAtom);
 	const isHostRef = useRef(isHost);
 	const [, setIsHost] = useAtom(isHostAtom);
@@ -76,12 +84,31 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 	});
 
 	useEffect(() => {
+		currentSecondsRef.current = store.get(currentSecondsAtom);
+		mediaControlsRef.current = store.get(mediaControlsAtom);
+		const stopSeconds = store.sub(currentSecondsAtom, () => {
+			currentSecondsRef.current = store.get(currentSecondsAtom);
+		});
+		const stopControls = store.sub(mediaControlsAtom, () => {
+			mediaControlsRef.current = store.get(mediaControlsAtom);
+		});
+		return () => {
+			stopSeconds();
+			stopControls();
+		};
+	}, [store]);
+
+	useEffect(() => {
 		currentValuesRef.current = {
 			currentMedia,
-			mediaControls,
-			currentSeconds
+			get mediaControls() {
+				return mediaControlsRef.current;
+			},
+			get currentSeconds() {
+				return currentSecondsRef.current;
+			}
 		};
-	}, [currentMedia, mediaControls, currentSeconds]);
+	}, [currentMedia]);
 
 	useEffect(() => {
 		userIDRef.current = userID;
@@ -184,10 +211,6 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 			setDiscordActivityStatus((prev) => ({ ...prev, isActivity: true }));
 		}
 
-		const results = await api.content.getFeed();
-		if (!results) return setFeed(null);
-		setFeed(results);
-
 		if (discordSDK) {
 			await discordSDK.ready();
 
@@ -241,7 +264,7 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		}
 
 		socket = io(
-			`${discordSDK ? `/` : process.env.NODE_ENV === 'production' ? 'https://harmony-events.tnfangel.com' : 'https://harmony-events.tnfangel.com'}`,
+			`${discordSDK ? `/` : process.env.NODE_ENV === 'production' ? 'https://harmony-events.tnfangel.com' : 'http://localhost:4001'}`,
 			{
 				transports: process.env.NODE_ENV === 'production' ? ['polling', 'websocket'] : ['polling', 'websocket'],
 				path: `${discordSDK ? '/.proxy/events/' : '/events'}`,
@@ -319,13 +342,13 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 			socket.emit('syncMedia', {
 				currentMedia,
 				currentMediaControls: {
-					isPlaying: mediaControls?.isPlaying,
-					isLooping: mediaControls?.isLooping
+					isPlaying,
+					isLooping
 				},
-				currentSeconds
+				currentSeconds: currentSecondsRef.current
 			});
 		}
-	}, [currentMedia?.id, mediaControls?.isPlaying, mediaControls?.isLooping, isHost]);
+	}, [currentMedia?.id, isPlaying, isLooping, isHost]);
 
 	useEffect(() => {
 		if (isHostRef.current && socket) {

@@ -11,11 +11,52 @@ const getPrefix = () =>
 			? 'http://localhost:4004'
 			: 'https://harmony-api.tnfangel.com';
 
+/** A CORS-enabled copy of a YouTube thumbnail, so its pixels can be read (some Google image hosts send no CORS headers). */
+export const getImageProxyURL = (url: string) => `${getPrefix()}/api/content/image?url=${encodeURIComponent(url)}`;
+
+const getStreamBase = () =>
+	isDiscordActivity
+		? `${getPrefix()}/streaming`
+		: process.env.NODE_ENV === 'development'
+			? 'http://localhost:4005'
+			: 'https://harmony-streaming.tnfangel.com';
+
 export const getImageUrl = (url: string) => (isDiscordActivity ? `/.proxy/image?url=${url}` : url);
+
+export type ShelfItem = {
+	type: 'SONG' | 'VIDEO' | 'ALBUM' | 'PLAYLIST' | 'ARTIST';
+	id: string;
+	videoId?: string;
+	playlistId?: string;
+	name: string;
+	subtitle: string;
+	thumbnail: string;
+	/** Artists and albums named in the subtitle, so they can be opened from it. */
+	links?: { id: string; name: string }[];
+};
+
+export type Shelf = { title: string; subtitle?: string; items: ShelfItem[] };
+
+export type Home = { chips: { title: string; params: string }[]; shelves: Shelf[]; continuation?: string };
+
+async function getPage(kind: 'artist' | 'album' | 'playlist', id: string) {
+	if (!id) return null;
+	try {
+		const res = await fetch(`${getPrefix()}/api/content/page/${kind}?id=${encodeURIComponent(id)}`);
+		return res.ok ? await res.json() : null;
+	} catch {
+		return null;
+	}
+}
 
 export const api = {
 	getStreamURL: (songId: string) => {
-		return `${isDiscordActivity ? `${getPrefix()}/streaming` : 'https://harmony-streaming.tnfangel.com'}/stream?videoURL=https://www.youtube.com/watch?v=${encodeURIComponent(songId)}`;
+		// An audio-file URL (not one containing "youtube.com/watch"): react-player picks its player by
+		// sniffing the URL, and would otherwise load YouTube's embedded player instead of our stream.
+		return `${getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a`;
+	},
+	getDownloadURL: (songId: string, filename: string) => {
+		return `${getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a?dl=1&name=${encodeURIComponent(filename)}`;
 	},
 	getMediaStream: async (songId: string) => {
 		const response = await fetch(api.getStreamURL(songId));
@@ -34,10 +75,16 @@ export const api = {
 			if (!res.ok) return null;
 			return res.json();
 		},
-		getFeed: async () => {
-			const res = await fetch(`${getPrefix()}/api/content/feed`);
-			if (!res.ok) return null;
-			return res.json();
+		getHome: async (opts: { params?: string; continuation?: string } = {}): Promise<Home | null> => {
+			const qs = new URLSearchParams();
+			if (opts.params) qs.set('params', opts.params);
+			if (opts.continuation) qs.set('continuation', opts.continuation);
+			try {
+				const res = await fetch(`${getPrefix()}/api/content/home?${qs}`);
+				return res.ok ? res.json() : null;
+			} catch {
+				return null;
+			}
 		},
 		lyrics: async (
 			mediaId: string,
@@ -51,6 +98,11 @@ export const api = {
 			);
 			if (!res.ok) return null;
 			return res.json();
+		},
+		page: {
+			artist: (id: string) => getPage('artist', id),
+			album: (id: string) => getPage('album', id),
+			playlist: (id: string) => getPage('playlist', id)
 		},
 		album: async (albumId: string) => {
 			if (!albumId) return null;

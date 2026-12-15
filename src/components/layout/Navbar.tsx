@@ -19,15 +19,15 @@ import {
 	Show,
 	SlideFade,
 	Spacer,
-	Text,
-	useBreakpointValue
+	Text
 } from '@chakra-ui/react';
 import { useAtom } from 'jotai';
 import { MdMenu, MdSearch, MdStar } from 'react-icons/md';
-import { currentContentAtom } from '../../atoms/CurrentContentAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
+import { useIsWide } from '../../hooks/useIsWide';
+import { useNav } from '../../hooks/useNav';
 import { hostIDAtom } from '../../atoms/HostIDAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { participantsAtom } from '../../atoms/ParticipantsAtom';
@@ -42,16 +42,16 @@ export default function Navbar({ searchInput, setSearchInput }: any) {
 	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
 	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
 	const [currentMedia] = useAtom(currentMediaAtom);
-	const [, setCurrentContent] = useAtom(currentContentAtom);
+	const { clear: clearPage } = useNav();
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
-	const isLg = useBreakpointValue([false, false, false, true]);
+	const isLg = useIsWide();
 	const [isHost] = useAtom(isHostAtom);
 	const [userID] = useAtom(userIDAtom);
 	const [hostID] = useAtom(hostIDAtom);
 
 	const handleLogoClick = () => {
 		setSearchInput('');
-		setCurrentContent(null);
+		clearPage();
 		if (!isLg) {
 			setMediaControls({
 				...(mediaControls ?? defaultMediaControls),
