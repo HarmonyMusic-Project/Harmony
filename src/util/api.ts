@@ -37,6 +37,10 @@ export type ShelfItem = {
 
 export type Shelf = { title: string; subtitle?: string; items: ShelfItem[] };
 
+export type SearchFilter = 'songs' | 'videos' | 'albums' | 'artists' | 'playlists';
+export type SearchSection = { title: string; filter: SearchFilter | null; items: ShelfItem[] };
+export type SearchPage = { top: ShelfItem | null; sections: SearchSection[] };
+
 export type Home = { chips: { title: string; params: string }[]; shelves: Shelf[]; continuation?: string };
 
 async function getPage(kind: 'artist' | 'album' | 'playlist', id: string) {
@@ -68,6 +72,17 @@ export const api = {
 			const res = await fetch(`${getPrefix()}/api/content/search?q=${encodeURIComponent(query)}`);
 			if (!res.ok) return null;
 			return res.json();
+		},
+		searchPage: async (query: string, filter?: SearchFilter): Promise<SearchPage | null> => {
+			if (!query.trim()) return null;
+			const qs = new URLSearchParams({ q: query });
+			if (filter) qs.set('filter', filter);
+			try {
+				const res = await fetch(`${getPrefix()}/api/content/search-page?${qs}`);
+				return res.ok ? res.json() : null;
+			} catch {
+				return null;
+			}
 		},
 		mediaSearch: async (query: string) => {
 			if (!query) return null;

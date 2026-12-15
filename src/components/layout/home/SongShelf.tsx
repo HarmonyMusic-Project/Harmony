@@ -15,7 +15,7 @@ const GAP = 16;
 const ROW_HEIGHT = 56;
 const ART = 44;
 
-const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfItem }>) {
+export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfItem }>) {
 	const { run, busy, isNowPlaying } = useShelfAction(item);
 	// "Artist • 2.5B plays • Album", with the artists and the album each opening their page.
 	const subtitle = item.subtitle;
