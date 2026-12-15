@@ -68,11 +68,16 @@ export function useQueueActions() {
 			for (const media of ordered) queue[media.id] = media.id === playable.id ? playable : media;
 
 			store.set(currentPlaylistAtom, queue);
-			store.set(mediaControlsAtom, {
-				...(store.get(mediaControlsAtom) ?? defaultMediaControls),
-				isLoading: true,
-				isPlaying: false
-			});
+
+			// The player only loads (and clears isLoading) when the song changes, so for the song that is
+			// already current, just resume it.
+			const controls = store.get(mediaControlsAtom) ?? defaultMediaControls;
+			if (store.get(currentMediaAtom)?.id === playable.id) {
+				store.set(mediaControlsAtom, { ...controls, isPlaying: true });
+				return;
+			}
+
+			store.set(mediaControlsAtom, { ...controls, isLoading: true, isPlaying: false });
 			store.set(currentMediaAtom, playable);
 			// The host's queue is synced to the room by an effect whenever it changes.
 		},

@@ -26,6 +26,12 @@ export default memo(function MediaPlayer() {
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	const [upNext, setUpNext] = useAtom(upNextAtom);
 
+	const patchControls = useCallback(
+		(patch: Partial<typeof defaultMediaControls>) =>
+			setMediaControls((prev) => ({ ...(prev ?? defaultMediaControls), ...patch })),
+		[setMediaControls]
+	);
+
 	const mediaPlayerSetup = useCallback(async () => {
 		console.log('mediaPlayerSetup called', { currentMedia });
 		if (!currentMedia) {
@@ -264,19 +270,10 @@ export default memo(function MediaPlayer() {
 				onProgress={(p: any) => {
 					if (typeof p?.playedSeconds === 'number') setCurrentSeconds(p.playedSeconds);
 				}}
-				onPlay={() => {
-					setMediaControls({
-						...(mediaControls ?? defaultMediaControls),
-						isPlaying: true
-					});
-				}}
-				onPause={() => {
-					setMediaControls({
-						...(mediaControls ?? defaultMediaControls),
-						isPlaying: false,
-						isBuffering: false
-					});
-				}}
+				// Functional updates: these fire from the media element at any time, and spreading the value from the
+				// last render could bring back a flag (like isLoading) that has since been cleared.
+				onPlay={() => patchControls({ isPlaying: true })}
+				onPause={() => patchControls({ isPlaying: false, isBuffering: false })}
 				onEnded={() => {
 					if (
 						currentPlaylistIdArray.length > 0 &&
@@ -343,32 +340,17 @@ export default memo(function MediaPlayer() {
 						}
 					}
 				}}
-				onWaiting={() => {
-					setMediaControls({
-						...(mediaControls ?? defaultMediaControls),
-						isBuffering: true
-					});
-				}}
-				onPlaying={() => {
-					setMediaControls({
-						...(mediaControls ?? defaultMediaControls),
-						isBuffering: false,
-						isPlaying: true
-					});
-				}}
+				onWaiting={() => patchControls({ isBuffering: true })}
+				onPlaying={() => patchControls({ isBuffering: false, isLoading: false, isPlaying: true })}
 				onReady={() => {
-					setMediaControls({
-						...(mediaControls ?? defaultMediaControls),
-						isBuffering: false,
-						isLoading: false,
-						isPlaying: true
-					});
+					patchControls({ isBuffering: false, isLoading: false, isPlaying: true });
 					if (!isHost && !hasRequestedSyncRef.current) {
 						socket?.emit('requestSyncMedia');
 						hasRequestedSyncRef.current = true;
 					}
 				}}
 				onError={() => {
+					patchControls({ isBuffering: false, isLoading: false, isPlaying: false });
 					toast({
 						status: 'error',
 						variant: 'subtle',
