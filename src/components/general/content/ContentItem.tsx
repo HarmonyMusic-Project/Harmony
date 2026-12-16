@@ -1,4 +1,4 @@
-import { Center, Fade, Flex, Heading, IconButton, Spacer, Spinner, Text } from '@chakra-ui/react';
+import { Box, Center, Fade, Flex, Heading, IconButton, Spacer, Spinner, Text } from '@chakra-ui/react';
 import { useBreakpointValue } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom } from 'jotai';
@@ -17,7 +17,7 @@ import formatDuration from '../../../util/formatDuration';
 import { useNav } from '../../../hooks/useNav';
 import { EntityLink } from '../../pages/EntityLinks';
 import { isHostAtom, socket } from '../AppFlow';
-import SoundWave from './SoundWave';
+import SoundWave, { playingCover } from './SoundWave';
 
 export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) {
 	const [isHovering, setIsHovering] = useState(false);
@@ -154,35 +154,36 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 			onClick={handleClick}
 		>
 			<Center>
-				{item.thumbnail && (
-					<Image
-						src={getImageUrl(sizedImage(item.thumbnail, 120))}
-						alt=' '
-						width={60}
-						height={60}
-						style={{
-							height: '60px',
-							minHeight: '60px',
-							width: '60px',
-							minWidth: '60px',
-							objectPosition: 'center center',
-							objectFit: 'cover',
-							borderRadius: item.type === ContentType.Artist ? '50%' : '5px'
-						}}
-						quality={100}
-						referrerPolicy='no-referrer'
-						unoptimized
-					/>
-				)}
+				<Box
+					flexShrink={0}
+					w='60px'
+					h='60px'
+					borderRadius={item.type === ContentType.Artist ? '50%' : '5px'}
+					sx={showWave ? playingCover : undefined}
+				>
+					{item.thumbnail && (
+						<Image
+							src={getImageUrl(sizedImage(item.thumbnail, 120))}
+							alt=' '
+							width={60}
+							height={60}
+							style={{
+								height: '60px',
+								minHeight: '60px',
+								width: '60px',
+								minWidth: '60px',
+								objectPosition: 'center center',
+								objectFit: 'cover',
+								borderRadius: item.type === ContentType.Artist ? '50%' : '5px'
+							}}
+							quality={100}
+							referrerPolicy='no-referrer'
+							unoptimized
+						/>
+					)}
+				</Box>
 				{showWave && (
-					<Center
-						width='60px'
-						height='60px'
-						borderRadius='5px'
-						bg='#00000050'
-						backdropFilter='blur(2px)'
-						position='absolute'
-					>
+					<Center position='absolute' w='60px' h='60px'>
 						<SoundWave />
 					</Center>
 				)}

@@ -6,7 +6,7 @@ import type { ScrollFade } from '../../../hooks/useScrollFade';
 import { useShelfAction } from '../../../hooks/useShelfAction';
 import { type ShelfItem, getImageUrl, sizedImage } from '../../../util/api';
 import { LinkedText } from '../../pages/EntityLinks';
-import SoundWave from '../../general/content/SoundWave';
+import SoundWave, { playingCover } from '../../general/content/SoundWave';
 import { hiddenScrollbar } from './ShelfCard';
 
 // Lily's song shelf: songs in columns of four compact rows, paged sideways a whole column at a time.
@@ -48,7 +48,7 @@ export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfIte
 				}
 			}}
 		>
-			<Box position='relative' flexShrink={0} w={`${ART}px`} h={`${ART}px`} borderRadius='6px' overflow='hidden' bg='#FFFFFF10'>
+			<Box position='relative' sx={isNowPlaying ? playingCover : undefined} flexShrink={0} w={`${ART}px`} h={`${ART}px`} borderRadius='6px' overflow='hidden' bg='#FFFFFF10'>
 				{item.thumbnail && (
 					<Image
 						src={getImageUrl(sizedImage(item.thumbnail, 96))}
@@ -64,8 +64,7 @@ export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfIte
 				<Center
 					position='absolute'
 					inset={0}
-					bg='#00000080'
-					backdropFilter={isNowPlaying ? 'blur(2px)' : undefined}
+					bg={isNowPlaying ? 'transparent' : '#00000080'}
 					opacity={isNowPlaying || busy ? 1 : 0}
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}

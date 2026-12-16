@@ -1,5 +1,6 @@
 'use client';
 
+import { PAGE_GAP } from '../general/PageTransition';
 import { Box, Button, Center, Flex, Heading, Text } from '@chakra-ui/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useScrollFade } from '../../hooks/useScrollFade';
@@ -36,7 +37,7 @@ function Greeting() {
 	const greeting = hour < 5 ? 'Good night' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
 	return (
-		<Box pt='12px' minH='64px'>
+		<Box minH='52px'>
 			<Text fontSize='sm' opacity={0.65} minH='20px'>
 				{now?.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
 			</Text>
@@ -131,7 +132,9 @@ export default function HomeShelves() {
 				flex='1'
 				minH={0}
 				overflowY='auto'
-				px={{ base: '14px', md: '20px' }}
+				overflowX='hidden'
+				pl={{ base: '14px', md: '20px' }}
+				pr={PAGE_GAP}
 				pb='40px'
 				display='flex'
 				flexDirection='column'
