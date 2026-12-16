@@ -14,6 +14,11 @@ const JUMP_AT = 0.5;
 // Up to this far ahead the picture waits for the sound; further off it jumps.
 const HOLD_UP_TO = 4;
 const HEAD_START = 2;
+// How often a video that arrives unable to seek is loaded again before it is left as it is.
+const RELOADS = 3;
+
+/** Whether the browser can jump around in this video. Now and then it loads one it can't, and jumping restarts it. */
+const canSeek = (video: HTMLVideoElement) => video.seekable.length > 0 && video.seekable.end(video.seekable.length - 1) > 1;
 
 /**
  * The picture of one song, without sound of its own: the audio player stays in charge, and this follows it (play,
@@ -22,6 +27,7 @@ const HEAD_START = 2;
 function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefined }>) {
 	const ref = useRef<HTMLVideoElement>(null);
 	const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+	const [attempt, setAttempt] = useState(0);
 
 	useEffect(() => {
 		const video = ref.current;
@@ -39,7 +45,7 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 			// little is cured by waiting. Not too often, as a jump takes time to land.
 			// A picture still buffering is left to it for a while: jumping again would throw away what has arrived.
 			const settled = !video.seeking && (video.readyState >= 3 || Date.now() - jumpedAt > 8000);
-			if ((drift < -JUMP_AT || drift > HOLD_UP_TO) && settled && Date.now() - jumpedAt > 2500) {
+			if ((drift < -JUMP_AT || drift > HOLD_UP_TO) && settled && canSeek(video) && Date.now() - jumpedAt > 2500) {
 				jumpedAt = Date.now();
 				video.currentTime = audio.currentTime + (audio.paused ? 0 : HEAD_START);
 				return;
@@ -49,24 +55,32 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 
 			const isAhead = drift > JUMP_AT / 2;
 			if (audio.paused || audio.readyState < 3 || isAhead) video.pause();
-			else if (video.paused) video.play().catch(() => {});
+			// Playing a finished video starts it over, so a shorter one stays on its last frame.
+			else if (video.paused && !video.ended) video.play().catch(() => {});
 		};
 
 		const timer = setInterval(follow, 200);
 		return () => clearInterval(timer);
-	}, [id]);
+	}, [id, attempt]);
 
 	return (
 		<>
 			<video
+				// A new element and address for each try.
+				key={attempt}
 				ref={ref}
-				src={api.getVideoURL(id)}
+				src={attempt ? `${api.getVideoURL(id)}?try=${attempt}` : api.getVideoURL(id)}
 				poster={poster}
 				muted
 				playsInline
 				disableRemotePlayback
 				preload='auto'
-				onLoadedData={() => setState('ready')}
+				onLoadedData={(event) => {
+					if (!canSeek(event.currentTarget) && attempt < RELOADS) {
+						setState('loading');
+						setAttempt(attempt + 1);
+					} else setState('ready');
+				}}
 				onError={() => setState('failed')}
 				style={{ width: '100%', height: '100%', objectFit: 'contain' }}
 			/>
