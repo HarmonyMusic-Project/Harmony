@@ -14,6 +14,18 @@ const STALE_AFTER_MS = 5 * 60 * 1000;
 // instead of re-showing skeletons; stale data is refreshed in the background.
 const memory: { home: Home | null; chip: string | null; at: number } = { home: null, chip: null, at: 0 };
 
+// The last feed is also kept between launches, so opening the app shows it at once while a fresh one loads.
+const STORAGE_KEY = 'harmony-home';
+
+function storedHome(): Home | null {
+	try {
+		const home = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Home | null;
+		return home && Array.isArray(home.shelves) && home.shelves.length > 0 ? home : null;
+	} catch {
+		return null;
+	}
+}
+
 
 function Greeting() {
 	// Computed after mount: the server-rendered page has no idea of the visitor's date or timezone.
@@ -61,11 +73,26 @@ export default function HomeShelves() {
 		Object.assign(memory, { home: next, chip: params, at: Date.now() });
 		setHome(next);
 		setStatus('ready');
+		if (!params) {
+			try {
+				localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+			} catch {
+				// Storage full or blocked: the next launch just loads from the network.
+			}
+		}
 	}, []);
 
 	useEffect(() => {
-		if (!memory.home) load(null);
-		else if (Date.now() - memory.at > STALE_AFTER_MS) load(memory.chip, true);
+		if (!memory.home) {
+			// Read after mount: the statically built page can't know what this visitor saw last time.
+			const stored = storedHome();
+			if (stored) {
+				Object.assign(memory, { home: stored, chip: null, at: 0 });
+				setHome(stored);
+				setStatus('ready');
+			}
+			load(null, !!stored);
+		} else if (Date.now() - memory.at > STALE_AFTER_MS) load(memory.chip, true);
 	}, [load]);
 
 	const loadMore = useCallback(async () => {

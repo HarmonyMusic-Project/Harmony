@@ -6,7 +6,7 @@ import { MdGraphicEq, MdPlayArrow, MdRadio, MdShuffle } from 'react-icons/md';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { useShelfAction } from '../../hooks/useShelfAction';
-import { type SearchFilter, type SearchItem, type SearchPage, api, getImageUrl } from '../../util/api';
+import { type SearchFilter, type SearchItem, type SearchPage, api, getImageUrl, sizedImage } from '../../util/api';
 import { trackToMedia } from '../../util/trackToMedia';
 import Image from '../general/FadeImage';
 import Skeleton from '../general/Skeleton';
@@ -71,7 +71,7 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 			>
 				{item.thumbnail && (
 					<Image
-						src={getImageUrl(item.thumbnail)}
+						src={getImageUrl(sizedImage(item.thumbnail, 120))}
 						alt=''
 						width={112}
 						height={112}
