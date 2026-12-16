@@ -25,6 +25,7 @@ import {
 	MdClose,
 	MdDownload,
 	MdMoreVert,
+	MdOndemandVideo,
 	MdPause,
 	MdPlayArrow,
 	MdRepeat,
@@ -39,6 +40,7 @@ import { EntityLink } from '../pages/EntityLinks';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
+import { videoModeAtom } from '../../atoms/VideoModeAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { isHostAtom } from '../general/AppFlow';
@@ -51,6 +53,7 @@ export default memo(function Controls() {
 	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
 	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
 	const [isHost] = useAtom(isHostAtom);
+	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
 	const ref = useRef<HTMLImageElement>(null);
 
 	const currentPlaylistIdArray = [...Object.keys(currentPlaylist)];
@@ -122,6 +125,15 @@ export default memo(function Controls() {
 						onClick={toggleLoop}
 					>
 						{mediaControls?.isLooping ? 'Stop repeating' : 'Repeat song'}
+					</MenuItem>
+					<MenuItem
+						bg='transparent'
+						_hover={{ bg: '#FFFFFF14' }}
+						_focus={{ bg: '#FFFFFF14' }}
+						icon={<MdOndemandVideo fontSize='20px' />}
+						onClick={() => setVideoMode((on) => !on)}
+					>
+						{videoMode ? 'Hide video' : 'Show video'}
 					</MenuItem>
 					<MenuItem
 						bg='transparent'
@@ -318,6 +330,13 @@ export default memo(function Controls() {
 													{volumeSlider}
 													<IconButton icon={volumeIcon} onClick={toggleMute} aria-label='Volume' />
 												</Flex>
+												<IconButton
+													icon={<MdOndemandVideo fontSize='24px' />}
+													aria-label={videoMode ? 'Hide video' : 'Show video'}
+													aria-pressed={videoMode}
+													bg={videoMode ? 'whiteAlpha.400' : undefined}
+													onClick={() => setVideoMode((on) => !on)}
+												/>
 												{loopButton}
 												<IconButton icon={<MdDownload fontSize='24px' />} aria-label='Download' onClick={download} />
 												{closeButton}

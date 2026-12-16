@@ -78,6 +78,8 @@ export const api = {
 		// sniffing the URL, and would otherwise load YouTube's embedded player instead of our stream.
 		return `${getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a`;
 	},
+	/** The picture without sound, for video mode. */
+	getVideoURL: (songId: string) => `${getStreamBase()}/video/${encodeURIComponent(songId)}.mp4`,
 	getDownloadURL: (songId: string, filename: string) => {
 		return `${getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a?dl=1&name=${encodeURIComponent(filename)}`;
 	},

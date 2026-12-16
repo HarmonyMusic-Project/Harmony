@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { currentPageAtom } from '../../atoms/PageAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
+import { videoModeAtom } from '../../atoms/VideoModeAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { defaultMediaControls, isSidePanelClosedAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { useDebounce } from '../../hooks/useDebounce';
@@ -21,6 +22,7 @@ import LeftMenu from '../layout/LeftMenu';
 import Navbar from '../layout/Navbar';
 import SearchView from '../layout/SearchView';
 import PageTransition from '../general/PageTransition';
+import VideoView from '../general/VideoView';
 import PageView from '../pages/PageView';
 
 const currentMediaIdAtom = selectAtom(currentMediaAtom, (media) => media?.id ?? null);
@@ -46,6 +48,8 @@ export default function IndexScreen() {
 	const prevMediaIdRef = useRef<string | null>(null);
 	const hadMediaRef = useRef(false);
 	const isLg = useIsWide();
+	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
+	const showVideo = videoMode && hasMedia;
 	const closeSidePanel = () =>
 		setMediaControls((controls) => ({ ...(controls ?? defaultMediaControls), isSidePanelClosed: true }));
 
@@ -72,6 +76,16 @@ export default function IndexScreen() {
 		}
 	}, [debouncedSearchInput]);
 
+	// Nothing playing, nothing to watch.
+	useEffect(() => {
+		if (!hasMedia) setVideoMode(false);
+	}, [hasMedia]);
+
+	// In a narrow window the queue panel covers the page, and the video with it.
+	useEffect(() => {
+		if (videoMode && isLg === false) closeSidePanel();
+	}, [videoMode]);
+
 	// Opening a search leaves whatever page was showing.
 	useEffect(() => {
 		if (debouncedSearchInput) clearPage();
@@ -87,7 +101,7 @@ export default function IndexScreen() {
 	}, [currentMediaId, isHost]);
 
 	// Which view is showing, so moving between Home, search and pages animates (but typing more of a search doesn't).
-	const transitionKey = page ? `${page.kind}:${page.id}` : debouncedSearchInput ? 'search' : 'home';
+	const transitionKey = showVideo ? 'video' : page ? `${page.kind}:${page.id}` : debouncedSearchInput ? 'search' : 'home';
 
 	return (
 		<Flex w='100%' h='100%' direction='column' overflow='hidden'>
@@ -99,7 +113,9 @@ export default function IndexScreen() {
 						isSidePanelClosed) &&
 						(
 							<PageTransition id={transitionKey}>
-									{page ? (
+									{showVideo ? (
+										<VideoView />
+									) : page ? (
 										<PageView page={page} />
 									) : debouncedSearchInput ? (
 										<SearchView query={debouncedSearchInput} />
