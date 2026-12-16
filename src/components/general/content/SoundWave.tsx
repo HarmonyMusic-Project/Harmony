@@ -1,9 +1,9 @@
-import { Box, Flex } from '@chakra-ui/react';
+import { Box, Flex, Spinner } from '@chakra-ui/react';
 import { keyframes } from '@emotion/react';
 import { useAtomValue } from 'jotai';
 import { selectAtom } from 'jotai/utils';
 import { useEffect, useRef } from 'react';
-import { mediaControlsAtom } from '../../../atoms/MediaControlAtom';
+import { isBusyAtom, mediaControlsAtom } from '../../../atoms/MediaControlAtom';
 import { readLevels } from '../../../util/audioLevels';
 
 const bounce = keyframes`from { transform: scaleY(0.35); } to { transform: scaleY(0.85); }`;
@@ -35,6 +35,7 @@ const BARS = [
  */
 export default function SoundWave({ height = 18 }: Readonly<{ height?: number }>) {
 	const isPlaying = useAtomValue(isPlayingAtom);
+	const isBusy = useAtomValue(isBusyAtom);
 	const bar = height > 14 ? 3 : 2;
 	const wave = useRef<HTMLDivElement>(null);
 
@@ -62,7 +63,10 @@ export default function SoundWave({ height = 18 }: Readonly<{ height?: number }>
 		};
 		frame = requestAnimationFrame(draw);
 		return () => cancelAnimationFrame(frame);
-	}, [isPlaying]);
+	}, [isPlaying, isBusy]);
+
+	// The bars stand for sound, so until there is some this shows that the song is on its way.
+	if (isBusy) return <Spinner aria-label='Loading' w={`${height}px`} h={`${height}px`} />;
 
 	return (
 		<Flex ref={wave} aria-label='Playing' h={`${height}px`} gap='2px' alignItems='center'>

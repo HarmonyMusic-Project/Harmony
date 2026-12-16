@@ -6,6 +6,8 @@ export const mediaControlsAtom = atom<MediaControls | null>(null);
 
 // Single flags, for components that would otherwise re-render on every player change, such as each step of the volume.
 export const isPlayingAtom = selectAtom(mediaControlsAtom, (controls) => !!controls?.isPlaying);
+// Waiting for audio, either for a new song or in the middle of one.
+export const isBusyAtom = selectAtom(mediaControlsAtom, (controls) => !!(controls?.isLoading || controls?.isBuffering));
 export const isSidePanelClosedAtom = selectAtom(mediaControlsAtom, (controls) => !!controls?.isSidePanelClosed);
 
 export const defaultMediaControls: MediaControls = {

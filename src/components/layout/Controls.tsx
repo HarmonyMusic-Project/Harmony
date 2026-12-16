@@ -279,6 +279,7 @@ export default memo(function Controls() {
 										}
 										size={isTight ? 'md' : 'lg'}
 										isDisabled={!isHost || mediaControls?.isLoading}
+										isLoading={!!mediaControls?.isLoading}
 										onClick={() =>
 											setMediaControls({
 												...(mediaControls ?? defaultMediaControls),
@@ -303,7 +304,7 @@ export default memo(function Controls() {
 								<>
 									{!isTight && <Spacer />}
 									<AnimatePresence>
-										{mediaControls?.isBuffering && isRoomy && (
+										{mediaControls?.isBuffering && !mediaControls.isLoading && isRoomy && (
 											<Box as={motion.div} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
 												<Spinner size='md' borderWidth='3px' />
 											</Box>

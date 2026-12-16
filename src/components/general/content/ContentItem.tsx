@@ -12,6 +12,7 @@ import type { SearchResult } from '../../../types/SearchResult';
 import { ContentType } from '../../../types/content/ContentType';
 import type { Media } from '../../../types/content/Media';
 import { api, getImageUrl, sizedImage } from '../../../util/api';
+import { fillDuration } from '../../../util/fillDuration';
 import formatDuration from '../../../util/formatDuration';
 import { useNav } from '../../../hooks/useNav';
 import { EntityLink } from '../../pages/EntityLinks';
@@ -42,7 +43,8 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 	const isCurrentMedia = playback !== null;
 	const isOnCurrentPlaylist = useAtomValue(onPlaylistAtom);
 	// Pointing at the row swaps the wave for the pause button.
-	const showWave = (playback === 'playing' || playback === 'paused') && !isHovering;
+	// While it loads the wave is a spinner, which stays even under the pointer that just clicked.
+	const showWave = isCurrentMedia && (!isHovering || playback === 'loading');
 
 	let specificDetails = null;
 
@@ -98,7 +100,9 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 				case ContentType.Song:
 				case ContentType.Video: {
 					let playItem = item;
-					if (!playItem.duration || playItem.duration === 0) {
+					// The host starts at once and the length follows. A guest only queues the song for everyone, so it
+					// waits to send it complete.
+					if (!isHost && !playItem.duration) {
 						if (item.type === ContentType.Song) {
 							const details = await api.content.song(item.videoId);
 							if (details && typeof details.duration === 'number') {
@@ -131,6 +135,7 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 					if (isHost && store.get(currentMediaAtom)?.id !== playItem.id) {
 						setCurrentMedia(playItem);
 					}
+					if (isHost && !playItem.duration) void fillDuration(store, playItem.id, item.type === ContentType.Video);
 					break;
 				}
 				case ContentType.Album:
@@ -218,11 +223,11 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 							position='absolute'
 						>
 							{(item.type === ContentType.Song || item.type === ContentType.Video) &&
-								(isHost ? (
+								(isProcessing ? (
+									<Spinner size='md' />
+								) : isHost ? (
 									playback === 'playing' ? (
 										<MdPauseCircle fontSize='30px' />
-									) : playback === 'loading' ? (
-										<Spinner size='md' />
 									) : (
 										<MdPlayCircle fontSize='30px' />
 									)

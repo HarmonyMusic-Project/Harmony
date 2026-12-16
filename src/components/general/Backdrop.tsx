@@ -1,25 +1,14 @@
 'use client';
 
-import { motion } from 'framer-motion';
-import { memo, useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useRef } from 'react';
 
 export type Palette = { a: string; b: string; c: string };
 
 type Blob = { cx: number; cy: number; rx: number; ry: number; rotate?: number; color: keyof Palette; blur: number };
 
-// How many blur radii past a shape its colour has faded to nothing.
-const BLUR_REACH = 3;
-
-/**
- * The area a shape's blur is worked out in. It has to hold the whole fade: anything outside is cut off, which shows as
- * a straight edge across the background.
- */
-const region = ({ cx, cy, rx, ry, blur }: Blob) => {
-	const reach = Math.max(rx, ry) + BLUR_REACH * blur;
-	return { x: cx - reach, y: cy - reach, width: reach * 2, height: reach * 2 };
-};
-
-// The five blurred shapes of the background.
+// The five blurred shapes of the background, on a WIDTH_UNITS × HEIGHT_UNITS area.
+const WIDTH_UNITS = 4852;
+const HEIGHT_UNITS = 5922;
 const BLOBS: Blob[] = [
 	{ cx: 2248.53, cy: 1988.87, rx: 856.255, ry: 628.819, rotate: 0.675332, color: 'a', blur: 679.646 },
 	{ cx: 2101.68, cy: 3142.41, rx: 407.424, ry: 299.205, rotate: 0.675332, color: 'b', blur: 679.646 },
@@ -28,136 +17,154 @@ const BLOBS: Blob[] = [
 	{ cx: 3048.92, cy: 3741.22, rx: 424.779, ry: 304.708, color: 'a', blur: 453.097 }
 ];
 
-/** The blurred shapes in fixed colours. Static, so the browser rasterises the heavy blur once and caches it. */
-const Blobs = memo(function Blobs({ palette }: Readonly<{ palette: Palette }>) {
-	// Each layer gets its own filter ids: two layers coexist while one fades into the other.
-	const uid = useId().replace(/:/g, '');
+// The picture is all blur, so a few thousand pixels stretched over the window look the same as millions.
+const CELL = 64;
+const WIDTH = Math.round(WIDTH_UNITS / CELL);
+const HEIGHT = Math.round(HEIGHT_UNITS / CELL);
 
-	return (
-		<svg
-			preserveAspectRatio='xMidYMid slice'
-			width='100%'
-			height='100%'
-			viewBox='0 0 4852 5922'
-			fill='none'
-			xmlns='http://www.w3.org/2000/svg'
-			style={{ objectFit: 'cover' }}
-		>
-			{BLOBS.map((blob, i) => (
-				<g key={i} filter={`url(#${uid}-${i})`}>
-					<ellipse
-						cx={blob.cx}
-						cy={blob.cy}
-						rx={blob.rx}
-						ry={blob.ry}
-						transform={blob.rotate ? `rotate(${blob.rotate} ${blob.cx} ${blob.cy})` : undefined}
-						fill={palette[blob.color]}
-					/>
-				</g>
-			))}
-			<defs>
-				{BLOBS.map((blob, i) => (
-					<filter key={i} id={`${uid}-${i}`} {...region(blob)} filterUnits='userSpaceOnUse' colorInterpolationFilters='sRGB'>
-						<feGaussianBlur stdDeviation={blob.blur} />
-					</filter>
-				))}
-			</defs>
-		</svg>
-	);
-});
+/** How much of each pixel one blurred shape covers, from 0 to 1. */
+function cover({ cx, cy, rx, ry, rotate = 0, blur }: Blob) {
+	const sigma = blur / CELL;
+	const reach = Math.ceil(sigma * 3);
+	// Worked out with room around the picture, so a shape near an edge blurs as it would in open space.
+	const width = WIDTH + reach * 2;
+	const height = HEIGHT + reach * 2;
+	const cos = Math.cos((rotate * Math.PI) / 180);
+	const sin = Math.sin((rotate * Math.PI) / 180);
 
-const FADE_SECONDS = 1.5;
+	const shape = new Float32Array(width * height);
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++) {
+			const dx = (x - reach + 0.5) * CELL - cx;
+			const dy = (y - reach + 0.5) * CELL - cy;
+			const u = (dx * cos + dy * sin) / rx;
+			const v = (dy * cos - dx * sin) / ry;
+			if (u * u + v * v <= 1) shape[y * width + x] = 1;
+		}
+	}
 
-/**
- * One palette layer. A new layer is first painted fully transparent and given two frames to rasterise its
- * blur; only then does the crossfade start (`onReady`). Starting straight away made the first frames stall on
- * that work, so the opacity jumped. The shapes are blurred into transparency, so the old layer must fade out
- * *with* the new one fading in: removing it while still visible underneath would be a visible jump.
- */
-function Layer({
-	palette,
-	instant,
-	leaving,
-	onReady,
-	onGone
-}: Readonly<{ palette: Palette; instant: boolean; leaving: boolean; onReady: () => void; onGone: () => void }>) {
-	const [ready, setReady] = useState(instant);
+	// A Gaussian blur, done along the rows and then along the columns.
+	const weights = Array.from({ length: reach * 2 + 1 }, (_, i) => Math.exp(-((i - reach) ** 2) / (2 * sigma * sigma)));
+	const total = weights.reduce((sum, weight) => sum + weight, 0);
 
-	useEffect(() => {
-		if (instant) return;
-		let second = 0;
-		const first = requestAnimationFrame(() => {
-			second = requestAnimationFrame(() => {
-				setReady(true);
-				onReady();
-			});
-		});
-		return () => {
-			cancelAnimationFrame(first);
-			cancelAnimationFrame(second);
-		};
-		// biome-ignore lint/correctness/useExhaustiveDependencies: runs once per layer
-	}, [instant]);
+	const rows = new Float32Array(WIDTH * height);
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < WIDTH; x++) {
+			let sum = 0;
+			for (let i = 0; i < weights.length; i++) sum += weights[i]! * shape[y * width + x + i]!;
+			rows[y * WIDTH + x] = sum / total;
+		}
+	}
 
-	const visible = ready && !leaving;
-
-	return (
-		<motion.div
-			initial={{ opacity: instant ? 1 : 0 }}
-			animate={{ opacity: visible ? 1 : 0 }}
-			transition={{ duration: FADE_SECONDS, ease: 'easeInOut' }}
-			onAnimationComplete={() => leaving && onGone()}
-			style={{ position: 'absolute', inset: 0 }}
-		>
-			{/* Drawn at a quarter of the size and scaled up: the shapes are all blur, so it looks the same and
-			    costs a sixteenth as much to rasterise. `willChange` keeps the browser from redrawing it at full size. */}
-			<div
-				style={{
-					width: '25%',
-					height: '25%',
-					transform: 'scale(4)',
-					transformOrigin: '0 0',
-					willChange: 'transform'
-				}}
-			>
-				<Blobs palette={palette} />
-			</div>
-		</motion.div>
-	);
+	const covered = new Float32Array(WIDTH * HEIGHT);
+	for (let y = 0; y < HEIGHT; y++) {
+		for (let x = 0; x < WIDTH; x++) {
+			let sum = 0;
+			for (let i = 0; i < weights.length; i++) sum += weights[i]! * rows[(y + i) * WIDTH + x]!;
+			covered[y * WIDTH + x] = sum / total;
+		}
+	}
+	return covered;
 }
 
+// The shapes never move, so this is worked out once.
+let covers: Float32Array[] | undefined;
+
+type Color = [number, number, number];
+type Colors = Record<keyof Palette, Color>;
+
+/** `#rrggbb` or `rgb(r, g, b)`, the two forms palettes come in. */
+const parse = (color: string): Color => {
+	const parts = color.startsWith('#')
+		? [color.slice(1, 3), color.slice(3, 5), color.slice(5, 7)].map((hex) => Number.parseInt(hex, 16))
+		: (color.match(/\d+/g) ?? []).map(Number);
+	return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
+};
+
+const toColors = (palette: Palette): Colors => ({ a: parse(palette.a), b: parse(palette.b), c: parse(palette.c) });
+
+const mix = (from: Colors, to: Colors, t: number): Colors => {
+	const between = (key: keyof Palette) => from[key].map((value, i) => value + (to[key][i]! - value) * t) as Color;
+	return { a: between('a'), b: between('b'), c: between('c') };
+};
+
+/** Paints the shapes, one over the other, in these colours. */
+function draw(context: CanvasRenderingContext2D, colors: Colors) {
+	covers ??= BLOBS.map(cover);
+	const image = context.createImageData(WIDTH, HEIGHT);
+
+	for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) {
+		let red = 0;
+		let green = 0;
+		let blue = 0;
+		let alpha = 0;
+		for (let i = 0; i < BLOBS.length; i++) {
+			const over = covers[i]![pixel]!;
+			const [r, g, b] = colors[BLOBS[i]!.color];
+			red = r * over + red * (1 - over);
+			green = g * over + green * (1 - over);
+			blue = b * over + blue * (1 - over);
+			alpha = over + alpha * (1 - over);
+		}
+		if (alpha === 0) continue;
+		image.data[pixel * 4] = red / alpha;
+		image.data[pixel * 4 + 1] = green / alpha;
+		image.data[pixel * 4 + 2] = blue / alpha;
+		image.data[pixel * 4 + 3] = alpha * 255;
+	}
+
+	context.putImageData(image, 0, 0);
+}
+
+const FADE_MS = 1500;
+const easeInOut = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
+
 /**
- * The app's animated colour background. A new palette doesn't animate the blurred shapes' colours (which
- * re-rasterises the blur on every frame); it crossfades to a fresh static layer, which is just an opacity
- * animation and runs on the GPU.
+ * The app's animated colour background: one small canvas whose colours glide from whatever is showing to the new
+ * palette. A change that arrives in the middle of another just carries on from there, so there is never a moment
+ * with less than a whole background on screen. No browser blur is involved, which some draw very slowly.
  */
 export default memo(function Backdrop({ palette }: Readonly<{ palette: Palette }>) {
-	const [layers, setLayers] = useState(() => [{ key: 0, palette }]);
-	// The newest layer that has finished its first paint; everything older fades out.
-	const [readyKey, setReadyKey] = useState(0);
-	const counter = useRef(0);
+	const canvas = useRef<HTMLCanvasElement>(null);
+	const shown = useRef<Colors | null>(null);
 
 	useEffect(() => {
-		setLayers((prev) => {
-			const top = prev.at(-1);
-			if (top && top.palette.a === palette.a && top.palette.b === palette.b && top.palette.c === palette.c) return prev;
-			counter.current += 1;
-			return [...prev, { key: counter.current, palette }];
-		});
-	}, [palette]);
+		const context = canvas.current?.getContext('2d');
+		if (!context) return;
+
+		const to = toColors(palette);
+		const from = shown.current;
+		if (!from) {
+			shown.current = to;
+			draw(context, to);
+			return;
+		}
+
+		let frame = 0;
+		let start: number | undefined;
+		let drawn = 0;
+		const step = (now: number) => {
+			start ??= now;
+			const t = Math.min(1, (now - start) / FADE_MS);
+			shown.current = mix(from, to, easeInOut(t));
+			// Colours drifting this slowly look the same at 30 frames a second, at a fraction of the work.
+			if (now - drawn >= 30 || t === 1) {
+				drawn = now;
+				draw(context, shown.current);
+			}
+			if (t < 1) frame = requestAnimationFrame(step);
+		};
+		frame = requestAnimationFrame(step);
+		return () => cancelAnimationFrame(frame);
+	}, [palette.a, palette.b, palette.c]);
 
 	return (
-		<>
-			{layers.map((layer) => (
-				<Layer
-					key={layer.key}
-					palette={layer.palette}
-					instant={layer.key === 0}
-					leaving={layer.key < readyKey}
-					onReady={() => setReadyKey((k) => Math.max(k, layer.key))}
-					onGone={() => setLayers((prev) => prev.filter((l) => l.key !== layer.key))}
-				/>
-			))}
-		</>
+		<canvas
+			ref={canvas}
+			width={WIDTH}
+			height={HEIGHT}
+			aria-hidden
+			style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+		/>
 	);
 });
