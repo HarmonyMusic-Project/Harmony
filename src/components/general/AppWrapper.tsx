@@ -7,6 +7,7 @@ import { useAtom } from 'jotai';
 import { useEffect, useState } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { pageImageAtom } from '../../atoms/PageImageAtom';
+import { videoThumbnailAtom } from '../../atoms/VideoThumbnailAtom';
 import { getImageProxyURL } from '../../util/api';
 import { loadingAtom } from '../../atoms/LoadingAtom';
 import IndexLoadingScreen from '../screens/LoadingScreen';
@@ -21,8 +22,9 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 	const [isLoading] = useAtom(loadingAtom);
 	const [currentMedia] = useAtom(currentMediaAtom);
 	const [pageImage] = useAtom(pageImageAtom);
+	const [videoThumbnail] = useAtom(videoThumbnailAtom);
 	// An open artist / album / playlist page tints the background with its own image; otherwise the playing song does.
-	const tintSource = pageImage ?? currentMedia?.thumbnail ?? null;
+	const tintSource = videoThumbnail ?? pageImage ?? currentMedia?.thumbnail ?? null;
 	const [palette, setPalette] = useState<Palette>(DEFAULT_PALETTE);
 
 	useEffect(() => {

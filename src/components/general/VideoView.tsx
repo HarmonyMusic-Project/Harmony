@@ -2,9 +2,10 @@
 
 import { Box, Center, Spinner, Text } from '@chakra-ui/react';
 import { motion } from 'framer-motion';
-import { useAtomValue } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
+import { videoThumbnailAtom } from '../../atoms/VideoThumbnailAtom';
 import { api, getImageUrl } from '../../util/api';
 import { player } from '../../util/playerElement';
 import { PAGE_GAP } from './PageTransition';
@@ -100,6 +101,15 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
  */
 export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 	const media = useAtomValue(currentMediaAtom);
+	const setThumbnail = useSetAtom(videoThumbnailAtom);
+
+	// While the video is on screen the background takes the colours of the video's own thumbnail, which is often
+	// not the song's cover. The 16:9 size has no black bars to muddy them.
+	useEffect(() => {
+		if (!isShown || !media?.id) return;
+		setThumbnail(`https://i.ytimg.com/vi/${media.id}/mqdefault.jpg`);
+		return () => setThumbnail(null);
+	}, [isShown, media?.id, setThumbnail]);
 
 	return (
 		<motion.div
