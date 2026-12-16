@@ -1,5 +1,6 @@
 'use client';
 
+import { PAGE_GAP } from '../general/PageTransition';
 import { Box, Button, Flex, Heading, IconButton, Text } from '@chakra-ui/react';
 import Image from '../general/FadeImage';
 import { Fragment, useMemo } from 'react';
@@ -16,6 +17,10 @@ import ShelfSection from '../layout/home/ShelfSection';
 import { ArtistLinks } from './EntityLinks';
 import { BackButton, Expandable, Section } from './PageParts';
 import TrackTable from './TrackTable';
+
+// Fades the tint out on every side. Without the sideways fade it stopped dead where the page meets the open sidebar.
+const TINT_MASK =
+	'linear-gradient(to bottom, transparent 0%, #000000 18%, transparent 100%), linear-gradient(to right, transparent 0%, #000000 12%, #000000 70%, transparent 100%)';
 
 /** An album, EP, single or playlist: cover, what it is and who it's by, play actions, and the tracks. */
 export default function CollectionPage({ data }: Readonly<{ data: CollectionPageData }>) {
@@ -42,11 +47,11 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 	const counts = [data.viewsText, data.songsText, data.durationText].filter(Boolean).join(' • ');
 
 	return (
-		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' minW={0} overflowY='auto' pb='40px' position='relative'>
+		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' minW={0} overflowY='auto' overflowX='hidden' pb='40px' position='relative'>
 			{/* A blurred copy of the cover tints the top of the page, as on YouTube Music. */}
 			{data.thumbnail && (
 				<Box position='absolute' top={0} left={0} right={0} h='380px' overflow='hidden' pointerEvents='none' opacity={0.45}
-					style={{ maskImage: 'linear-gradient(to bottom, transparent 0%, #000000 18%, transparent 100%)', WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, #000000 18%, transparent 100%)' }}>
+					style={{ maskImage: TINT_MASK, WebkitMaskImage: TINT_MASK, maskComposite: 'intersect', WebkitMaskComposite: 'source-in' }}>
 					<Image
 						src={getImageUrl(data.thumbnail)}
 						alt=''
@@ -58,7 +63,7 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 				</Box>
 			)}
 
-			<Flex position='relative' direction='column' gap='24px' px={{ base: '14px', md: '20px' }} pt='20px'>
+			<Flex position='relative' direction='column' gap='24px' pl={{ base: '14px', md: '20px' }} pr={PAGE_GAP}>
 				<Flex>
 					<BackButton />
 				</Flex>

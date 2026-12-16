@@ -8,6 +8,16 @@ import { readLevels } from '../../../util/audioLevels';
 
 const bounce = keyframes`from { transform: scaleY(0.35); } to { transform: scaleY(0.85); }`;
 
+/**
+ * For the box around the cover of the playing song. The picture itself is blurred and dimmed: a layer laid over it
+ * never matched its rounded edges and left a light rim. Scaled up so the blur's soft border is cut off.
+ */
+export const playingCover = {
+	overflow: 'hidden',
+	isolation: 'isolate',
+	'& img': { filter: 'blur(1.5px) brightness(0.55)', transform: 'scale(1.15)' }
+} as const;
+
 // Only playing or not, so volume and buffering changes don't re-render the bars.
 const isPlayingAtom = selectAtom(mediaControlsAtom, (controls) => !!controls?.isPlaying);
 

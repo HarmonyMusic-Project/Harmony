@@ -1,5 +1,6 @@
 'use client';
 
+import { PAGE_GAP } from '../general/PageTransition';
 import { Box, Button, Center, Flex, Heading, Spinner, Tab, TabIndicator, TabList, Tabs, Text } from '@chakra-ui/react';
 import { memo, useEffect, useState } from 'react';
 import { MdPlayArrow, MdRadio, MdShuffle } from 'react-icons/md';
@@ -9,7 +10,7 @@ import { useShelfAction } from '../../hooks/useShelfAction';
 import { type SearchFilter, type SearchItem, type SearchPage, api, getImageUrl, sizedImage } from '../../util/api';
 import { trackToMedia } from '../../util/trackToMedia';
 import Image from '../general/FadeImage';
-import SoundWave from '../general/content/SoundWave';
+import SoundWave, { playingCover } from '../general/content/SoundWave';
 import Skeleton from '../general/Skeleton';
 import { LinkedText } from '../pages/EntityLinks';
 import { hiddenScrollbar } from './home/ShelfCard';
@@ -63,6 +64,7 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 		>
 			<Box
 				position='relative'
+				sx={isNowPlaying ? playingCover : undefined}
 				w='56px'
 				h='56px'
 				flexShrink={0}
@@ -86,8 +88,7 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 					<Center
 						position='absolute'
 						inset={0}
-						bg='#00000080'
-						backdropFilter={isNowPlaying ? 'blur(2px)' : undefined}
+						bg={isNowPlaying ? 'transparent' : '#00000080'}
 						opacity={isNowPlaying || busy ? 1 : 0}
 						_groupHover={{ opacity: 1 }}
 						_groupFocusVisible={{ opacity: 1 }}
@@ -147,6 +148,7 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 			>
 				<Box
 					position='relative'
+					sx={isNowPlaying ? playingCover : undefined}
 					w={{ base: '88px', md: '112px' }}
 					h={{ base: '88px', md: '112px' }}
 					flexShrink={0}
@@ -166,7 +168,7 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 						/>
 					)}
 					{isNowPlaying && (
-						<Center position='absolute' inset={0} bg='#00000070' backdropFilter='blur(2px)'>
+						<Center position='absolute' inset={0}>
 							<SoundWave height={28} />
 						</Center>
 					)}
@@ -295,7 +297,9 @@ export default function SearchView({ query }: Readonly<{ query: string }>) {
 			h='100%'
 			minH={0}
 			overflowY='auto'
-			px={{ base: '10px', md: '20px' }}
+			overflowX='hidden'
+			pl={{ base: '10px', md: '20px' }}
+			pr={PAGE_GAP}
 			pb='40px'
 			ref={vFade.ref}
 			onScroll={vFade.onScroll}

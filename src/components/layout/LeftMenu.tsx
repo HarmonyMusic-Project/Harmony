@@ -43,20 +43,9 @@ const Playlist = memo(function Playlist() {
 	const playingId = currentMedia && currentPlaylist[currentMedia.id] ? currentMedia.id : undefined;
 	const playingRow = useFollowPlaying(playingId);
 
+	// Scrolling and the fade at the edges belong to the panel around this list.
 	return (
-		<Flex
-			w='100%'
-			h='100%'
-			pr='10px'
-			direction='column'
-			overflowY='auto'
-			gap='20px'
-			style={{
-				mask: 'linear-gradient(to top, transparent 0%, #000000 5%, #000000 95%, transparent 100%)',
-				maskMode: 'alpha'
-			}}
-			py='10px'
-		>
+		<Flex w='100%' direction='column' gap='20px' py='10px'>
 			{[...Object.values(currentPlaylist)].map((media, i) => (
 				<Box key={media.id + i} ref={media.id === playingId ? playingRow : undefined}>
 					<SlideFade in delay={i * 0.02}>
@@ -589,7 +578,7 @@ export default memo(function LeftMenu() {
 					as={motion.div}
 					p='20px'
 					pb='10px'
-					pl={{ base: '20px', lg: '10px' }}
+					pl={{ base: '20px', lg: 0 }}
 					h='100%'
 					w={{ base: '100%', lg: '420px', xl: '500px' }}
 					minW={{ base: '100%', lg: '420px', xl: '500px' }}
@@ -638,6 +627,7 @@ export default memo(function LeftMenu() {
 							<TabPanel
 								h='100%'
 								w='100%'
+								pr='10px'
 								pb='40px'
 								overflowY='auto'
 								ref={playlistFade.ref}
@@ -650,7 +640,7 @@ export default memo(function LeftMenu() {
 								</Flex>
 							</TabPanel>
 							{/* A short window has no room to spare around the lyrics. */}
-							<TabPanel h='100%' w='100%' pb='40px' sx={{ '@media (max-height: 700px)': { py: 0 } }}>
+							<TabPanel h='100%' w='100%' pr='0' pb='40px' sx={{ '@media (max-height: 700px)': { py: 0 } }}>
 								{currentMedia ? (
 									<Lyrics
 										mediaId={currentMedia.id}
@@ -662,7 +652,7 @@ export default memo(function LeftMenu() {
 									<Text>Select a song to view lyrics.</Text>
 								)}
 							</TabPanel>
-							<TabPanel h='100%' w='100%' pb='40px'>
+							<TabPanel h='100%' w='100%' pr='0' pb='40px'>
 								{currentMedia ? (
 									<Related query={currentMedia.name} />
 								) : (

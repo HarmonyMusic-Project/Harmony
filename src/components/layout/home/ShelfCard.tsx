@@ -6,7 +6,7 @@ import type { ScrollFade } from '../../../hooks/useScrollFade';
 import { useShelfAction } from '../../../hooks/useShelfAction';
 import { type ShelfItem, getImageUrl } from '../../../util/api';
 import { LinkedText } from '../../pages/EntityLinks';
-import SoundWave from '../../general/content/SoundWave';
+import SoundWave, { playingCover } from '../../general/content/SoundWave';
 
 export const hiddenScrollbar = {
 	scrollbarWidth: 'none',
@@ -55,7 +55,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 			<Box
 				position='relative'
 				w='100%'
-				sx={{ aspectRatio: isVideo ? '16 / 9' : '1 / 1' }}
+				sx={{ aspectRatio: isVideo ? '16 / 9' : '1 / 1', ...(isNowPlaying ? playingCover : {}) }}
 				borderRadius={isArtist ? '50%' : '8px'}
 				overflow='hidden'
 				bg='#FFFFFF10'
@@ -75,8 +75,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 				<Center
 					position='absolute'
 					inset={0}
-					bg='#00000066'
-					backdropFilter={isNowPlaying ? 'blur(2px)' : undefined}
+					bg={isNowPlaying ? 'transparent' : '#00000066'}
 					opacity={isNowPlaying || busy ? 1 : 0}
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}
