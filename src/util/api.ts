@@ -37,6 +37,9 @@ export type ShelfItem = {
 
 export type Shelf = { title: string; subtitle?: string; items: ShelfItem[] };
 
+/** A word (or part of one) with when it is sung, in seconds. */
+export type Word = [start: number, end: number, text: string];
+
 export type SearchFilter = 'songs' | 'videos' | 'albums' | 'artists' | 'playlists';
 export type SearchSection = { title: string; filter: SearchFilter | null; items: ShelfItem[] };
 /** A search result with the word YouTube Music labels it with: Song, Video, Album, Artist, Playlist… */
@@ -109,7 +112,7 @@ export const api = {
 			artist?: string,
 			album?: string,
 			duration?: number
-		): Promise<{ lyrics: string[]; type: 'synced' | 'plain' } | null> => {
+		): Promise<{ lyrics: string[]; type: 'synced' | 'plain'; words?: Word[][] } | null> => {
 			if (!mediaId) return null;
 			const res = await fetch(
 				`${getPrefix()}/api/content/media/lyrics?id=${encodeURIComponent(mediaId)}&name=${encodeURIComponent(name ?? '')}&artist=${encodeURIComponent(artist ?? '')}&album=${encodeURIComponent(album ?? '')}&duration=${duration ?? 0}`

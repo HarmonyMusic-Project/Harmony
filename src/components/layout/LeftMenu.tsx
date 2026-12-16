@@ -26,7 +26,8 @@ import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import type { SearchResult } from '../../types/SearchResult';
-import { api } from '../../util/api';
+import { type Word, api } from '../../util/api';
+import SungWords from './SungWords';
 import { isHostAtom } from '../general/AppFlow';
 import ContentItem from '../general/content/ContentItem';
 import LogoIcon from '../icons/LogoIcon';
@@ -124,16 +125,19 @@ interface SyncedLyric {
 	timestamp: number;
 	text: string;
 	nextTimestamp?: number;
+	/** When each word is sung, where that is known. */
+	words?: Word[] | undefined;
 }
 
-function parseSyncedLyrics(lyrics: string[]): SyncedLyric[] {
+function parseSyncedLyrics(lyrics: string[], words?: Word[][]): SyncedLyric[] {
 	return lyrics
 		.map((line, index) => {
 			const match = line.match(/^\[(\d{2}):(\d{2})\.(\d{2})\]\s*(.+)$/);
 			if (match && match[1] && match[2] && match[3] && match[4]) {
 				const [, minutes, seconds, centiseconds, text] = match;
 				const timestamp = parseInt(minutes) * 60 + parseInt(seconds) + parseInt(centiseconds) / 100;
-				return { timestamp, text };
+				const lyric: SyncedLyric = { timestamp, text, words: words?.[index] };
+				return lyric;
 			}
 			return null;
 		})
@@ -163,6 +167,8 @@ const lineState = (index: number, current: number): LyricState =>
 const LyricLine = memo(function LyricLine({
 	index,
 	text,
+	words,
+	isPlaying,
 	timestamp,
 	state,
 	isHost,
@@ -172,6 +178,9 @@ const LyricLine = memo(function LyricLine({
 }: Readonly<{
 	index: number;
 	text: string;
+	words?: Word[] | undefined;
+	/** Only meaningful for the active line, so the others don't re-render on play and pause. */
+	isPlaying: boolean;
 	timestamp: number;
 	state: LyricState;
 	isHost: boolean;
@@ -215,6 +224,8 @@ const LyricLine = memo(function LyricLine({
 							<LogoIcon width='auto' height='20px' color='#FFFFFF' />
 						</Center>
 					</Fade>
+				) : isActive && words ? (
+					<SungWords words={words} isPlaying={isPlaying} />
 				) : (
 					<Text
 						fontSize={isActive ? '18px' : '16px'}
@@ -232,7 +243,7 @@ const LyricLine = memo(function LyricLine({
 					</Text>
 				)}
 				{/* The sweep across the line being sung; only the active line has one. */}
-				{isActive && (
+				{isActive && !words && (
 					<Box
 						as={motion.div}
 						position='absolute'
@@ -384,6 +395,8 @@ const SyncedLyrics = memo(function SyncedLyrics({
 					key={`${index}-${lyric.text}`}
 					index={index}
 					text={lyric.text}
+					words={lyric.words}
+					isPlaying={lineState(index, currentLineIndex) === 'active' && isPlaying}
 					timestamp={lyric.timestamp}
 					state={lineState(index, currentLineIndex)}
 					isHost={isHost}
@@ -407,6 +420,7 @@ const Lyrics = memo(function Lyrics({
 	const [lyricsRes, setLyricsRes] = useState<{
 		lyrics: string[];
 		type: 'synced' | 'plain';
+		words?: Word[][];
 	} | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
 	const [currentMedia] = useAtom(currentMediaAtom);
@@ -454,7 +468,7 @@ const Lyrics = memo(function Lyrics({
 	}
 
 	if (lyricsRes.type === 'synced') {
-		const syncedLyrics = parseSyncedLyrics(lyricsRes.lyrics);
+		const syncedLyrics = parseSyncedLyrics(lyricsRes.lyrics, lyricsRes.words);
 		if (syncedLyrics.length > 0) {
 			return <SyncedLyrics lyrics={syncedLyrics} currentMedia={currentMedia} />;
 		}
