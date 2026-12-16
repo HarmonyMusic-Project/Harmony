@@ -70,9 +70,12 @@ export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>)
 					px={{ base: '16px', md: '28px' }}
 					pb={{ base: '16px', md: '24px' }}
 				>
-					<Heading size={{ base: '2xl', md: '4xl' }} textShadow='0 2px 16px #000000AA' noOfLines={2}>
-						{data.name}
-					</Heading>
+					{/* The shadow goes on a wrapper: the heading clips to its lines, which cut a shadow of its own off. */}
+					<Box filter='drop-shadow(0 2px 16px #000000AA)'>
+						<Heading size={{ base: '2xl', md: '4xl' }} noOfLines={2}>
+							{data.name}
+						</Heading>
+					</Box>
 					{stats && (
 						<Text fontSize='sm' opacity={0.85}>
 							{stats}

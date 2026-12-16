@@ -5,23 +5,27 @@ import { memo, useEffect, useId, useRef, useState } from 'react';
 
 export type Palette = { a: string; b: string; c: string };
 
-type Blob = { cx: number; cy: number; rx: number; ry: number; rotate?: number; color: keyof Palette; filter: number };
+type Blob = { cx: number; cy: number; rx: number; ry: number; rotate?: number; color: keyof Palette; blur: number };
 
-// The five blurred shapes of the background and the filter region of each.
-const FILTERS = [
-	{ x: 33.0073, y: 0.71759, width: 4431.04, height: 3976.3, blur: 679.646 },
-	{ x: 334.98, y: 1483.9, width: 3533.41, height: 3317.03, blur: 679.646 },
-	{ x: 0.379883, y: 1738.44, width: 4495.52, height: 4182.63, blur: 679.646 },
-	{ x: 2189.17, y: 2172.37, width: 2661.95, height: 3103.72, blur: 453.097 },
-	{ x: 1717.95, y: 2530.32, width: 2661.95, height: 2421.81, blur: 453.097 }
-];
+// How many blur radii past a shape its colour has faded to nothing.
+const BLUR_REACH = 3;
 
+/**
+ * The area a shape's blur is worked out in. It has to hold the whole fade: anything outside is cut off, which shows as
+ * a straight edge across the background.
+ */
+const region = ({ cx, cy, rx, ry, blur }: Blob) => {
+	const reach = Math.max(rx, ry) + BLUR_REACH * blur;
+	return { x: cx - reach, y: cy - reach, width: reach * 2, height: reach * 2 };
+};
+
+// The five blurred shapes of the background.
 const BLOBS: Blob[] = [
-	{ cx: 2248.53, cy: 1988.87, rx: 856.255, ry: 628.819, rotate: 0.675332, color: 'a', filter: 0 },
-	{ cx: 2101.68, cy: 3142.41, rx: 407.424, ry: 299.205, rotate: 0.675332, color: 'b', filter: 1 },
-	{ cx: 2248.14, cy: 3829.76, rx: 945.841, ry: 655.858, rotate: 28.4873, color: 'b', filter: 2 },
-	{ cx: 3520.14, cy: 3724.23, rx: 424.779, ry: 645.664, color: 'c', filter: 3 },
-	{ cx: 3048.92, cy: 3741.22, rx: 424.779, ry: 304.708, color: 'a', filter: 4 }
+	{ cx: 2248.53, cy: 1988.87, rx: 856.255, ry: 628.819, rotate: 0.675332, color: 'a', blur: 679.646 },
+	{ cx: 2101.68, cy: 3142.41, rx: 407.424, ry: 299.205, rotate: 0.675332, color: 'b', blur: 679.646 },
+	{ cx: 2248.14, cy: 3829.76, rx: 945.841, ry: 655.858, rotate: 28.4873, color: 'b', blur: 679.646 },
+	{ cx: 3520.14, cy: 3724.23, rx: 424.779, ry: 645.664, color: 'c', blur: 453.097 },
+	{ cx: 3048.92, cy: 3741.22, rx: 424.779, ry: 304.708, color: 'a', blur: 453.097 }
 ];
 
 /** The blurred shapes in fixed colours. Static, so the browser rasterises the heavy blur once and caches it. */
@@ -40,7 +44,7 @@ const Blobs = memo(function Blobs({ palette }: Readonly<{ palette: Palette }>) {
 			style={{ objectFit: 'cover' }}
 		>
 			{BLOBS.map((blob, i) => (
-				<g key={i} filter={`url(#${uid}-${blob.filter})`}>
+				<g key={i} filter={`url(#${uid}-${i})`}>
 					<ellipse
 						cx={blob.cx}
 						cy={blob.cy}
@@ -52,20 +56,9 @@ const Blobs = memo(function Blobs({ palette }: Readonly<{ palette: Palette }>) {
 				</g>
 			))}
 			<defs>
-				{FILTERS.map((f, i) => (
-					<filter
-						key={i}
-						id={`${uid}-${i}`}
-						x={f.x}
-						y={f.y}
-						width={f.width}
-						height={f.height}
-						filterUnits='userSpaceOnUse'
-						colorInterpolationFilters='sRGB'
-					>
-						<feFlood floodOpacity='0' result='BackgroundImageFix' />
-						<feBlend mode='normal' in='SourceGraphic' in2='BackgroundImageFix' result='shape' />
-						<feGaussianBlur stdDeviation={f.blur} result='effect1_foregroundBlur_3_44' />
+				{BLOBS.map((blob, i) => (
+					<filter key={i} id={`${uid}-${i}`} {...region(blob)} filterUnits='userSpaceOnUse' colorInterpolationFilters='sRGB'>
+						<feGaussianBlur stdDeviation={blob.blur} />
 					</filter>
 				))}
 			</defs>
