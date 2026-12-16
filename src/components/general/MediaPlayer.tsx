@@ -65,6 +65,22 @@ export default memo(function MediaPlayer() {
 		return () => window.removeEventListener('harmony-sync', followHost);
 	}, [followHost]);
 
+	// The length in YouTube's listing isn't always that of the audio that plays, so once the audio says how long it
+	// is, that is the length shown, seeked by and used to pick lyrics.
+	const applyRealDuration = useCallback(() => {
+		const audio = playerRef.current as HTMLMediaElement | null;
+		const media = store.get(currentMediaAtom);
+		const seconds = Math.round(audio?.duration ?? 0);
+		if (!media || !Number.isFinite(seconds) || seconds <= 0 || Math.abs(seconds - media.duration) <= 1) return;
+		// Right after a change of song the element can still hold the previous one.
+		if (!audio?.currentSrc.startsWith('blob:') && !audio?.currentSrc.includes(media.id)) return;
+
+		setCurrentMedia({ ...media, duration: seconds });
+		const queue = store.get(currentPlaylistAtom);
+		const queued = queue[media.id];
+		if (queued) setCurrentPlaylist({ ...queue, [media.id]: { ...queued, duration: seconds } });
+	}, [store, setCurrentMedia, setCurrentPlaylist]);
+
 	const mediaPlayerSetup = useCallback(async () => {
 		console.log('mediaPlayerSetup called', { currentMedia });
 		if (!currentMedia) {
@@ -402,10 +418,13 @@ export default memo(function MediaPlayer() {
 				onWaiting={() => patchControls({ isBuffering: true })}
 				onPlaying={() => {
 					listenTo(playerRef.current);
+					// Also here, for a length that arrived before the song it belongs to was current.
+					applyRealDuration();
 					patchControls({ isBuffering: false, isLoading: false, isPlaying: true });
 				}}
 				// The first moment a newly loaded song can be moved. A paused room sends nothing more, so without this a
 				// guest joining it would sit at the start.
+				onDurationChange={applyRealDuration}
 				onLoadedMetadata={() => {
 					lastCorrection.current = 0;
 					followHost();
