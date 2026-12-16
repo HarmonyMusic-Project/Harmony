@@ -38,6 +38,7 @@ import { api, getImageUrl } from 'src/util/api';
 import { EntityLink } from '../pages/EntityLinks';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
+import { upNextAtom } from '../../atoms/UpNextAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { isHostAtom } from '../general/AppFlow';
@@ -55,6 +56,10 @@ export default memo(function Controls() {
 	const currentPlaylistIdArray = [...Object.keys(currentPlaylist)];
 
 	const currentMediaIndex = currentMedia && currentPlaylistIdArray.indexOf(currentMedia.id);
+	const [upNext] = useAtom(upNextAtom);
+	// Past the end of the playlist, Next carries on into the suggestions.
+	const hasNext =
+		!!currentPlaylistIdArray[currentMediaIndex! + 1] || upNext.some((media) => !currentPlaylist[media.id]);
 
 	const handleVolumeChange = (value: number) => {
 		setMediaControls({
@@ -286,14 +291,9 @@ export default memo(function Controls() {
 										size={isTight ? 'sm' : 'md'}
 										icon={<MdSkipNext fontSize='24px' />}
 										aria-label='Next'
-										isDisabled={!isHost || !currentPlaylistIdArray[currentMediaIndex! + 1]}
-										onClick={() => {
-											const nextId = currentPlaylistIdArray[currentMediaIndex! + 1];
-											if (nextId) {
-												const nextMedia = currentPlaylist[nextId];
-												if (nextMedia) setCurrentMedia(nextMedia);
-											}
-										}}
+										isDisabled={!isHost || !hasNext}
+										// The player knows what comes next; the same path as the keyboard's next key.
+										onClick={() => window.dispatchEvent(new CustomEvent('harmony-command', { detail: 'next' }))}
 									/>
 									{isPhone && closeButton}
 									{!isTight && <Spacer />}

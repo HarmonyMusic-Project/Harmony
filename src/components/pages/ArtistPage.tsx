@@ -33,7 +33,16 @@ export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>)
 	return (
 		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' minW={0} overflowY='auto' overflowX='hidden' pl={{ base: '14px', md: '20px' }} pr={PAGE_GAP} pb='40px'>
 			{/* Hero: the wide banner with the name, numbers and actions over a darkening gradient. */}
-			<Box position='relative' h='clamp(260px, 42vh, 420px)' overflow='hidden' borderRadius='16px' bg='#FFFFFF10'>
+			<Box
+				position='relative'
+				h='clamp(260px, 42vh, 420px)'
+				overflow='hidden'
+				borderRadius='16px'
+				bg='#000000'
+				// Draws the picture and its darkening as one, then rounds the corners once. Rounded one by one, the two edges
+				// don't quite cover each other and the picture shows through as a light rim.
+				sx={{ WebkitMaskImage: 'linear-gradient(#000000, #000000)', maskImage: 'linear-gradient(#000000, #000000)' }}
+			>
 				{data.banner && (
 					<Image
 						src={getImageUrl(data.banner)}

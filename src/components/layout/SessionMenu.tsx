@@ -2,8 +2,8 @@ import {
 	Avatar,
 	AvatarGroup,
 	Button,
-	Divider,
 	Flex,
+	Heading,
 	IconButton,
 	Input,
 	Popover,
@@ -23,7 +23,12 @@ import { participantsAtom } from '../../atoms/ParticipantsAtom';
 import { sessionAtom } from '../../atoms/SessionAtom';
 import { userIDAtom } from '../../atoms/UserIDAtom';
 import { parseSessionCode } from '../../util/sessionLink';
+import { floatingSurface } from '../../util/surface';
 import { isHostAtom, session, socket } from '../general/AppFlow';
+
+// The buttons of the artist and album pages: a white pill for the main action, an outlined one for the rest.
+const primary = { bg: 'white', color: 'black', borderRadius: 'full', _hover: { bg: '#E5E5E5' }, _active: { bg: '#D5D5D5' } };
+const secondary = { variant: 'outline', borderRadius: 'full' } as const;
 
 const avatarOf = (p: any) =>
 	p.avatarURL ? p.avatarURL : `https://api.dicebear.com/9.x/identicon/svg?seed=${p.id}&backgroundColor=111011`;
@@ -41,7 +46,7 @@ export default function SessionMenu() {
 	const toast = useToast();
 
 	const notify = (status: 'success' | 'error', title: string) =>
-		toast({ status, title, variant: 'subtle', position: 'top', containerStyle: { backdropFilter: 'blur(5px)' } });
+		toast({ status, title, variant: 'subtle', position: 'top' });
 
 	const share = async () => {
 		const url = `${window.location.origin}/#${current ?? session.start()}`;
@@ -80,69 +85,67 @@ export default function SessionMenu() {
 				)}
 			</PopoverTrigger>
 			<Portal>
-				{/* The same surface as the player's menu. */}
-				<PopoverContent
-					bg='#1c1c1cf2'
-					color='#fff'
-					border='1px solid'
-					borderColor='#FFFFFF1A'
-					borderRadius='10px'
-					backdropFilter='blur(5px)'
-					w='280px'
-				>
-					<PopoverBody display='flex' flexDirection='column' gap='3' p='3'>
+				<PopoverContent {...floatingSurface} w='300px'>
+					<PopoverBody display='flex' flexDirection='column' gap='12px' p='14px'>
+						<Heading size='sm'>Listen together</Heading>
+
 						{current ? (
-							<>
+							<Flex direction='column' gap='8px' maxH='240px' overflowY='auto'>
 								{participants?.map((p) => (
-									<Flex key={p.id} align='center' gap='2'>
+									// A row like the ones in the queue.
+									<Flex key={p.id} align='center' gap='10px' p='8px' borderRadius='10px' bg='#FFFFFF10' flexShrink={0}>
 										<Avatar size='sm' src={avatarOf(p)} name={p.name} />
-										<Text size='md'>
+										<Text fontSize='sm' fontWeight={600} noOfLines={1}>
 											{p.name ?? 'Anonymous'}
 											{userID === p.id && ' (you)'}
-											{hostID === p.id && (
-												<MdStar
-													style={{ display: 'inline', marginLeft: 4, verticalAlign: 'middle' }}
-													color='#FFD700'
-													size={16}
-												/>
-											)}
 										</Text>
+										{hostID === p.id && <MdStar color='#FFD700' size={16} aria-label='Host' />}
 										{isHost && userID !== p.id && (
-											<Button size='xs' ml='auto' onClick={() => socket?.emit('promoteHost', p.id)}>
+											<Button
+												size='xs'
+												ml='auto'
+												{...secondary}
+												onClick={() => socket?.emit('promoteHost', p.id)}
+											>
 												Promote
 											</Button>
 										)}
 									</Flex>
 								))}
-							</>
+							</Flex>
 						) : (
-							<Text fontSize='sm' color='#FFFFFFA0'>
+							<Text fontSize='sm' opacity={0.65}>
 								You're listening on your own. Start a session to listen with others.
 							</Text>
 						)}
 
 						{!isActivity && (
 							<>
-								<Button size='sm' leftIcon={<MdLink />} onClick={share}>
+								<Button size='sm' flexShrink={0} {...primary} leftIcon={<MdLink size={18} />} onClick={share}>
 									{current ? 'Copy link' : 'Share session'}
 								</Button>
-								<Divider borderColor='#FFFFFF20' />
-								<Flex as='form' onSubmit={join} gap='2'>
+								<Flex as='form' onSubmit={join} gap='8px'>
 									<Input
 										variant='filled'
 										size='sm'
-										borderRadius='md'
+										borderRadius='full'
 										focusBorderColor='#FFFFFF30'
 										placeholder={current ? 'Join another: link or code' : 'Paste a link or code'}
 										value={link}
 										onChange={(e) => setLink(e.target.value)}
 									/>
-									<Button size='sm' type='submit' isDisabled={!link.trim()}>
+									<Button size='sm' flexShrink={0} {...secondary} type='submit' isDisabled={!link.trim()}>
 										Join
 									</Button>
 								</Flex>
 								{current && (
-									<Button size='sm' variant='ghost' leftIcon={<MdLogout />} onClick={() => session.leave()}>
+									<Button
+										size='sm'
+										variant='ghost'
+										borderRadius='full'
+										leftIcon={<MdLogout />}
+										onClick={() => session.leave()}
+									>
 										Leave session
 									</Button>
 								)}

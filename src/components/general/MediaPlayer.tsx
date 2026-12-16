@@ -119,10 +119,7 @@ export default memo(function MediaPlayer() {
 					status: 'error',
 					variant: 'subtle',
 					position: 'top',
-					title: 'Unable to get media information. Please try again later.',
-					containerStyle: {
-						backdropFilter: 'blur(5px)'
-					}
+					title: 'Unable to get media information. Please try again later.'
 				});
 
 				return;
@@ -147,10 +144,7 @@ export default memo(function MediaPlayer() {
 					status: 'error',
 					variant: 'subtle',
 					position: 'top',
-					title: 'Media not available. Please try again later.',
-					containerStyle: {
-						backdropFilter: 'blur(5px)'
-					}
+					title: 'Media not available. Please try again later.'
 				});
 
 				return;
@@ -236,22 +230,27 @@ export default memo(function MediaPlayer() {
 		}
 	}, []);
 
+	// Suggestions for when the playlist runs out: fetched when there are none left that aren't already in it.
+	const hasPlaylist = Object.keys(currentPlaylist).length > 0;
+	const hasSuggestion = upNext.some((media) => !currentPlaylist[media.id]);
+
 	useEffect(() => {
-		const hasPlaylist = Object.keys(currentPlaylist).length > 0;
-
-		if (hasPlaylist && upNext.length === 0) {
-			const playlistArray = Object.values(currentPlaylist);
-			const seedMedia = playlistArray[0] || currentMedia;
-
-			if (seedMedia) {
-				api.content.getUpNext(seedMedia.id).then((results) => {
-					setUpNext(results || []);
-				});
-			}
-		} else if (!hasPlaylist && upNext.length > 0) {
-			setUpNext([]);
+		if (!hasPlaylist) {
+			if (upNext.length > 0) setUpNext([]);
+			return;
 		}
-	}, [Object.keys(currentPlaylist).length > 0]);
+		const seed = currentMedia ?? Object.values(currentPlaylist)[0];
+		if (hasSuggestion || !seed) return;
+
+		let cancelled = false;
+		api.content.getUpNext(seed.id).then((results) => {
+			const fresh = (results || []).filter((media: { id: string }) => !currentPlaylist[media.id]);
+			if (!cancelled && fresh.length > 0) setUpNext(fresh);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [hasPlaylist, hasSuggestion, currentMedia?.id]);
 
 	useEffect(() => {
 		if (pendingPlayback && songURL) {
@@ -287,6 +286,25 @@ export default memo(function MediaPlayer() {
 		},
 		[playerRef]
 	);
+
+	// A listener follows the host, so the keyboard's media keys and the system's media controls must not play, pause or
+	// seek their copy. Left alone, the browser does that itself; a handler that does nothing stops it.
+	useEffect(() => {
+		if (isHost || !('mediaSession' in navigator)) return;
+
+		const set = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+			try {
+				navigator.mediaSession.setActionHandler(action, handler);
+			} catch {
+				// An action this browser doesn't have needs no blocking.
+			}
+		};
+		const actions: MediaSessionAction[] = ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'seekto'];
+		for (const action of actions) set(action, () => {});
+		return () => {
+			for (const action of actions) set(action, null);
+		};
+	}, [isHost]);
 
 	const currentPlaylistIdArray = [...Object.keys(currentPlaylist)];
 	const currentMediaIndex = currentMedia && currentPlaylistIdArray.indexOf(currentMedia.id);
@@ -445,10 +463,7 @@ export default memo(function MediaPlayer() {
 						status: 'error',
 						variant: 'subtle',
 						position: 'top',
-						title: 'Unable to load media. Please try again later.',
-						containerStyle: {
-							backdropFilter: 'blur(5px)'
-						}
+						title: 'Unable to load media. Please try again later.'
 					});
 				}}
 			/>
