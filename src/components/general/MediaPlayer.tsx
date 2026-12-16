@@ -275,6 +275,57 @@ export default memo(function MediaPlayer() {
 	const currentPlaylistIdArray = [...Object.keys(currentPlaylist)];
 	const currentMediaIndex = currentMedia && currentPlaylistIdArray.indexOf(currentMedia.id);
 
+	/** The next song of the playlist, or the next suggestion once it runs out. False when there is neither. */
+	function playNext(): boolean {
+		if (currentPlaylistIdArray.length > 0 && typeof currentMediaIndex === 'number' && currentMediaIndex >= 0) {
+			const nextId = currentPlaylistIdArray[currentMediaIndex + 1];
+			const nextMedia = nextId ? currentPlaylist[nextId] : undefined;
+			if (nextMedia) {
+				setCurrentMedia(nextMedia);
+				return true;
+			}
+		}
+
+		// Carry on with the suggestions. What plays joins the playlist, so it stays there once it's over.
+		const suggested = upNext.find((media) => !currentPlaylist[media.id]);
+		if (!suggested) return false;
+		setCurrentPlaylist({ ...currentPlaylist, [suggested.id]: suggested });
+		setCurrentMedia(suggested);
+		setUpNext((prev) => prev.filter((media) => media.id !== suggested.id && !currentPlaylist[media.id]));
+		return true;
+	}
+
+	// Controls outside the page, such as the desktop app's tray menu. Kept in a ref so the listener, added once,
+	// always acts on the current playlist.
+	const commandRef = useRef<(command: unknown) => void>(() => {});
+	commandRef.current = (command) => {
+		// Only the host of a session controls playback.
+		if (!isHost || !currentMedia) return;
+		if (command === 'play-pause') patchControls({ isPlaying: !mediaControls?.isPlaying });
+		if (command === 'next') playNext();
+		if (command === 'previous') {
+			const previousId = currentPlaylistIdArray[(currentMediaIndex ?? 0) - 1];
+			const previous = previousId ? currentPlaylist[previousId] : undefined;
+			if (previous) setCurrentMedia(previous);
+		}
+	};
+
+	useEffect(() => {
+		const onCommand = (event: Event) => commandRef.current((event as CustomEvent).detail);
+		window.addEventListener('harmony-command', onCommand);
+
+		// The keyboard's next and previous keys (and the system's media controls). Play and pause work on their own.
+		const session = 'mediaSession' in navigator ? navigator.mediaSession : null;
+		session?.setActionHandler('nexttrack', () => commandRef.current('next'));
+		session?.setActionHandler('previoustrack', () => commandRef.current('previous'));
+
+		return () => {
+			window.removeEventListener('harmony-command', onCommand);
+			session?.setActionHandler('nexttrack', null);
+			session?.setActionHandler('previoustrack', null);
+		};
+	}, []);
+
 	return (
 		<Flex direction='column' w='100%' h='100%' gap='0px' maxH='100%'>
 			<ReactPlayer
@@ -310,34 +361,7 @@ export default memo(function MediaPlayer() {
 				onPlay={() => patchControls({ isPlaying: true })}
 				onPause={() => patchControls({ isPlaying: false, isBuffering: false })}
 				onEnded={() => {
-					if (
-						currentPlaylistIdArray.length > 0 &&
-						typeof currentMediaIndex === 'number' &&
-						currentMediaIndex >= 0
-					) {
-						const nextId = currentPlaylistIdArray[currentMediaIndex + 1];
-						if (nextId) {
-							const nextMedia = currentPlaylist[nextId];
-							if (nextMedia) {
-								setCurrentMedia(nextMedia);
-								return;
-							}
-						}
-					}
-
-					// Carry on with the suggestions. What plays joins the playlist, so it stays there once it's over.
-					const suggested = upNext.find((media) => !currentPlaylist[media.id]);
-					if (suggested) {
-						setCurrentPlaylist({ ...currentPlaylist, [suggested.id]: suggested });
-						setCurrentMedia(suggested);
-						setUpNext((prev) => prev.filter((media) => media.id !== suggested.id && !currentPlaylist[media.id]));
-						return;
-					}
-
-					setMediaControls({
-						...(mediaControls ?? defaultMediaControls),
-						isPlaying: false
-					});
+					if (!playNext()) patchControls({ isPlaying: false });
 				}}
 				onSeeked={() => {
 					const position =

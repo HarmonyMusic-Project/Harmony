@@ -31,7 +31,10 @@ export default function IndexScreen() {
 	usePageUrlSync(!discordActivityStatus.isActivity);
 	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
-	const debouncedSearchInput = useDebounce(searchInput, 300);
+	const settledSearchInput = useDebounce(searchInput, 300);
+	// Typing waits for a pause before searching; emptying the box (the X, or the logo) leaves the results at once,
+	// or they would flash up on the way to Home.
+	const debouncedSearchInput = searchInput ? settledSearchInput : '';
 	const [isHost] = useAtom(isHostAtom);
 	const [showControls, setShowControls] = useState(true);
 	const prevMediaIdRef = useRef<string | null>(null);
