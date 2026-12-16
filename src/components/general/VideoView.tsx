@@ -37,7 +37,9 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 			const drift = video.currentTime - audio.currentTime;
 			// Behind (or far out): jump well ahead of the sound, as fetching the picture takes a moment. Ahead by a
 			// little is cured by waiting. Not too often, as a jump takes time to land.
-			if ((drift < -JUMP_AT || drift > HOLD_UP_TO) && !video.seeking && Date.now() - jumpedAt > 2500) {
+			// A picture still buffering is left to it for a while: jumping again would throw away what has arrived.
+			const settled = !video.seeking && (video.readyState >= 3 || Date.now() - jumpedAt > 8000);
+			if ((drift < -JUMP_AT || drift > HOLD_UP_TO) && settled && Date.now() - jumpedAt > 2500) {
 				jumpedAt = Date.now();
 				video.currentTime = audio.currentTime + (audio.paused ? 0 : HEAD_START);
 				return;
@@ -82,7 +84,8 @@ export default function VideoView() {
 	const media = useAtomValue(currentMediaAtom);
 
 	return (
-		<Box w='100%' h='100%' pl={{ base: '10px', md: '20px' }} pr={PAGE_GAP}>
+		// 20px on each side in a narrow window, like the bars above and below: the page wrapper adds the rest.
+		<Box w='100%' h='100%' pl='20px' pr={{ base: '8px', lg: PAGE_GAP }}>
 			<Box position='relative' w='100%' h='100%' bg='#000000' borderRadius='10px' overflow='hidden'>
 				{media && (
 					<Picture
