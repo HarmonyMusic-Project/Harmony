@@ -16,13 +16,13 @@ import {
 } from '@chakra-ui/react';
 import { useAtomValue } from 'jotai';
 import { useState } from 'react';
-import { MdGroupAdd, MdLink, MdLogout, MdStar } from 'react-icons/md';
+import { MdGroupAdd, MdLink, MdLogout, MdOpenInNew, MdStar } from 'react-icons/md';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { hostIDAtom } from '../../atoms/HostIDAtom';
 import { participantsAtom } from '../../atoms/ParticipantsAtom';
 import { sessionAtom } from '../../atoms/SessionAtom';
 import { userIDAtom } from '../../atoms/UserIDAtom';
-import { parseSessionCode } from '../../util/sessionLink';
+import { copyText, parseSessionCode, sessionUrl } from '../../util/sessionLink';
 import { floatingSurface } from '../../util/surface';
 import { isHostAtom, session, socket } from '../general/AppFlow';
 
@@ -40,22 +40,30 @@ export default function SessionMenu() {
 	const isHost = useAtomValue(isHostAtom);
 	const userID = useAtomValue(userIDAtom);
 	const hostID = useAtomValue(hostIDAtom);
-	// In Discord the activity is the session, so there is nothing to share, join or leave.
+	// In Discord the activity is the session: nothing to join or leave, only a link to let in people outside Discord.
 	const isActivity = useAtomValue(discordActivityStatusAtom).isActivity;
 	const [link, setLink] = useState('');
+	// Shown to be copied by hand when copying it for them fails.
+	const [manualLink, setManualLink] = useState('');
 	const toast = useToast();
 
 	const notify = (status: 'success' | 'error', title: string) =>
 		toast({ status, title, variant: 'subtle', position: 'top' });
 
 	const share = async () => {
-		const url = `${window.location.origin}/#${current ?? session.start()}`;
-		try {
-			await navigator.clipboard.writeText(url);
+		const url = sessionUrl(current ?? session.start(), isActivity);
+		if (await copyText(url)) {
+			setManualLink('');
 			notify('success', 'Session link copied');
-		} catch {
-			notify('error', `Couldn't copy. The link is ${url}`);
+		} else {
+			setManualLink(url);
+			notify('error', "Couldn't copy the link. You can select it in the menu.");
 		}
+	};
+
+	// Discord asks before leaving it, then opens the session in the person's own browser.
+	const openInBrowser = () => {
+		if (current) void window.discordSDK?.commands.openExternalLink({ url: sessionUrl(current, true) });
 	};
 
 	const join = (event: React.FormEvent) => {
@@ -117,6 +125,33 @@ export default function SessionMenu() {
 							<Text fontSize='sm' opacity={0.65}>
 								You're listening on your own. Start a session to listen with others.
 							</Text>
+						)}
+
+						{isActivity && current && (
+							<>
+								<Text fontSize='sm' opacity={0.65}>
+									Anyone with the link can join from a browser, without Discord.
+								</Text>
+								<Button size='sm' flexShrink={0} {...primary} leftIcon={<MdLink size={18} />} onClick={share}>
+									Copy link
+								</Button>
+								<Button size='sm' flexShrink={0} {...secondary} leftIcon={<MdOpenInNew />} onClick={openInBrowser}>
+									Open in browser
+								</Button>
+							</>
+						)}
+
+						{manualLink && (
+							<Input
+								variant='filled'
+								size='sm'
+								borderRadius='full'
+								isReadOnly
+								value={manualLink}
+								userSelect='text'
+								aria-label='Session link'
+								onFocus={(e) => e.target.select()}
+							/>
 						)}
 
 						{!isActivity && (
