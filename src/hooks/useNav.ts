@@ -1,6 +1,7 @@
 import { useSetAtom } from 'jotai';
 import { useCallback, useMemo } from 'react';
 import { pageStackAtom } from '../atoms/PageAtom';
+import { videoModeAtom } from '../atoms/VideoModeAtom';
 import type { PageKind } from '../types/pages';
 
 /**
@@ -10,17 +11,19 @@ import type { PageKind } from '../types/pages';
  */
 export function useNav() {
 	const setStack = useSetAtom(pageStackAtom);
+	const setVideoMode = useSetAtom(videoModeAtom);
 
 	const open = useCallback(
 		(kind: PageKind, id: string) => {
 			if (!id) return;
+			setVideoMode(false);
 			setStack((prev) => {
 				const top = prev.at(-1);
 				// Re-opening the page you're already on shouldn't pile up history.
 				return top?.kind === kind && top.id === id ? prev : [...prev, { kind, id }];
 			});
 		},
-		[setStack]
+		[setStack, setVideoMode]
 	);
 
 	return useMemo(
@@ -29,14 +32,18 @@ export function useNav() {
 			openAlbum: (id: string) => open('album', id),
 			openPlaylist: (id: string) => open('playlist', id),
 			back: () => {
+				setVideoMode(false);
 				// When the previous history entry is one of ours, go back through the browser so the URL and
 				// history stay in step; otherwise (e.g. the page was opened directly) just step the stack back.
 				if (typeof window !== 'undefined' && (window.history.state?.stack?.length ?? 0) > 1) window.history.back();
 				else setStack((prev) => prev.slice(0, -1));
 			},
 			/** Back to Home. */
-			clear: () => setStack([])
+			clear: () => {
+				setVideoMode(false);
+				setStack([]);
+			}
 		}),
-		[open, setStack]
+		[open, setStack, setVideoMode]
 	);
 }

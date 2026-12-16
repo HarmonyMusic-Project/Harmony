@@ -12,6 +12,7 @@ import { api } from '../../util/api';
 import { roomPlayback, roomPosition } from '../../util/roomSync';
 import MediaSlider from '../layout/MediaSlider';
 import { canReadAudio, listenTo } from '../../util/audioLevels';
+import { player } from '../../util/playerElement';
 import { hasRequestedSyncRef, isHostAtom, socket } from './AppFlow';
 
 export default memo(function MediaPlayer() {
@@ -433,6 +434,7 @@ export default memo(function MediaPlayer() {
 				onWaiting={() => patchControls({ isBuffering: true })}
 				onPlaying={() => {
 					listenTo(playerRef.current);
+					player.element = playerRef.current;
 					// Also here, for a length that arrived before the song it belongs to was current.
 					applyRealDuration();
 					patchControls({ isBuffering: false, isLoading: false, isPlaying: true });
@@ -441,6 +443,7 @@ export default memo(function MediaPlayer() {
 				// guest joining it would sit at the start.
 				onDurationChange={applyRealDuration}
 				onLoadedMetadata={() => {
+					player.element = playerRef.current;
 					lastCorrection.current = 0;
 					followHost();
 				}}

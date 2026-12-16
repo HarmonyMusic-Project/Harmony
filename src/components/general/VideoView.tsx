@@ -1,0 +1,97 @@
+'use client';
+
+import { Box, Center, Spinner, Text } from '@chakra-ui/react';
+import { useAtomValue } from 'jotai';
+import { useEffect, useRef, useState } from 'react';
+import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
+import { api, getImageUrl } from '../../util/api';
+import { player } from '../../util/playerElement';
+import { PAGE_GAP } from './PageTransition';
+
+// How far the picture may be from the sound before it is nudged back, and before it jumps there (seconds).
+const NUDGE_AT = 0.08;
+const JUMP_AT = 0.5;
+// Up to this far ahead the picture waits for the sound; further off it jumps.
+const HOLD_UP_TO = 4;
+const HEAD_START = 2;
+
+/**
+ * The picture of one song, without sound of its own: the audio player stays in charge, and this follows it (play,
+ * pause, seeking, repeating, and a session's host).
+ */
+function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefined }>) {
+	const ref = useRef<HTMLVideoElement>(null);
+	const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+
+	useEffect(() => {
+		const video = ref.current;
+		if (!video) return;
+		let jumpedAt = 0;
+
+		const follow = () => {
+			const audio = player.element;
+			// Just after a change of song the player can still hold the previous one.
+			const isThisSong = audio?.currentSrc.includes(id) || audio?.currentSrc.startsWith('blob:');
+			if (!audio || !isThisSong || video.readyState < 1) return;
+
+			const drift = video.currentTime - audio.currentTime;
+			// Behind (or far out): jump well ahead of the sound, as fetching the picture takes a moment. Ahead by a
+			// little is cured by waiting. Not too often, as a jump takes time to land.
+			if ((drift < -JUMP_AT || drift > HOLD_UP_TO) && !video.seeking && Date.now() - jumpedAt > 2500) {
+				jumpedAt = Date.now();
+				video.currentTime = audio.currentTime + (audio.paused ? 0 : HEAD_START);
+				return;
+			}
+			// Small gaps close by playing a little faster or slower; it is silent, so nothing is heard.
+			video.playbackRate = Math.abs(drift) > NUDGE_AT ? 1 - Math.max(-0.2, Math.min(0.2, drift * 0.5)) : 1;
+
+			const isAhead = drift > JUMP_AT / 2;
+			if (audio.paused || audio.readyState < 3 || isAhead) video.pause();
+			else if (video.paused) video.play().catch(() => {});
+		};
+
+		const timer = setInterval(follow, 200);
+		return () => clearInterval(timer);
+	}, [id]);
+
+	return (
+		<>
+			<video
+				ref={ref}
+				src={api.getVideoURL(id)}
+				poster={poster}
+				muted
+				playsInline
+				disableRemotePlayback
+				preload='auto'
+				onLoadedData={() => setState('ready')}
+				onError={() => setState('failed')}
+				style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+			/>
+			{state !== 'ready' && (
+				<Center position='absolute' inset={0} bg='#00000066'>
+					{state === 'loading' ? <Spinner size='xl' aria-label='Loading video' /> : <Text>No video for this song.</Text>}
+				</Center>
+			)}
+		</>
+	);
+}
+
+/** Video mode: the playing song's video, where the pages usually are. */
+export default function VideoView() {
+	const media = useAtomValue(currentMediaAtom);
+
+	return (
+		<Box w='100%' h='100%' pl={{ base: '10px', md: '20px' }} pr={PAGE_GAP}>
+			<Box position='relative' w='100%' h='100%' bg='#000000' borderRadius='10px' overflow='hidden'>
+				{media && (
+					<Picture
+						key={media.id}
+						id={media.id}
+						poster={media.thumbnail ? getImageUrl(media.thumbnail) : undefined}
+					/>
+				)}
+			</Box>
+		</Box>
+	);
+}
