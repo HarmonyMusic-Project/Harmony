@@ -1,6 +1,7 @@
 'use client';
 
 import { Box, Center, Spinner, Text } from '@chakra-ui/react';
+import { motion } from 'framer-motion';
 import { useAtomValue } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
@@ -93,22 +94,44 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 	);
 }
 
-/** Video mode: the playing song's video, where the pages usually are. */
-export default function VideoView() {
+/**
+ * Video mode: the playing song's video, where the pages usually are. Out of sight it stays loaded and in step, so
+ * showing it again is instant. It comes and goes the way a page does.
+ */
+export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 	const media = useAtomValue(currentMediaAtom);
 
 	return (
-		// 20px on each side in a narrow window, like the bars above and below: the page wrapper adds the rest.
-		<Box w='100%' h='100%' pl='20px' pr={{ base: '8px', lg: PAGE_GAP }}>
-			<Box position='relative' w='100%' h='100%' bg='#000000' borderRadius='10px' overflow='hidden'>
-				{media && (
-					<Picture
-						key={media.id}
-						id={media.id}
-						poster={media.thumbnail ? getImageUrl(media.thumbnail) : undefined}
-					/>
-				)}
+		<motion.div
+			initial={{ opacity: 0, y: 14 }}
+			animate={
+				isShown
+					? { opacity: 1, y: 0, visibility: 'inherit', transition: { duration: 0.16, ease: 'easeOut', delay: 0.16 } }
+					: { opacity: 0, y: -8, transition: { duration: 0.16, ease: 'easeOut' }, transitionEnd: { visibility: 'hidden' } }
+			}
+			// The same room around it as a page has.
+			style={{
+				position: 'absolute',
+				inset: 0,
+				paddingRight: PAGE_GAP,
+				paddingTop: '20px',
+				paddingBottom: '10px',
+				pointerEvents: isShown ? 'auto' : 'none'
+			}}
+			aria-hidden={!isShown}
+		>
+			{/* 20px on each side in a narrow window, like the bars above and below: the padding adds the rest. */}
+			<Box w='100%' h='100%' pl='20px' pr={{ base: '8px', lg: PAGE_GAP }}>
+				<Box position='relative' w='100%' h='100%' bg='#000000' borderRadius='10px' overflow='hidden'>
+					{media && (
+						<Picture
+							key={media.id}
+							id={media.id}
+							poster={media.thumbnail ? getImageUrl(media.thumbnail) : undefined}
+						/>
+					)}
+				</Box>
 			</Box>
-		</Box>
+		</motion.div>
 	);
 }
