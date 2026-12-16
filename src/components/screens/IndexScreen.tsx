@@ -1,6 +1,6 @@
 'use client';
 
-import { Center, Flex, Heading, Spacer } from '@chakra-ui/react';
+import { Box, Center, Flex, Heading, Spacer } from '@chakra-ui/react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { selectAtom } from 'jotai/utils';
 import { useEffect, useRef, useState } from 'react';
@@ -50,6 +50,12 @@ export default function IndexScreen() {
 	const isLg = useIsWide();
 	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
 	const showVideo = videoMode && hasMedia;
+	// The song whose video has been asked for. Its video stays loaded, out of sight, until another song plays.
+	const [videoFor, setVideoFor] = useState<string | null>(null);
+	const keepVideo = showVideo || (!!currentMediaId && videoFor === currentMediaId);
+	useEffect(() => {
+		if (showVideo) setVideoFor(currentMediaId);
+	}, [showVideo, currentMediaId]);
 	const closeSidePanel = () =>
 		setMediaControls((controls) => ({ ...(controls ?? defaultMediaControls), isSidePanelClosed: true }));
 
@@ -100,6 +106,8 @@ export default function IndexScreen() {
 		prevMediaIdRef.current = currentMediaId;
 	}, [currentMediaId, isHost]);
 
+	const isPageShown = isLg || (!hasMedia && Object.keys(currentPlaylist).length === 0) || isSidePanelClosed;
+
 	// Which view is showing, so moving between Home, search and pages animates (but typing more of a search doesn't).
 	const transitionKey = showVideo ? 'video' : page ? `${page.kind}:${page.id}` : debouncedSearchInput ? 'search' : 'home';
 
@@ -107,23 +115,27 @@ export default function IndexScreen() {
 		<Flex w='100%' h='100%' direction='column' overflow='hidden'>
 			<Navbar searchInput={searchInput} setSearchInput={setSearchInput} />
 			{!discordActivityStatus.isOverlay && (
-				<Flex w='100%' h='100%' maxH='100%' overflow='hidden'>
-					{(isLg ||
-						(!hasMedia && Object.keys(currentPlaylist).length === 0) ||
-						isSidePanelClosed) &&
-						(
-							<PageTransition id={transitionKey}>
-									{showVideo ? (
-										<VideoView />
-									) : page ? (
-										<PageView page={page} />
-									) : debouncedSearchInput ? (
-										<SearchView query={debouncedSearchInput} />
-									) : (
-										<HomeShelves />
-									)}
-							</PageTransition>
-						)}
+				<Flex w='100%' h='100%' maxH='100%' overflow='hidden' position='relative'>
+					{/* While the queue covers it in a narrow window the page stays where it is, only out of sight, so it keeps
+					    its scroll position and any loaded video. */}
+					<Box
+						{...(isPageShown
+							? { position: 'relative', flex: 1 }
+							: { position: 'absolute', inset: 0, visibility: 'hidden', opacity: 0, pointerEvents: 'none' })}
+						minW={0}
+						h='100%'
+					>
+						<PageTransition id={transitionKey}>
+							{showVideo ? null : page ? (
+								<PageView page={page} />
+							) : debouncedSearchInput ? (
+								<SearchView query={debouncedSearchInput} />
+							) : (
+								<HomeShelves />
+							)}
+						</PageTransition>
+						{keepVideo && <VideoView isShown={showVideo} />}
+					</Box>
 					<LeftMenu />
 				</Flex>
 			)}

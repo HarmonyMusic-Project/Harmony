@@ -78,8 +78,12 @@ export const api = {
 		// sniffing the URL, and would otherwise load YouTube's embedded player instead of our stream.
 		return `${getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a`;
 	},
-	/** The picture without sound, for video mode. */
-	getVideoURL: (songId: string) => `${getStreamBase()}/video/${encodeURIComponent(songId)}.mp4`,
+	/**
+	 * The picture without sound, for video mode. No ".mp4" on the end: the CDN treats such an address as a file to
+	 * cache and, the first time, asks the server for all of it instead of the part wanted. A video that arrives like
+	 * that has no length, and can't be seeked in.
+	 */
+	getVideoURL: (songId: string) => `${getStreamBase()}/video/${encodeURIComponent(songId)}`,
 	getDownloadURL: (songId: string, filename: string) => {
 		return `${getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a?dl=1&name=${encodeURIComponent(filename)}`;
 	},
