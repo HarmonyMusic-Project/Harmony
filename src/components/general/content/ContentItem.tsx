@@ -12,7 +12,7 @@ import { defaultMediaControls, mediaControlsAtom } from '../../../atoms/MediaCon
 import type { SearchResult } from '../../../types/SearchResult';
 import { ContentType } from '../../../types/content/ContentType';
 import type { Media } from '../../../types/content/Media';
-import { api, getImageUrl } from '../../../util/api';
+import { api, getImageUrl, sizedImage } from '../../../util/api';
 import formatDuration from '../../../util/formatDuration';
 import { useNav } from '../../../hooks/useNav';
 import { EntityLink } from '../../pages/EntityLinks';
@@ -139,7 +139,10 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 			borderRadius='10px'
 			zIndex={2}
 			alignItems='center'
-			backdropFilter='blur(5px)'
+			// No blur of its own: the panel behind already blurs, and dozens of these made scrolling heavy.
+			// Rows scrolled out of view aren't laid out or painted at all.
+			sx={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 80px' }}
+			flexShrink={0}
 			p='10px'
 			gap='20px'
 			onMouseEnter={() => setIsHovering(true)}
@@ -150,7 +153,7 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 			<Center>
 				{item.thumbnail && (
 					<Image
-						src={getImageUrl(item.thumbnail)}
+						src={getImageUrl(sizedImage(item.thumbnail, 120))}
 						alt=' '
 						width={60}
 						height={60}
