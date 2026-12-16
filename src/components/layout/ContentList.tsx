@@ -7,10 +7,10 @@ export default function ContentList({ items, hideHeadings }: { items: SearchResu
 	const entries = Object.entries(Object.groupBy(items, ({ type }) => type));
 
 	return (
-		<Flex direction='column' w='100%' h='fit-content' maxH='100%' gap='0px'>
+		<Flex direction='column' w='100%' h='fit-content' gap='0px'>
 			{entries.map(([type, results], i) => (
 				<SlideFade in delay={i * 0.05} key={'results-' + type + i}>
-					<Flex direction='column' w='100%' h='fit-content' gap='10px' pb='20px'>
+					<Flex direction='column' w='100%' h='fit-content' gap='10px' pb={i < entries.length - 1 ? '20px' : 0}>
 						{!hideHeadings && (
 							<Heading size='md'>
 								{(type as any as ContentType) == ContentType.Song
@@ -18,7 +18,7 @@ export default function ContentList({ items, hideHeadings }: { items: SearchResu
 									: ContentType[type as any as ContentType] + 's'}
 							</Heading>
 						)}
-						<Flex w='100%' h='fit-content' maxH='100%' gap='20px' zIndex={1} direction='column'>
+						<Flex w='100%' h='fit-content' gap='20px' zIndex={1} direction='column'>
 							{results?.map((result, i) => (
 								<ContentItem item={result} key={result.id + i} />
 							))}
