@@ -16,7 +16,7 @@ import {
 	Text
 } from '@chakra-ui/react';
 import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, useTransform } from 'framer-motion';
-import { useAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { MdContentCopy } from 'react-icons/md';
 import { useFollowPlaying } from '../../hooks/useFollowPlaying';
@@ -25,7 +25,7 @@ import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { sidebarTabAtom } from '../../atoms/SidebarTabAtom';
-import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
+import { defaultMediaControls, isPlayingAtom, isSidePanelClosedAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import type { SearchResult } from '../../types/SearchResult';
 import { type Word, api } from '../../util/api';
@@ -274,7 +274,6 @@ const SyncedLyrics = memo(function SyncedLyrics({
 	const containerRef = useRef<HTMLDivElement>(null);
 	const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 	const [isHost] = useAtom(isHostAtom);
-	const [mediaControls] = useAtom(mediaControlsAtom);
 
 	const handleLyricClick = useCallback(
 		(timestamp: number) => {
@@ -373,7 +372,7 @@ const SyncedLyrics = memo(function SyncedLyrics({
 	// The band is 6% of the line wide; sliding it by a percentage of its own width puts its centre at `p`.
 	const sweepX = useTransform(progressValue, (p) => `${p * 1666.67 - 50}%`);
 
-	const isPlaying = mediaControls?.isPlaying ?? false;
+	const isPlaying = useAtomValue(isPlayingAtom);
 
 	useEffect(() => {
 		const activeLyric = lyrics[currentLineIndex];
@@ -559,12 +558,13 @@ export default memo(function LeftMenu() {
 	const playlistFade = useScrollFade({ axis: 'y', fade: 36 });
 	const [currentMedia] = useAtom(currentMediaAtom);
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
-	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
+	const isSidePanelClosed = useAtomValue(isSidePanelClosedAtom);
+	const setMediaControls = useSetAtom(mediaControlsAtom);
 	const [tab, setTab] = useAtom(sidebarTabAtom);
 
 	return (
 		<AnimatePresence mode='popLayout'>
-			{(Object.keys(currentPlaylist).length > 0 || currentMedia) && !mediaControls?.isSidePanelClosed && (
+			{(Object.keys(currentPlaylist).length > 0 || currentMedia) && !isSidePanelClosed && (
 				<Box
 					as={motion.div}
 					p='20px'
@@ -606,10 +606,7 @@ export default memo(function LeftMenu() {
 							<Spacer />
 							<CloseButton
 								onClick={() =>
-									setMediaControls({
-										...(mediaControls ?? defaultMediaControls),
-										isSidePanelClosed: true
-									})
+									setMediaControls((controls) => ({ ...(controls ?? defaultMediaControls), isSidePanelClosed: true }))
 								}
 							/>
 							<TabIndicator bottom={0} height='2px' bg='white' borderRadius='1px' />

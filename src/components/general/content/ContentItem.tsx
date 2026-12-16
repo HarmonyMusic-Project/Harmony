@@ -1,13 +1,12 @@
 import { Box, Center, Fade, Flex, Heading, IconButton, Spacer, Spinner, Text } from '@chakra-ui/react';
 import { useBreakpointValue } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useAtom } from 'jotai';
+import { atom, useAtomValue, useStore } from 'jotai';
 import Image from '../FadeImage';
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { MdDelete, MdPauseCircle, MdPlayCircle, MdPlaylistAdd, MdPlaylistAddCheck } from 'react-icons/md';
 import { currentMediaAtom } from '../../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../../atoms/CurrentPlaylistAtom';
-import { discordActivityStatusAtom } from '../../../atoms/DiscordActivityStatus';
 import { defaultMediaControls, mediaControlsAtom } from '../../../atoms/MediaControlAtom';
 import type { SearchResult } from '../../../types/SearchResult';
 import { ContentType } from '../../../types/content/ContentType';
@@ -19,21 +18,31 @@ import { EntityLink } from '../../pages/EntityLinks';
 import { isHostAtom, socket } from '../AppFlow';
 import SoundWave, { playingCover } from './SoundWave';
 
-export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) {
+// Lists hold many rows, so a row follows only what it shows about the player, not every change to it.
+export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult }>) {
 	const [isHovering, setIsHovering] = useState(false);
 	const isMobile = useBreakpointValue({ base: true, md: false });
-	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
-	const [currentPlaylist, setCurrentPlaylist] = useAtom(currentPlaylistAtom);
-	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
-	const [currentMedia, setCurrentMedia] = useAtom(currentMediaAtom);
+	const store = useStore();
+	// What this row's song is doing: null when it isn't the current one.
+	const playbackAtom = useMemo(
+		() =>
+			atom((get) => {
+				if (get(currentMediaAtom)?.id !== item.id) return null;
+				const controls = get(mediaControlsAtom);
+				return controls?.isPlaying ? 'playing' : controls?.isLoading ? 'loading' : 'paused';
+			}),
+		[item.id]
+	);
+	const onPlaylistAtom = useMemo(() => atom((get) => !!get(currentPlaylistAtom)[item.id]), [item.id]);
+	const playback = useAtomValue(playbackAtom);
 	const { openAlbum, openArtist, openPlaylist } = useNav();
 	const [isProcessing, setIsProcessing] = useState(false);
-	const [isHost] = useAtom(isHostAtom);
+	const isHost = useAtomValue(isHostAtom);
 
-	const isCurrentMedia = currentMedia?.id === item.id;
-	const isOnCurrentPlaylist = !!currentPlaylist[item.id];
+	const isCurrentMedia = playback !== null;
+	const isOnCurrentPlaylist = useAtomValue(onPlaylistAtom);
 	// Pointing at the row swaps the wave for the pause button.
-	const showWave = isCurrentMedia && !mediaControls?.isLoading && !isHovering;
+	const showWave = (playback === 'playing' || playback === 'paused') && !isHovering;
 
 	let specificDetails = null;
 
@@ -74,6 +83,13 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 			break;
 	}
 
+	// Read when something is clicked, so the row doesn't re-render whenever these change.
+	const controls = () => store.get(mediaControlsAtom) ?? defaultMediaControls;
+	const queue = () => store.get(currentPlaylistAtom);
+	const setMediaControls = (next: typeof defaultMediaControls) => store.set(mediaControlsAtom, next);
+	const setCurrentPlaylist = (next: Record<string, Media>) => store.set(currentPlaylistAtom, next);
+	const setCurrentMedia = (next: Media) => store.set(currentMediaAtom, next);
+
 	const handleClick = async () => {
 		if (isProcessing) return;
 		setIsProcessing(true);
@@ -98,21 +114,21 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 					if (isCurrentMedia) {
 						if (isHost) {
 							setMediaControls({
-								...(mediaControls ?? defaultMediaControls),
-								isPlaying: !mediaControls?.isPlaying
+								...controls(),
+								isPlaying: !controls().isPlaying
 							});
 						}
 						break;
 					}
 					if (isHost) {
 						setMediaControls({
-							...(mediaControls ?? defaultMediaControls),
+							...controls(),
 							isLoading: true,
 							isPlaying: false
 						});
 					}
-					setCurrentPlaylist({ ...currentPlaylist, [playItem.id]: playItem });
-					if (isHost && (!currentMedia || currentMedia.id !== playItem.id)) {
+					setCurrentPlaylist({ ...queue(), [playItem.id]: playItem });
+					if (isHost && store.get(currentMediaAtom)?.id !== playItem.id) {
 						setCurrentMedia(playItem);
 					}
 					break;
@@ -203,9 +219,9 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 						>
 							{(item.type === ContentType.Song || item.type === ContentType.Video) &&
 								(isHost ? (
-									mediaControls?.isPlaying && isCurrentMedia ? (
+									playback === 'playing' ? (
 										<MdPauseCircle fontSize='30px' />
-									) : mediaControls?.isLoading && isCurrentMedia ? (
+									) : playback === 'loading' ? (
 										<Spinner size='md' />
 									) : (
 										<MdPlayCircle fontSize='30px' />
@@ -246,18 +262,18 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 							onClick={(e) => {
 								e.stopPropagation();
 								if (isOnCurrentPlaylist) {
-									const { [item.id]: _, ...rest } = currentPlaylist;
+									const { [item.id]: _, ...rest } = queue();
 									const filtered = Object.fromEntries(
 										Object.entries(rest).filter(([_, v]) => v && (v as Media).id)
 									) as Record<string, Media>;
 									setCurrentPlaylist(filtered);
 								} else {
-									setCurrentPlaylist({ ...currentPlaylist, [item.id]: item } as Record<
+									setCurrentPlaylist({ ...queue(), [item.id]: item } as Record<
 										string,
 										Media
 									>);
 									setMediaControls({
-										...(mediaControls ?? defaultMediaControls),
+										...controls(),
 										isSidePanelClosed: false
 									});
 								}
@@ -278,7 +294,7 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 							onClick={(e) => {
 								if (item.type === ContentType.Song || item.type === ContentType.Video) {
 									e.stopPropagation();
-									setCurrentPlaylist({ ...currentPlaylist, [item.id]: item });
+									setCurrentPlaylist({ ...queue(), [item.id]: item });
 									socket?.emit('addMediaToPlaylist', item);
 								}
 							}}
@@ -288,4 +304,4 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 			</Flex>
 		</Flex>
 	);
-}
+});

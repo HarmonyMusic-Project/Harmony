@@ -12,20 +12,23 @@ import {
 	SlideFade,
 	Spacer
 } from '@chakra-ui/react';
-import { useAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { MdMenu, MdSearch } from 'react-icons/md';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { useIsWide } from '../../hooks/useIsWide';
 import { useNav } from '../../hooks/useNav';
-import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
+import { defaultMediaControls, isSidePanelClosedAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import FullLogoIcon from '../icons/FullLogoIcon';
 import LogoIcon from '../icons/LogoIcon';
 import SessionMenu from './SessionMenu';
 
 export default function Navbar({ searchInput, setSearchInput }: any) {
-	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
+	const isSidePanelClosed = useAtomValue(isSidePanelClosedAtom);
+	const setMediaControls = useSetAtom(mediaControlsAtom);
+	const setSidePanelClosed = (closed: boolean) =>
+		setMediaControls((controls) => ({ ...(controls ?? defaultMediaControls), isSidePanelClosed: closed }));
 	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
 	const [currentMedia] = useAtom(currentMediaAtom);
 	const { clear: clearPage } = useNav();
@@ -36,10 +39,7 @@ export default function Navbar({ searchInput, setSearchInput }: any) {
 		setSearchInput('');
 		clearPage();
 		if (!isLg) {
-			setMediaControls({
-				...(mediaControls ?? defaultMediaControls),
-				isSidePanelClosed: true
-			});
+			setSidePanelClosed(true);
 		}
 	};
 
@@ -89,15 +89,12 @@ export default function Navbar({ searchInput, setSearchInput }: any) {
 
 					<SessionMenu />
 
-					{(Object.keys(currentPlaylist).length > 0 || currentMedia) && mediaControls?.isSidePanelClosed && (
+					{(Object.keys(currentPlaylist).length > 0 || currentMedia) && isSidePanelClosed && (
 						<IconButton
 							icon={<MdMenu />}
 							aria-label='Open menu'
 							onClick={() =>
-								setMediaControls({
-									...(mediaControls ?? defaultMediaControls),
-									isSidePanelClosed: false
-								})
+								setSidePanelClosed(false)
 							}
 						/>
 					)}

@@ -1,13 +1,14 @@
 'use client';
 
 import { Center, Flex, Heading, Spacer } from '@chakra-ui/react';
-import { useAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { selectAtom } from 'jotai/utils';
 import { useEffect, useRef, useState } from 'react';
 import { currentPageAtom } from '../../atoms/PageAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
-import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
+import { defaultMediaControls, isSidePanelClosedAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useIsWide } from '../../hooks/useIsWide';
 import { useNav } from '../../hooks/useNav';
@@ -22,14 +23,19 @@ import SearchView from '../layout/SearchView';
 import PageTransition from '../general/PageTransition';
 import PageView from '../pages/PageView';
 
+const currentMediaIdAtom = selectAtom(currentMediaAtom, (media) => media?.id ?? null);
+
 export default function IndexScreen() {
 	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
 	const [searchInput, setSearchInput] = useState<string>('');
-	const [currentMedia] = useAtom(currentMediaAtom);
+	// Only which song and whether the panel is closed: the whole screen hangs off this component.
+	const currentMediaId = useAtomValue(currentMediaIdAtom);
+	const hasMedia = !!currentMediaId;
 	const [page] = useAtom(currentPageAtom);
 	const { clear: clearPage } = useNav();
 	usePageUrlSync(!discordActivityStatus.isActivity);
-	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
+	const isSidePanelClosed = useAtomValue(isSidePanelClosedAtom);
+	const setMediaControls = useSetAtom(mediaControlsAtom);
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	const settledSearchInput = useDebounce(searchInput, 300);
 	// Typing waits for a pause before searching; emptying the box (the X, or the logo) leaves the results at once,
@@ -40,37 +46,29 @@ export default function IndexScreen() {
 	const prevMediaIdRef = useRef<string | null>(null);
 	const hadMediaRef = useRef(false);
 	const isLg = useIsWide();
+	const closeSidePanel = () =>
+		setMediaControls((controls) => ({ ...(controls ?? defaultMediaControls), isSidePanelClosed: true }));
 
 	// Opening a page or searching puts the full-screen panel of a narrow window out of the way. Resizing alone leaves
 	// the panel as it was, so these two don't run when only the width changes.
 	useEffect(() => {
 		if (page && isLg === false) {
-			setMediaControls({
-				...(mediaControls ?? defaultMediaControls),
-				isSidePanelClosed: true
-			});
+			closeSidePanel();
 		}
 	}, [page]);
 
 	// On phones the queue panel fills the whole screen, so keep it closed when playback starts
 	// (the navbar button still opens it) instead of hiding the page the person was browsing.
 	useEffect(() => {
-		const hasMedia = !!currentMedia;
 		if (hasMedia && !hadMediaRef.current && isLg === false) {
-			setMediaControls({
-				...(mediaControls ?? defaultMediaControls),
-				isSidePanelClosed: true
-			});
+			closeSidePanel();
 		}
 		hadMediaRef.current = hasMedia;
-	}, [currentMedia, isLg]);
+	}, [hasMedia, isLg]);
 
 	useEffect(() => {
 		if (debouncedSearchInput && isLg === false) {
-			setMediaControls({
-				...(mediaControls ?? defaultMediaControls),
-				isSidePanelClosed: true
-			});
+			closeSidePanel();
 		}
 	}, [debouncedSearchInput]);
 
@@ -80,13 +78,13 @@ export default function IndexScreen() {
 	}, [debouncedSearchInput]);
 
 	useEffect(() => {
-		if (!isHost && currentMedia?.id && prevMediaIdRef.current && prevMediaIdRef.current !== currentMedia.id) {
+		if (!isHost && currentMediaId && prevMediaIdRef.current && prevMediaIdRef.current !== currentMediaId) {
 			setShowControls(false);
 			const timeout = setTimeout(() => setShowControls(true), 100);
 			return () => clearTimeout(timeout);
 		}
-		prevMediaIdRef.current = currentMedia?.id || null;
-	}, [currentMedia?.id, isHost]);
+		prevMediaIdRef.current = currentMediaId;
+	}, [currentMediaId, isHost]);
 
 	// Which view is showing, so moving between Home, search and pages animates (but typing more of a search doesn't).
 	const transitionKey = page ? `${page.kind}:${page.id}` : debouncedSearchInput ? 'search' : 'home';
@@ -97,8 +95,8 @@ export default function IndexScreen() {
 			{!discordActivityStatus.isOverlay && (
 				<Flex w='100%' h='100%' maxH='100%' overflow='hidden'>
 					{(isLg ||
-						(!currentMedia && Object.keys(currentPlaylist).length === 0) ||
-						mediaControls?.isSidePanelClosed) &&
+						(!hasMedia && Object.keys(currentPlaylist).length === 0) ||
+						isSidePanelClosed) &&
 						(
 							<PageTransition id={transitionKey}>
 									{page ? (
@@ -114,7 +112,7 @@ export default function IndexScreen() {
 				</Flex>
 			)}
 			<Spacer />
-			{currentMedia && showControls ? (
+			{hasMedia && showControls ? (
 				<Controls />
 			) : (
 				discordActivityStatus.isOverlay && (

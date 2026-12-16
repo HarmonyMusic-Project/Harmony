@@ -131,7 +131,7 @@ function Layer({
  * re-rasterises the blur on every frame); it crossfades to a fresh static layer, which is just an opacity
  * animation and runs on the GPU.
  */
-export default function Backdrop({ palette }: Readonly<{ palette: Palette }>) {
+export default memo(function Backdrop({ palette }: Readonly<{ palette: Palette }>) {
 	const [layers, setLayers] = useState(() => [{ key: 0, palette }]);
 	// The newest layer that has finished its first paint; everything older fades out.
 	const [readyKey, setReadyKey] = useState(0);
@@ -160,4 +160,4 @@ export default function Backdrop({ palette }: Readonly<{ palette: Palette }>) {
 			))}
 		</>
 	);
-}
+});

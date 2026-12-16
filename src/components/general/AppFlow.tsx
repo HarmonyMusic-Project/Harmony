@@ -11,7 +11,7 @@ import {
 	useToast
 } from '@chakra-ui/react';
 import { DiscordSDK, Events } from '@discord/embedded-app-sdk';
-import { useAtom, useStore, useAtomValue } from 'jotai';
+import { useAtom, useStore, useAtomValue, useSetAtom } from 'jotai';
 import { atom } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
 import { MdArrowForward } from 'react-icons/md';
@@ -63,10 +63,10 @@ function generateRoomId() {
 }
 
 export default function AppFlow({ children }: Readonly<{ children: any }>) {
-	const [, setDiscordActivityStatus] = useAtom(discordActivityStatusAtom);
-	const [, setIsLoading] = useAtom(loadingAtom);
-	const [, setParticipants] = useAtom(participantsAtom);
-	const [, setCurrentMedia] = useAtom(currentMediaAtom);
+	const setDiscordActivityStatus = useSetAtom(discordActivityStatusAtom);
+	const setIsLoading = useSetAtom(loadingAtom);
+	const setParticipants = useSetAtom(participantsAtom);
+	const setCurrentMedia = useSetAtom(currentMediaAtom);
 	const [currentMedia] = useAtom(currentMediaAtom);
 	const isPlaying = useAtomValue(isPlayingAtom);
 	const isLooping = useAtomValue(isLoopingAtom);
@@ -76,17 +76,17 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 	const store = useStore();
 	const [isHost] = useAtom(isHostAtom);
 	const isHostRef = useRef(isHost);
-	const [, setIsHost] = useAtom(isHostAtom);
-	const [, setMediaControls] = useAtom(mediaControlsAtom);
-	const [, setCurrentSeconds] = useAtom(currentSecondsAtom);
-	const [, setCurrentPlaylist] = useAtom(currentPlaylistAtom);
+	const setIsHost = useSetAtom(isHostAtom);
+	const setMediaControls = useSetAtom(mediaControlsAtom);
+	const setCurrentSeconds = useSetAtom(currentSecondsAtom);
+	const setCurrentPlaylist = useSetAtom(currentPlaylistAtom);
 	const [isModalOpen, setIsModalOpen] = useState(false);
 	const [, setAutoplayRequested] = useState(false);
 	const [userID, setUserID] = useAtom(userIDAtom);
 	const userIDRef = useRef(userID);
 	const hasJoinedRef = useRef(false);
-	const [, setHostID] = useAtom(hostIDAtom);
-	const [, setSession] = useAtom(sessionAtom);
+	const setHostID = useSetAtom(hostIDAtom);
+	const setSession = useSetAtom(sessionAtom);
 	const toast = useToast();
 	// The session code, readable from event handlers.
 	const roomRef = useRef<string | null>(null);

@@ -1,5 +1,5 @@
 import { Flex, useToast } from '@chakra-ui/react';
-import { useAtom, useStore } from 'jotai';
+import { useAtom, useSetAtom, useStore } from 'jotai';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import ReactPlayer from 'react-player';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
@@ -21,7 +21,7 @@ export default memo(function MediaPlayer() {
 	const toast = useToast();
 	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
 	const [currentMedia, setCurrentMedia] = useAtom(currentMediaAtom);
-	const [, setCurrentSeconds] = useAtom(currentSecondsAtom);
+	const setCurrentSeconds = useSetAtom(currentSecondsAtom);
 	const setupCountRef = useRef(0);
 	const [pendingPlayback, setPendingPlayback] = useState(false);
 	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
