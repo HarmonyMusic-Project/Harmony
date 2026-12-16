@@ -3,6 +3,7 @@
 import { Box, Center, Flex, Heading, Spacer } from '@chakra-ui/react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { selectAtom } from 'jotai/utils';
+import { motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { currentPageAtom } from '../../atoms/PageAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
@@ -109,7 +110,7 @@ export default function IndexScreen() {
 	const isPageShown = isLg || (!hasMedia && Object.keys(currentPlaylist).length === 0) || isSidePanelClosed;
 
 	// Which view is showing, so moving between Home, search and pages animates (but typing more of a search doesn't).
-	const transitionKey = showVideo ? 'video' : page ? `${page.kind}:${page.id}` : debouncedSearchInput ? 'search' : 'home';
+	const transitionKey = page ? `${page.kind}:${page.id}` : debouncedSearchInput ? 'search' : 'home';
 
 	return (
 		<Flex w='100%' h='100%' direction='column' overflow='hidden'>
@@ -125,15 +126,28 @@ export default function IndexScreen() {
 						minW={0}
 						h='100%'
 					>
-						<PageTransition id={transitionKey}>
-							{showVideo ? null : page ? (
-								<PageView page={page} />
-							) : debouncedSearchInput ? (
-								<SearchView query={debouncedSearchInput} />
-							) : (
-								<HomeShelves />
-							)}
-						</PageTransition>
+						{/* The page stays under the video, so it is where it was left when the video is put away. It comes and goes
+						    the way a change of page does. */}
+						<motion.div
+							initial={false}
+							animate={
+								showVideo
+									? { opacity: 0, y: -8, transition: { duration: 0.16, ease: 'easeOut' }, transitionEnd: { visibility: 'hidden' } }
+									: { opacity: 1, y: 0, visibility: 'inherit', transition: { duration: 0.16, ease: 'easeOut', delay: 0.16 } }
+							}
+							style={{ width: '100%', height: '100%', pointerEvents: showVideo ? 'none' : 'auto' }}
+							aria-hidden={showVideo}
+						>
+							<PageTransition id={transitionKey}>
+								{page ? (
+									<PageView page={page} />
+								) : debouncedSearchInput ? (
+									<SearchView query={debouncedSearchInput} />
+								) : (
+									<HomeShelves />
+								)}
+							</PageTransition>
+						</motion.div>
 						{keepVideo && <VideoView isShown={showVideo} />}
 					</Box>
 					<LeftMenu />
