@@ -4,13 +4,14 @@ import { Box, Center, Grid, IconButton, Text } from '@chakra-ui/react';
 import Image from '../general/FadeImage';
 import { useAtomValue } from 'jotai';
 import { memo, useCallback, useMemo } from 'react';
-import { MdGraphicEq, MdPlayArrow, MdPlaylistAdd } from 'react-icons/md';
+import { MdPlayArrow, MdPlaylistAdd } from 'react-icons/md';
 import { currentMediaIdAtom } from '../../atoms/CurrentMediaAtom';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import type { Link, PageTrack } from '../../types/pages';
 import { getImageUrl } from '../../util/api';
 import formatDuration from '../../util/formatDuration';
 import { trackToMedia } from '../../util/trackToMedia';
+import SoundWave from '../general/content/SoundWave';
 import { ArtistLinks, EntityLink } from './EntityLinks';
 
 type Fallback = { thumbnail?: string; album?: Link | null; artists?: Link[] };
@@ -76,7 +77,7 @@ const Row = memo(function Row({
 		>
 			<Center w='28px' fontSize='sm' opacity={playing ? 1 : 0.7}>
 				{playing ? (
-					<MdGraphicEq fontSize='20px' />
+					<SoundWave height={14} />
 				) : (
 					<>
 						<Text as='span' _groupHover={{ display: 'none' }}>

@@ -1,3 +1,5 @@
+import { cachedJson } from './cachedJson';
+
 let isDiscordActivity = false;
 
 export function setIsDiscordActivity(isActive: boolean) {
@@ -10,6 +12,22 @@ const getPrefix = () =>
 		: process.env.NODE_ENV === 'development'
 			? 'http://localhost:4004'
 			: 'https://harmony-api.tnfangel.com';
+
+// How long an answer is reused before the server is asked again.
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const FRESH_FOR = {
+	search: 10 * MINUTE,
+	// Artist, album and playlist pages change now and then (new releases, edited playlists).
+	page: 30 * MINUTE,
+	upNext: HOUR,
+	// Lyrics can get better, for instance word timings turning up later.
+	lyrics: 24 * HOUR,
+	// A song's title and length don't change.
+	details: 7 * 24 * HOUR
+};
+
+const getJson = <T = any>(path: string, maxAge: number) => cachedJson<T>(`${getPrefix()}/api/content/${path}`, maxAge);
 
 /** A CORS-enabled copy of a YouTube thumbnail, so its pixels can be read (some Google image hosts send no CORS headers). */
 export const getImageProxyURL = (url: string) => `${getPrefix()}/api/content/image?url=${encodeURIComponent(url)}`;
@@ -51,15 +69,8 @@ export type SearchPage = { top: SearchItem | null; topItems: SearchItem[]; resul
 
 export type Home = { chips: { title: string; params: string }[]; shelves: Shelf[]; continuation?: string };
 
-async function getPage(kind: 'artist' | 'album' | 'playlist', id: string) {
-	if (!id) return null;
-	try {
-		const res = await fetch(`${getPrefix()}/api/content/page/${kind}?id=${encodeURIComponent(id)}`);
-		return res.ok ? await res.json() : null;
-	} catch {
-		return null;
-	}
-}
+const getPage = async (kind: 'artist' | 'album' | 'playlist', id: string) =>
+	id ? getJson(`page/${kind}?id=${encodeURIComponent(id)}`, FRESH_FOR.page) : null;
 
 export const api = {
 	getStreamURL: (songId: string) => {
@@ -75,29 +86,16 @@ export const api = {
 		return response;
 	},
 	content: {
-		search: async (query: string) => {
-			if (!query) return null;
-			const res = await fetch(`${getPrefix()}/api/content/search?q=${encodeURIComponent(query)}`);
-			if (!res.ok) return null;
-			return res.json();
-		},
+		search: async (query: string) =>
+			query ? getJson(`search?q=${encodeURIComponent(query)}`, FRESH_FOR.search) : null,
 		searchPage: async (query: string, filter?: SearchFilter): Promise<SearchPage | null> => {
 			if (!query.trim()) return null;
 			const qs = new URLSearchParams({ q: query });
 			if (filter) qs.set('filter', filter);
-			try {
-				const res = await fetch(`${getPrefix()}/api/content/search-page?${qs}`);
-				return res.ok ? res.json() : null;
-			} catch {
-				return null;
-			}
+			return getJson<SearchPage>(`search-page?${qs}`, FRESH_FOR.search);
 		},
-		mediaSearch: async (query: string) => {
-			if (!query) return null;
-			const res = await fetch(`${getPrefix()}/api/content/media/search?q=${encodeURIComponent(query)}`);
-			if (!res.ok) return null;
-			return res.json();
-		},
+		mediaSearch: async (query: string) =>
+			query ? getJson(`media/search?q=${encodeURIComponent(query)}`, FRESH_FOR.search) : null,
 		getHome: async (opts: { params?: string; continuation?: string } = {}): Promise<Home | null> => {
 			const qs = new URLSearchParams();
 			if (opts.params) qs.set('params', opts.params);
@@ -117,52 +115,27 @@ export const api = {
 			duration?: number
 		): Promise<{ lyrics: string[]; type: 'synced' | 'plain'; words?: Word[][] } | null> => {
 			if (!mediaId) return null;
-			const res = await fetch(
-				`${getPrefix()}/api/content/media/lyrics?id=${encodeURIComponent(mediaId)}&name=${encodeURIComponent(name ?? '')}&artist=${encodeURIComponent(artist ?? '')}&album=${encodeURIComponent(album ?? '')}&duration=${duration ?? 0}`
+			return getJson(
+				`media/lyrics?id=${encodeURIComponent(mediaId)}&name=${encodeURIComponent(name ?? '')}&artist=${encodeURIComponent(artist ?? '')}&album=${encodeURIComponent(album ?? '')}&duration=${duration ?? 0}`,
+				FRESH_FOR.lyrics
 			);
-			if (!res.ok) return null;
-			return res.json();
 		},
 		page: {
 			artist: (id: string) => getPage('artist', id),
 			album: (id: string) => getPage('album', id),
 			playlist: (id: string) => getPage('playlist', id)
 		},
-		album: async (albumId: string) => {
-			if (!albumId) return null;
-			const res = await fetch(`${getPrefix()}/api/content/album?id=${encodeURIComponent(albumId)}`);
-			if (!res.ok) return null;
-			return res.json();
-		},
-		playlist: async (playlistId: string) => {
-			if (!playlistId) return null;
-			const res = await fetch(`${getPrefix()}/api/content/playlist?id=${encodeURIComponent(playlistId)}`);
-			if (!res.ok) return null;
-			return res.json();
-		},
-		artist: async (artistId: string) => {
-			if (!artistId) return null;
-			const res = await fetch(`${getPrefix()}/api/content/artist?id=${encodeURIComponent(artistId)}`);
-			if (!res.ok) return null;
-			return res.json();
-		},
-		song: async (songId: string) => {
-			if (!songId) return null;
-			const res = await fetch(`${getPrefix()}/api/content/song?id=${encodeURIComponent(songId)}`);
-			if (!res.ok) return null;
-			return res.json();
-		},
-		video: async (videoId: string) => {
-			if (!videoId) return null;
-			const res = await fetch(`${getPrefix()}/api/content/video?id=${encodeURIComponent(videoId)}`);
-			if (!res.ok) return null;
-			return res.json();
-		},
-		getUpNext: async (mediaId: string) => {
-			if (!mediaId) return null;
-			const res = await fetch(`${getPrefix()}/api/content/media/up-next?id=${encodeURIComponent(mediaId)}`);
-			if (!res.ok) return null;
-			return res.json();
-		}
+		album: async (albumId: string) =>
+			albumId ? getJson(`album?id=${encodeURIComponent(albumId)}`, FRESH_FOR.page) : null,
+		playlist: async (playlistId: string) =>
+			playlistId ? getJson(`playlist?id=${encodeURIComponent(playlistId)}`, FRESH_FOR.page) : null,
+		artist: async (artistId: string) =>
+			artistId ? getJson(`artist?id=${encodeURIComponent(artistId)}`, FRESH_FOR.page) : null,
+		song: async (songId: string) =>
+			songId ? getJson(`song?id=${encodeURIComponent(songId)}`, FRESH_FOR.details) : null,
+		video: async (videoId: string) =>
+			videoId ? getJson(`video?id=${encodeURIComponent(videoId)}`, FRESH_FOR.details) : null,
+		getUpNext: async (mediaId: string) =>
+			mediaId ? getJson(`media/up-next?id=${encodeURIComponent(mediaId)}`, FRESH_FOR.upNext) : null
 	}
 };

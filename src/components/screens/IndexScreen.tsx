@@ -38,14 +38,16 @@ export default function IndexScreen() {
 	const hadMediaRef = useRef(false);
 	const isLg = useIsWide();
 
+	// Opening a page or searching puts the full-screen panel of a narrow window out of the way. Resizing alone leaves
+	// the panel as it was, so these two don't run when only the width changes.
 	useEffect(() => {
-		if (page && !isLg) {
+		if (page && isLg === false) {
 			setMediaControls({
 				...(mediaControls ?? defaultMediaControls),
 				isSidePanelClosed: true
 			});
 		}
-	}, [page, isLg]);
+	}, [page]);
 
 	// On phones the queue panel fills the whole screen, so keep it closed when playback starts
 	// (the navbar button still opens it) instead of hiding the page the person was browsing.
@@ -61,13 +63,13 @@ export default function IndexScreen() {
 	}, [currentMedia, isLg]);
 
 	useEffect(() => {
-		if (debouncedSearchInput && !isLg) {
+		if (debouncedSearchInput && isLg === false) {
 			setMediaControls({
 				...(mediaControls ?? defaultMediaControls),
 				isSidePanelClosed: true
 			});
 		}
-	}, [debouncedSearchInput, isLg]);
+	}, [debouncedSearchInput]);
 
 	// Opening a search leaves whatever page was showing.
 	useEffect(() => {

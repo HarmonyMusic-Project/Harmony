@@ -2,13 +2,14 @@
 
 import { Box, Button, Center, Flex, Heading, Spinner, Tab, TabIndicator, TabList, Tabs, Text } from '@chakra-ui/react';
 import { memo, useEffect, useState } from 'react';
-import { MdGraphicEq, MdPlayArrow, MdRadio, MdShuffle } from 'react-icons/md';
+import { MdPlayArrow, MdRadio, MdShuffle } from 'react-icons/md';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { useShelfAction } from '../../hooks/useShelfAction';
 import { type SearchFilter, type SearchItem, type SearchPage, api, getImageUrl, sizedImage } from '../../util/api';
 import { trackToMedia } from '../../util/trackToMedia';
 import Image from '../general/FadeImage';
+import SoundWave from '../general/content/SoundWave';
 import Skeleton from '../general/Skeleton';
 import { LinkedText } from '../pages/EntityLinks';
 import { hiddenScrollbar } from './home/ShelfCard';
@@ -86,12 +87,13 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 						position='absolute'
 						inset={0}
 						bg='#00000080'
+						backdropFilter={isNowPlaying ? 'blur(2px)' : undefined}
 						opacity={isNowPlaying || busy ? 1 : 0}
 						_groupHover={{ opacity: 1 }}
 						_groupFocusVisible={{ opacity: 1 }}
 						transition='opacity 0.15s'
 					>
-						{busy ? <Spinner size='sm' /> : isNowPlaying ? <MdGraphicEq fontSize='26px' /> : <MdPlayArrow fontSize='30px' />}
+						{busy ? <Spinner size='sm' /> : isNowPlaying ? <SoundWave /> : <MdPlayArrow fontSize='30px' />}
 					</Center>
 				)}
 			</Box>
@@ -111,7 +113,7 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 
 /** The wide "top result" card: the best match on the left, a few of its songs on the right. */
 function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem[] }>) {
-	const { run, busy } = useShelfAction(item);
+	const { run, busy, isNowPlaying } = useShelfAction(item);
 	const { playMedia } = useQueueActions();
 	const [loading, setLoading] = useState<'shuffle' | 'mix' | null>(null);
 	const isArtist = item.type === 'ARTIST';
@@ -144,6 +146,7 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 				_hover={{ bg: '#FFFFFF0C' }}
 			>
 				<Box
+					position='relative'
 					w={{ base: '88px', md: '112px' }}
 					h={{ base: '88px', md: '112px' }}
 					flexShrink={0}
@@ -161,6 +164,11 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 							referrerPolicy='no-referrer'
 							unoptimized
 						/>
+					)}
+					{isNowPlaying && (
+						<Center position='absolute' inset={0} bg='#00000070' backdropFilter='blur(2px)'>
+							<SoundWave height={28} />
+						</Center>
 					)}
 				</Box>
 				<Box minW={0}>
