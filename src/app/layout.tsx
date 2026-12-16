@@ -4,6 +4,7 @@ import '@fontsource/hanken-grotesk';
 import { ChakraProvider, extendTheme } from '@chakra-ui/react';
 import { Provider as JotaiProvider } from 'jotai';
 import AppWrapper from '../components/general/AppWrapper';
+import { floatingSurface } from '../util/surface';
 
 const config = {
 	initialColorMode: 'dark',
@@ -24,6 +25,17 @@ const theme = extendTheme({
 				bg: '#000000'
 			}
 		})
+	},
+	components: {
+		// Chakra draws toasts with its Alert: the icon keeps its status colour, the surface is the app's.
+		Alert: {
+			variants: {
+				subtle: {
+					container: { ...floatingSurface, px: '16px', py: '12px' },
+					title: { fontWeight: 600 }
+				}
+			}
+		}
 	},
 	shadows: {
 		outline: `0 0 0 2px #ffffff10`
