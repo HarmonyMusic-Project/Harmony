@@ -45,7 +45,7 @@ const Playlist = memo(function Playlist() {
 
 	// Scrolling and the fade at the edges belong to the panel around this list.
 	return (
-		<Flex w='100%' direction='column' gap='20px' py='10px'>
+		<Flex w='100%' direction='column' gap='20px'>
 			{[...Object.values(currentPlaylist)].map((media, i) => (
 				<Box key={media.id + i} ref={media.id === playingId ? playingRow : undefined}>
 					<SlideFade in delay={i * 0.02}>
@@ -401,7 +401,8 @@ const SyncedLyrics = memo(function SyncedLyrics({
 			w='100%'
 			h='100%'
 			pr='10px'
-			py='10px'
+			pt='12px'
+			pb='24px'
 			direction='column'
 			overflowY='auto'
 			overflowX='hidden'
@@ -426,8 +427,6 @@ const SyncedLyrics = memo(function SyncedLyrics({
 					onSeek={handleLyricClick}
 				/>
 			))}
-
-			<Box h='50vh' />
 		</Flex>
 	);
 });
@@ -507,7 +506,8 @@ const Lyrics = memo(function Lyrics({
 			w='100%'
 			h='100%'
 			pr='10px'
-			py='10px'
+			pt='12px'
+			pb='24px'
 			direction='column'
 			overflowY='auto'
 			overflowX='hidden'
@@ -527,6 +527,7 @@ const Lyrics = memo(function Lyrics({
 const Related = memo(function Related({ query }: Readonly<{ query?: string }>) {
 	const [related, setRelated] = useState<SearchResult[] | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
+	const fade = useScrollFade({ axis: 'y', fade: 36 });
 
 	useEffect(() => {
 		async function relatedSetup() {
@@ -539,17 +540,7 @@ const Related = memo(function Related({ query }: Readonly<{ query?: string }>) {
 	}, [query]);
 
 	return (
-		<Box
-			w='100%'
-			h='100%'
-			pr='10px'
-			py='10px'
-			overflowY='auto'
-			style={{
-				mask: 'linear-gradient(to top, transparent 0%, #000000 5%, #000000 95%, transparent 100%)',
-				maskMode: 'alpha'
-			}}
-		>
+		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' pr='10px' pb='24px' overflowY='auto'>
 			{isLoading ? (
 				<Center w='100%' h='100%'>
 					<Spinner size='xl' />
@@ -628,7 +619,9 @@ export default memo(function LeftMenu() {
 								h='100%'
 								w='100%'
 								pr='10px'
-								pb='40px'
+								// Room to scroll the first and last songs clear of the panel's edges.
+								pt='12px'
+								pb='24px'
 								overflowY='auto'
 								ref={playlistFade.ref}
 								onScroll={playlistFade.onScroll}
@@ -639,8 +632,7 @@ export default memo(function LeftMenu() {
 									<UpNext />
 								</Flex>
 							</TabPanel>
-							{/* A short window has no room to spare around the lyrics. */}
-							<TabPanel h='100%' w='100%' pr='0' pb='40px' sx={{ '@media (max-height: 700px)': { py: 0 } }}>
+							<TabPanel h='100%' w='100%' pr='0' py='0'>
 								{currentMedia ? (
 									<Lyrics
 										mediaId={currentMedia.id}
@@ -652,7 +644,7 @@ export default memo(function LeftMenu() {
 									<Text>Select a song to view lyrics.</Text>
 								)}
 							</TabPanel>
-							<TabPanel h='100%' w='100%' pr='0' pb='40px'>
+							<TabPanel h='100%' w='100%' pr='0' py='0'>
 								{currentMedia ? (
 									<Related query={currentMedia.name} />
 								) : (
