@@ -156,11 +156,8 @@ export default memo(function MediaPlayer() {
 			setSongURL(api.getStreamURL(currentMedia.id));
 		}
 
-		setMediaControls((prev) => ({
-			...(prev ?? defaultMediaControls),
-			isLoading: false,
-			isPlaying: shouldPlay()
-		}));
+		// Still loading: the player says when the audio can actually start.
+		setMediaControls((prev) => ({ ...(prev ?? defaultMediaControls), isPlaying: shouldPlay() }));
 
 		if ('mediaSession' in navigator) {
 			navigator.mediaSession.metadata = new MediaMetadata({
@@ -447,8 +444,11 @@ export default memo(function MediaPlayer() {
 					lastCorrection.current = 0;
 					followHost();
 				}}
+				// Enough has arrived to play. A paused guest gets no "playing" event, so this ends the loading for them.
+				onCanPlay={() => patchControls({ isBuffering: false, isLoading: false })}
+				// Despite its name, this comes as soon as the audio starts being asked for.
 				onReady={() => {
-					patchControls({ isBuffering: false, isLoading: false, isPlaying: shouldPlay() });
+					patchControls({ isPlaying: shouldPlay() });
 					// A newly loaded song starts at zero; move it to where the host is.
 					lastCorrection.current = 0;
 					followHost();

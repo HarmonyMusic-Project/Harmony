@@ -17,7 +17,7 @@ import {
 } from '@chakra-ui/react';
 import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, startTransition, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { MdContentCopy } from 'react-icons/md';
 import { useFollowPlaying } from '../../hooks/useFollowPlaying';
 import { useScrollFade } from '../../hooks/useScrollFade';
@@ -39,16 +39,23 @@ import ContentList from './ContentList';
 const Playlist = memo(function Playlist() {
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	const [currentMedia] = useAtom(currentMediaAtom);
+	// A long queue takes a while to draw: the click and the player are shown first, the rows right after.
+	const queue = Object.values(useDeferredValue(currentPlaylist));
+	const [isWhole, setIsWhole] = useState(false);
+	useEffect(() => startTransition(() => setIsWhole(true)), []);
+	// Until then, as far as a screenful past the playing song.
+	const songs = isWhole ? queue : queue.slice(0, queue.findIndex((media) => media.id === currentMedia?.id) + 12);
 	// Only once it is in the list: a song can start a moment before its row exists.
-	const playingId = currentMedia && currentPlaylist[currentMedia.id] ? currentMedia.id : undefined;
+	const playingId = songs.some((media) => media.id === currentMedia?.id) ? currentMedia?.id : undefined;
 	const playingRow = useFollowPlaying(playingId);
 
 	// Scrolling and the fade at the edges belong to the panel around this list.
 	return (
 		<Flex w='100%' direction='column' gap='20px'>
-			{[...Object.values(currentPlaylist)].map((media, i) => (
+			{songs.map((media, i) => (
 				<Box key={media.id + i} ref={media.id === playingId ? playingRow : undefined}>
-					<SlideFade in delay={i * 0.02}>
+					{/* One after another, but only so far: row 100 shouldn't turn up two seconds late. */}
+					<SlideFade in delay={Math.min(i, 12) * 0.02}>
 						<ContentItem item={media} />
 					</SlideFade>
 				</Box>
@@ -69,7 +76,7 @@ const UpNext = memo(function UpNext() {
 			</Text>
 			<Flex w='100%' direction='column' gap='20px'>
 				{upNext.map((media, i) => (
-					<SlideFade in delay={i * 0.02} key={media.id + i}>
+					<SlideFade in delay={Math.min(i, 12) * 0.02} key={media.id + i}>
 						<ContentItem item={media} />
 					</SlideFade>
 				))}
