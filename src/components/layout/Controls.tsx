@@ -2,16 +2,20 @@ import {
 	Box,
 	Flex,
 	Heading,
-	Hide,
 	IconButton,
+	Menu,
+	MenuButton,
+	MenuItem,
+	MenuList,
+	Portal,
 	Slider,
 	SliderFilledTrack,
 	SliderThumb,
-	Show,
 	SliderTrack,
 	Spacer,
 	Spinner,
-	Text
+	Text,
+	useBreakpointValue
 } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom } from 'jotai';
@@ -20,6 +24,7 @@ import { memo, useEffect, useRef } from 'react';
 import {
 	MdClose,
 	MdDownload,
+	MdMoreVert,
 	MdPause,
 	MdPlayArrow,
 	MdRepeat,
@@ -59,17 +64,91 @@ export default memo(function Controls() {
 		});
 	};
 
+	// Below 1280px the extra buttons crowd the bar, so they move into one menu.
+	const isRoomy = useBreakpointValue({ base: false, xl: true });
+	const isPhone = useBreakpointValue({ base: true, sm: false });
+	const isTight = useBreakpointValue({ base: false, sm: true, md: false });
+
+	const toggleLoop = () =>
+		setMediaControls({ ...(mediaControls ?? defaultMediaControls), isLooping: !mediaControls?.isLooping });
+	const toggleMute = () =>
+		setMediaControls({ ...(mediaControls ?? defaultMediaControls), isMuted: !mediaControls?.isMuted });
+	const download = () => {
+		if (!currentMedia) return;
+		const url = api.getDownloadURL(currentMedia.id, `${currentMedia.artist.name} - ${currentMedia.name}`);
+		if (typeof window !== 'undefined' && window.discordSDK) {
+			window.discordSDK.commands.openExternalLink({ url });
+		} else {
+			open(url);
+		}
+	};
+
+	const volumeSlider = (
+		<Slider
+			aria-label='volume'
+			colorScheme='gray'
+			onChange={handleVolumeChange}
+			value={mediaControls?.isMuted ? 0 : (mediaControls?.volume ?? 1) * 100}
+			focusThumbOnChange={false}
+		>
+			<SliderTrack>
+				<SliderFilledTrack />
+			</SliderTrack>
+			<SliderThumb />
+		</Slider>
+	);
+	const volumeIcon = mediaControls?.isMuted ? <MdVolumeOff fontSize='22px' /> : <MdVolumeUp fontSize='22px' />;
+
+	const moreMenu = (
+		<Menu placement='top-end' isLazy>
+			<MenuButton as={IconButton} icon={<MdMoreVert fontSize='24px' />} aria-label='More' flexShrink={0} />
+			<Portal>
+				<MenuList bg='#1c1c1cf2' color='#fff' borderColor='#FFFFFF1A' minW='220px' zIndex={20}>
+					<Flex align='center' gap='14px' px='12px' pt='4px' pb='8px'>
+						<IconButton size='sm' variant='ghost' icon={volumeIcon} aria-label='Mute' onClick={toggleMute} />
+						{volumeSlider}
+					</Flex>
+					<MenuItem
+						bg='transparent'
+						_hover={{ bg: '#FFFFFF14' }}
+						_focus={{ bg: '#FFFFFF14' }}
+						icon={mediaControls?.isLooping ? <MdRepeatOn fontSize='20px' /> : <MdRepeat fontSize='20px' />}
+						isDisabled={!isHost}
+						onClick={toggleLoop}
+					>
+						{mediaControls?.isLooping ? 'Stop repeating' : 'Repeat song'}
+					</MenuItem>
+					<MenuItem
+						bg='transparent'
+						_hover={{ bg: '#FFFFFF14' }}
+						_focus={{ bg: '#FFFFFF14' }}
+						icon={<MdDownload fontSize='20px' />}
+						onClick={download}
+					>
+						Download
+					</MenuItem>
+				</MenuList>
+			</Portal>
+		</Menu>
+	);
+
+	// Closing the player stays one click away at every size.
+	const closeButton = (
+		<IconButton
+			icon={<MdClose fontSize='24px' />}
+			aria-label='Close'
+			onClick={() => setCurrentMedia(null)}
+			isDisabled={!isHost}
+			flexShrink={0}
+		/>
+	);
+
 	const loopButton = (
 		<IconButton
 			icon={mediaControls?.isLooping ? <MdRepeatOn fontSize='24px' /> : <MdRepeat fontSize='24px' />}
 			aria-label='Toggle Loop'
 			aria-pressed={!!mediaControls?.isLooping}
-			onClick={() =>
-				setMediaControls({
-					...(mediaControls ?? defaultMediaControls),
-					isLooping: !mediaControls?.isLooping
-				})
-			}
+			onClick={toggleLoop}
 			isDisabled={!isHost}
 		/>
 	);
@@ -98,18 +177,20 @@ export default memo(function Controls() {
 							bg='#FFFFFF10'
 							borderRadius='10px'
 							p='10px'
-							pr='20px'
-							gap='20px'
+							pr={{ base: '20px', sm: '10px', xl: '20px' }}
+							gap={{ base: '20px', sm: '10px', md: '16px', xl: '20px' }}
 							zIndex={2}
 							alignItems='center'
 							backdropFilter='blur(5px)'
-							direction={['column', 'column', 'row']}
+							direction={['column', 'row']}
 						>
 							<AnimatePresence mode='wait'>
 								<Flex
 									w={discordActivityStatus.isOverlay ? '100%' : undefined}
 									key={currentMedia.id}
-									maxW={discordActivityStatus.isOverlay ? undefined : { base: '100%', md: '32%' }}
+									maxW={discordActivityStatus.isOverlay ? undefined : { base: '100%', md: '36%', xl: '32%' }}
+									flex={{ base: undefined, sm: 1, md: 'initial' }}
+									minW={0}
 									as={motion.div}
 									gap='12px'
 									alignItems='center'
@@ -124,17 +205,25 @@ export default memo(function Controls() {
 										src={getImageUrl(currentMedia.thumbnail ?? '')}
 										alt=' '
 										objectFit='cover'
+										// A little smaller where the row is tight, to leave the title room.
 										style={{
-											borderRadius: '5px'
+											borderRadius: '5px',
+											width: isTight ? '48px' : '60px',
+											height: isTight ? '48px' : '60px',
+											objectFit: 'cover',
+											flexShrink: 0
 										}}
 										referrerPolicy='no-referrer'
 										unoptimized
 									/>
 									<Flex gap='4px' direction='column' minW={0}>
-										<Heading size={discordActivityStatus.isOverlay ? 'xs' : 'md'} noOfLines={2}>
+										<Heading
+											size={discordActivityStatus.isOverlay ? 'xs' : isTight ? 'sm' : 'md'}
+											noOfLines={isTight ? 1 : 2}
+										>
 											{currentMedia.name}
 										</Heading>
-										<Text fontSize={discordActivityStatus.isOverlay ? 'sm' : undefined} noOfLines={1}>
+										<Text fontSize={discordActivityStatus.isOverlay || isTight ? 'sm' : undefined} noOfLines={1}>
 											{currentMedia.album && (
 												<>
 													<EntityLink id={currentMedia.album.id}>{currentMedia.album.name}</EntityLink>
@@ -149,19 +238,21 @@ export default memo(function Controls() {
 							</AnimatePresence>
 							{!discordActivityStatus.isOverlay && (
 								<Flex
-									gap='10px'
-									w='100%'
-									position={['relative', 'relative', 'absolute']}
-									// The row spans the whole bar to centre the buttons, so it must not swallow clicks
-									// meant for the song info (artist and album links) underneath it.
-									pointerEvents={['auto', 'auto', 'none']}
+									gap={{ base: '10px', sm: '6px', md: '10px' }}
+									w={{ base: '100%', sm: 'auto', md: '100%' }}
+									flexShrink={0}
+									position={{ base: 'relative', md: 'absolute' }}
+									// From 768px the row spans the whole bar to centre the buttons, so it must not swallow
+									// clicks meant for the song info (artist and album links) underneath it.
+									pointerEvents={{ base: 'auto', md: 'none' }}
 									sx={{ '& > button': { pointerEvents: 'auto' } }}
 									alignItems='center'
 								>
-									<Spacer />
+									{!isTight && <Spacer />}
 
-									<Show below='sm'>{loopButton}</Show>
+									{isPhone && moreMenu}
 									<IconButton
+										size={isTight ? 'sm' : 'md'}
 										icon={<MdSkipPrevious fontSize='24px' />}
 										aria-label='Previous'
 										isDisabled={!isHost || !currentPlaylistIdArray[currentMediaIndex! - 1]}
@@ -181,7 +272,7 @@ export default memo(function Controls() {
 												<MdPlayArrow fontSize='26px' />
 											)
 										}
-										size='lg'
+										size={isTight ? 'md' : 'lg'}
 										isDisabled={!isHost || mediaControls?.isLoading}
 										onClick={() =>
 											setMediaControls({
@@ -192,6 +283,7 @@ export default memo(function Controls() {
 										aria-label='Play'
 									/>
 									<IconButton
+										size={isTight ? 'sm' : 'md'}
 										icon={<MdSkipNext fontSize='24px' />}
 										aria-label='Next'
 										isDisabled={!isHost || !currentPlaylistIdArray[currentMediaIndex! + 1]}
@@ -203,85 +295,41 @@ export default memo(function Controls() {
 											}
 										}}
 									/>
-									<Show below='sm'>
-										<IconButton
-											icon={<MdClose fontSize='24px' />}
-											aria-label='Close'
-											onClick={() => setCurrentMedia(null)}
-											isDisabled={!isHost}
-										/>
-									</Show>
-									<Spacer />
+									{isPhone && closeButton}
+									{!isTight && <Spacer />}
 								</Flex>
 							)}
-							<Hide below='sm'>
-								<Spacer />
-								<AnimatePresence>
-									{mediaControls?.isBuffering && (
-										<Box
-											as={motion.div}
-											initial={{ opacity: 0 }}
-											animate={{ opacity: 1 }}
-											exit={{ opacity: 0 }}
-										>
-											<Spinner size='md' borderWidth='3px' />
-										</Box>
-									)}
-								</AnimatePresence>
-								<Flex gap='10px' alignItems='center'>
-									<Flex w={{ base: 'auto', lg: '200px' }} gap='20px'>
-										<Slider
-											aria-label='volume'
-											display={{ base: 'none', lg: 'block' }}
-											colorScheme='gray'
-											defaultValue={(mediaControls?.volume ?? 100) * 100}
-											onChange={handleVolumeChange}
-											value={mediaControls?.isMuted ? 0 : (mediaControls?.volume ?? 100) * 100}
-										>
-											<SliderTrack>
-												<SliderFilledTrack />
-											</SliderTrack>
-											<SliderThumb />
-										</Slider>
-										<IconButton
-											icon={
-												mediaControls?.isMuted ? (
-													<MdVolumeOff fontSize='24px' />
-												) : (
-													<MdVolumeUp fontSize='24px' />
-												)
-											}
-											onClick={() =>
-												setMediaControls({
-													...(mediaControls ?? defaultMediaControls),
-													isMuted: !mediaControls?.isMuted
-												})
-											}
-											aria-label='Volume'
-										/>
+							{!isPhone && (
+								<>
+									{!isTight && <Spacer />}
+									<AnimatePresence>
+										{mediaControls?.isBuffering && isRoomy && (
+											<Box as={motion.div} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+												<Spinner size='md' borderWidth='3px' />
+											</Box>
+										)}
+									</AnimatePresence>
+									{/* Above the centred button row, which spans the whole bar. */}
+									<Flex gap='10px' alignItems='center' position='relative' flexShrink={0}>
+										{isRoomy ? (
+											<>
+												<Flex w='200px' gap='20px'>
+													{volumeSlider}
+													<IconButton icon={volumeIcon} onClick={toggleMute} aria-label='Volume' />
+												</Flex>
+												{loopButton}
+												<IconButton icon={<MdDownload fontSize='24px' />} aria-label='Download' onClick={download} />
+												{closeButton}
+											</>
+										) : (
+											<>
+												{moreMenu}
+												{closeButton}
+											</>
+										)}
 									</Flex>
-									{loopButton}
-									<IconButton
-										icon={<MdDownload fontSize='24px' />}
-										aria-label='Download'
-										onClick={() => {
-										const filename = `${currentMedia.artist.name} - ${currentMedia.name}`;
-										const url = api.getDownloadURL(currentMedia.id, filename);
-										if (typeof window !== 'undefined' && window.discordSDK) {
-											window.discordSDK.commands.openExternalLink({ url });
-										} else {
-											open(url);
-										}
-									}}
-									/>
-									<IconButton
-										icon={<MdClose fontSize='24px' />}
-										aria-label='Close'
-										onClick={() => setCurrentMedia(null)}
-										isDisabled={!isHost}
-									/>
-								</Flex>
-							</Hide>
+								</>
+							)}
 						</Flex>
 					</Flex>
 				</Box>
