@@ -18,10 +18,14 @@ const floors = BANDS.map(() => 1);
 const peaks = BANDS.map(() => 0);
 
 /**
- * The desktop app fetches audio in a way the browser may not read yet, and asking to read it would stop it playing.
- * There the wave keeps its plain animation.
+ * Asking to read audio that may not be read stops it playing. That is the case in desktop app versions that don't
+ * say otherwise, so there the wave keeps its plain animation.
  */
-export const canReadAudio = () => typeof window !== 'undefined' && !('api' in window);
+export const canReadAudio = () => {
+	if (typeof window === 'undefined') return false;
+	const desktop = (window as { api?: { readableAudio?: boolean } }).api;
+	return !desktop || !!desktop.readableAudio;
+};
 
 /** Starts listening to the element's current song. Call each time a song starts playing. */
 export function listenTo(element: unknown) {
