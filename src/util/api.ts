@@ -39,7 +39,9 @@ export type Shelf = { title: string; subtitle?: string; items: ShelfItem[] };
 
 export type SearchFilter = 'songs' | 'videos' | 'albums' | 'artists' | 'playlists';
 export type SearchSection = { title: string; filter: SearchFilter | null; items: ShelfItem[] };
-export type SearchPage = { top: ShelfItem | null; sections: SearchSection[] };
+/** A search result with the word YouTube Music labels it with: Song, Video, Album, Artist, Playlist… */
+export type SearchItem = ShelfItem & { kind: string };
+export type SearchPage = { top: SearchItem | null; topItems: SearchItem[]; results: SearchItem[]; sections: SearchSection[] };
 
 export type Home = { chips: { title: string; params: string }[]; shelves: Shelf[]; continuation?: string };
 
@@ -105,11 +107,12 @@ export const api = {
 			mediaId: string,
 			name?: string,
 			artist?: string,
-			album?: string
+			album?: string,
+			duration?: number
 		): Promise<{ lyrics: string[]; type: 'synced' | 'plain' } | null> => {
 			if (!mediaId) return null;
 			const res = await fetch(
-				`${getPrefix()}/api/content/media/lyrics?id=${encodeURIComponent(mediaId)}&name=${encodeURIComponent(name ?? '')}&artist=${encodeURIComponent(artist ?? '')}&album=${encodeURIComponent(album ?? '')}`
+				`${getPrefix()}/api/content/media/lyrics?id=${encodeURIComponent(mediaId)}&name=${encodeURIComponent(name ?? '')}&artist=${encodeURIComponent(artist ?? '')}&album=${encodeURIComponent(album ?? '')}&duration=${duration ?? 0}`
 			);
 			if (!res.ok) return null;
 			return res.json();

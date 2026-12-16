@@ -30,7 +30,7 @@ export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>)
 	const stats = [data.subscribers && `${data.subscribers} subscribers`, data.monthly].filter(Boolean).join(' • ');
 
 	return (
-		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' minW={0} overflowY='auto' px={{ base: '14px', md: '20px' }} pt={{ base: '12px', md: '4px' }} pb='40px'>
+		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' minW={0} overflowY='auto' px={{ base: '14px', md: '20px' }} pt='20px' pb='40px'>
 			{/* Hero: the wide banner with the name, numbers and actions over a darkening gradient. */}
 			<Box position='relative' h='clamp(260px, 42vh, 420px)' overflow='hidden' borderRadius='16px' bg='#FFFFFF10'>
 				{data.banner && (

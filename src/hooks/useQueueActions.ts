@@ -5,7 +5,7 @@ import { currentPlaylistAtom } from '../atoms/CurrentPlaylistAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../atoms/MediaControlAtom';
 import { isHostAtom, socket } from '../components/general/AppFlow';
 import type { Media } from '../types/content/Media';
-import { api } from '../util/api';
+import { fillDuration } from '../util/fillDuration';
 
 const shuffled = <T>(list: T[]): T[] => {
 	const copy = [...list];
@@ -54,18 +54,11 @@ export function useQueueActions() {
 			}
 
 			const ordered = shuffle ? shuffled(list) : list;
-			const first = shuffle ? ordered[0] : ordered[start];
-			if (!first) return;
-
-			// Tracks on album pages don't always say how long they are; the player needs it.
-			let playable = first;
-			if (!playable.duration) {
-				const details = await api.content.song(playable.id).catch(() => null);
-				if (details && typeof details.duration === 'number') playable = { ...playable, duration: details.duration };
-			}
+			const playable = shuffle ? ordered[0] : ordered[start];
+			if (!playable) return;
 
 			const queue: Record<string, Media> = {};
-			for (const media of ordered) queue[media.id] = media.id === playable.id ? playable : media;
+			for (const media of ordered) queue[media.id] = media;
 
 			store.set(currentPlaylistAtom, queue);
 
@@ -74,11 +67,13 @@ export function useQueueActions() {
 			const controls = store.get(mediaControlsAtom) ?? defaultMediaControls;
 			if (store.get(currentMediaAtom)?.id === playable.id) {
 				store.set(mediaControlsAtom, { ...controls, isPlaying: true });
+				if (!playable.duration) void fillDuration(store, playable.id);
 				return;
 			}
 
 			store.set(mediaControlsAtom, { ...controls, isLoading: true, isPlaying: false });
 			store.set(currentMediaAtom, playable);
+			if (!playable.duration) void fillDuration(store, playable.id);
 			// The host's queue is synced to the room by an effect whenever it changes.
 		},
 		[store, addMedia]

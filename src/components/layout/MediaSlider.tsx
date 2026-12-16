@@ -43,7 +43,9 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 									value={
 										isDragging.current || useSliderValue
 											? sliderValue
-											: (currentSeconds / currentMedia.duration) * 100
+											: currentMedia.duration > 0
+											? (currentSeconds / currentMedia.duration) * 100
+											: 0
 									}
 									aria-label='track'
 									colorScheme='gray'

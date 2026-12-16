@@ -411,7 +411,11 @@ const Lyrics = memo(function Lyrics({
 	const [isLoading, setIsLoading] = useState(false);
 	const [currentMedia] = useAtom(currentMediaAtom);
 
+	// The length picks which version of the lyrics to use; it can arrive a moment after the song does.
+	const duration = currentMedia?.duration ?? 0;
+
 	useEffect(() => {
+		let cancelled = false;
 		async function lyricsSetup() {
 			if (!mediaId) return;
 			setIsLoading(true);
@@ -419,13 +423,19 @@ const Lyrics = memo(function Lyrics({
 				mediaId,
 				mediaName || undefined,
 				mediaArtist || undefined,
-				mediaAlbum || undefined
+				mediaAlbum || undefined,
+				duration
 			);
+			// A slower answer for the previous song must not replace this one's.
+			if (cancelled) return;
 			setLyricsRes(result);
 			setIsLoading(false);
 		}
 		lyricsSetup();
-	}, [mediaId, mediaName, mediaArtist]);
+		return () => {
+			cancelled = true;
+		};
+	}, [mediaId, mediaName, mediaArtist, duration]);
 
 	if (isLoading) {
 		return (

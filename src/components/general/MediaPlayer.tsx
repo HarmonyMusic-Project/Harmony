@@ -1,5 +1,5 @@
 import { Flex, useToast } from '@chakra-ui/react';
-import { useAtom } from 'jotai';
+import { useAtom, useStore } from 'jotai';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import ReactPlayer from 'react-player';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
@@ -9,6 +9,7 @@ import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import { api } from '../../util/api';
+import { roomPlayback, roomPosition } from '../../util/roomSync';
 import MediaSlider from '../layout/MediaSlider';
 import { hasRequestedSyncRef, isHostAtom, socket } from './AppFlow';
 
@@ -31,6 +32,37 @@ export default memo(function MediaPlayer() {
 			setMediaControls((prev) => ({ ...(prev ?? defaultMediaControls), ...patch })),
 		[setMediaControls]
 	);
+
+	const store = useStore();
+	const lastCorrection = useRef(0);
+
+	// The host's player decides for itself; a guest's copies what the room last said about this song.
+	const shouldPlay = useCallback(
+		() => store.get(isHostAtom) || roomPlayback.mediaId !== store.get(currentMediaAtom)?.id || roomPlayback.isPlaying,
+		[store]
+	);
+
+	const followHost = useCallback(() => {
+		const audio = playerRef.current;
+		if (store.get(isHostAtom) || !audio || !(audio.readyState > 0)) return;
+		if (roomPlayback.mediaId !== store.get(currentMediaAtom)?.id) return;
+
+		// Small differences are left alone, and so is a seek that was only just made: chasing them would stutter.
+		const target = roomPosition();
+		const allowed = roomPlayback.isPlaying ? 1.2 : 0.4;
+		if (Math.abs(audio.currentTime - target) > allowed && Date.now() - lastCorrection.current > 2000) {
+			lastCorrection.current = Date.now();
+			audio.currentTime = target;
+		}
+
+		if (roomPlayback.isPlaying && audio.paused) audio.play?.()?.catch?.(() => {});
+		if (!roomPlayback.isPlaying && !audio.paused) audio.pause?.();
+	}, [store]);
+
+	useEffect(() => {
+		window.addEventListener('harmony-sync', followHost);
+		return () => window.removeEventListener('harmony-sync', followHost);
+	}, [followHost]);
 
 	const mediaPlayerSetup = useCallback(async () => {
 		console.log('mediaPlayerSetup called', { currentMedia });
@@ -116,7 +148,7 @@ export default memo(function MediaPlayer() {
 		setMediaControls((prev) => ({
 			...(prev ?? defaultMediaControls),
 			isLoading: false,
-			isPlaying: true
+			isPlaying: shouldPlay()
 		}));
 
 		if ('mediaSession' in navigator) {
@@ -342,8 +374,17 @@ export default memo(function MediaPlayer() {
 				}}
 				onWaiting={() => patchControls({ isBuffering: true })}
 				onPlaying={() => patchControls({ isBuffering: false, isLoading: false, isPlaying: true })}
+				// The first moment a newly loaded song can be moved. A paused room sends nothing more, so without this a
+				// guest joining it would sit at the start.
+				onLoadedMetadata={() => {
+					lastCorrection.current = 0;
+					followHost();
+				}}
 				onReady={() => {
-					patchControls({ isBuffering: false, isLoading: false, isPlaying: true });
+					patchControls({ isBuffering: false, isLoading: false, isPlaying: shouldPlay() });
+					// A newly loaded song starts at zero; move it to where the host is.
+					lastCorrection.current = 0;
+					followHost();
 					if (!isHost && !hasRequestedSyncRef.current) {
 						socket?.emit('requestSyncMedia');
 						hasRequestedSyncRef.current = true;
