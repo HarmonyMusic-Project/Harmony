@@ -7,6 +7,7 @@ import { isHostAtom, socket } from '../components/general/AppFlow';
 import { ContentType } from '../types/content/ContentType';
 import type { Song } from '../types/content/Song';
 import { type ShelfItem, api } from '../util/api';
+import { fillDuration } from '../util/fillDuration';
 import { useNav } from './useNav';
 
 /**
@@ -47,7 +48,11 @@ export function useShelfAction(item: ShelfItem) {
 
 					const artistLink = item.links?.find((l) => l.id.startsWith('UC'));
 					const albumLink = item.links?.find((l) => l.id.startsWith('MPRE'));
-					const details = await (item.type === 'VIDEO' ? api.content.video(songId) : api.content.song(songId));
+					// The host starts playing at once and the duration follows. A guest only queues the song for everyone,
+					// so it waits to send it complete.
+					const details = isHost
+						? null
+						: await (item.type === 'VIDEO' ? api.content.video(songId) : api.content.song(songId)).catch(() => null);
 					const song: Song = {
 						type: ContentType.Song,
 						id: songId,
@@ -77,6 +82,7 @@ export function useShelfAction(item: ShelfItem) {
 					}
 					store.set(currentPlaylistAtom, { ...store.get(currentPlaylistAtom), [song.id]: song });
 					socket?.emit('addMediaToPlaylist', song);
+					if (isHost) void fillDuration(store, songId, item.type === 'VIDEO');
 					break;
 				}
 				case 'ALBUM':

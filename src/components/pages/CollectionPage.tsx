@@ -58,7 +58,7 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 				</Box>
 			)}
 
-			<Flex position='relative' direction='column' gap='24px' px={{ base: '14px', md: '20px' }} pt={{ base: '12px', md: '16px' }}>
+			<Flex position='relative' direction='column' gap='24px' px={{ base: '14px', md: '20px' }} pt='20px'>
 				<Flex>
 					<BackButton />
 				</Flex>

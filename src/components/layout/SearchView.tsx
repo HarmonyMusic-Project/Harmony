@@ -1,19 +1,19 @@
 'use client';
 
-import { Box, Button, Center, Flex, Heading, Text } from '@chakra-ui/react';
-import { useEffect, useState } from 'react';
-import { MdPlayArrow } from 'react-icons/md';
+import { Box, Button, Center, Flex, Heading, Spinner, Tab, TabIndicator, TabList, Tabs, Text } from '@chakra-ui/react';
+import { memo, useEffect, useState } from 'react';
+import { MdGraphicEq, MdPlayArrow, MdRadio, MdShuffle } from 'react-icons/md';
+import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { useShelfAction } from '../../hooks/useShelfAction';
-import { type SearchFilter, type SearchPage, type ShelfItem, api, getImageUrl } from '../../util/api';
+import { type SearchFilter, type SearchItem, type SearchPage, api, getImageUrl } from '../../util/api';
+import { trackToMedia } from '../../util/trackToMedia';
 import Image from '../general/FadeImage';
+import Skeleton from '../general/Skeleton';
 import { LinkedText } from '../pages/EntityLinks';
-import { CardShelfSkeleton, ChipsSkeleton, SongShelfSkeleton } from '../pages/Skeletons';
-import { ShelfCard, hiddenScrollbar } from './home/ShelfCard';
-import ShelfSection from './home/ShelfSection';
-import { SongRow } from './home/SongShelf';
+import { hiddenScrollbar } from './home/ShelfCard';
 
-const CHIPS: { label: string; filter: SearchFilter | null }[] = [
+const FILTERS: { label: string; filter: SearchFilter | null }[] = [
 	{ label: 'All', filter: null },
 	{ label: 'Songs', filter: 'songs' },
 	{ label: 'Videos', filter: 'videos' },
@@ -25,94 +25,219 @@ const CHIPS: { label: string; filter: SearchFilter | null }[] = [
 // Survives switching between chips and views, so going back to a search is instant.
 const memory = new Map<string, SearchPage>();
 
-const KIND_LABEL: Record<ShelfItem['type'], string> = {
-	SONG: 'Song',
-	VIDEO: 'Video',
-	ALBUM: 'Album',
-	ARTIST: 'Artist',
-	PLAYLIST: 'Playlist'
-};
+const asButton = (run: () => void) => ({
+	role: 'group' as const,
+	tabIndex: 0,
+	cursor: 'pointer',
+	outline: 'none',
+	transition: 'background 0.15s',
+	_focusVisible: { boxShadow: '0 0 0 3px #FFFFFFAA' },
+	onClick: run,
+	onKeyDown: (e: React.KeyboardEvent) => {
+		if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+			e.preventDefault();
+			run();
+		}
+	}
+});
 
-/** YouTube Music's "Top result": one big card for the best match. */
-function TopResult({ item }: Readonly<{ item: ShelfItem }>) {
-	const { run, busy } = useShelfAction(item);
-	const isArtist = item.type === 'ARTIST';
+/** One result: art, title, and "Album • Daft Punk • 2013" underneath. */
+const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
+	const { run, busy, isNowPlaying } = useShelfAction(item);
+	const playable = item.type === 'SONG' || item.type === 'VIDEO';
 
 	return (
 		<Flex
-			role='group'
-			tabIndex={0}
-			direction='column'
-			gap='14px'
-			p='18px'
-			borderRadius='16px'
-			bg='#FFFFFF10'
-			cursor='pointer'
+			{...asButton(run)}
+			align='center'
+			gap='16px'
+			h='72px'
+			px='10px'
+			flexShrink={0}
+			borderRadius='10px'
 			opacity={busy ? 0.7 : 1}
-			outline='none'
-			transition='background 0.15s'
-			_hover={{ bg: '#FFFFFF1A' }}
-			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
-			onClick={run}
-			onKeyDown={(e: React.KeyboardEvent) => {
-				if (e.key === 'Enter' || e.key === ' ') {
-					e.preventDefault();
-					run();
-				}
-			}}
+			aria-label={`${item.name}. ${item.kind} ${item.subtitle}`}
+			aria-busy={busy}
+			_hover={{ bg: '#FFFFFF14' }}
 		>
 			<Box
-				w='120px'
-				h='120px'
+				position='relative'
+				w='56px'
+				h='56px'
 				flexShrink={0}
 				overflow='hidden'
 				bg='#FFFFFF10'
-				borderRadius={isArtist ? '50%' : '10px'}
+				borderRadius={item.type === 'ARTIST' ? '50%' : '6px'}
 			>
 				{item.thumbnail && (
 					<Image
 						src={getImageUrl(item.thumbnail)}
 						alt=''
-						width={240}
-						height={240}
+						width={112}
+						height={112}
+						loading='lazy'
 						style={{ width: '100%', height: '100%', objectFit: 'cover' }}
 						referrerPolicy='no-referrer'
 						unoptimized
 					/>
 				)}
+				{(playable || busy) && (
+					<Center
+						position='absolute'
+						inset={0}
+						bg='#00000080'
+						opacity={isNowPlaying || busy ? 1 : 0}
+						_groupHover={{ opacity: 1 }}
+						_groupFocusVisible={{ opacity: 1 }}
+						transition='opacity 0.15s'
+					>
+						{busy ? <Spinner size='sm' /> : isNowPlaying ? <MdGraphicEq fontSize='26px' /> : <MdPlayArrow fontSize='30px' />}
+					</Center>
+				)}
 			</Box>
-			<Box minW={0}>
-				<Heading size='lg' noOfLines={2}>
+			<Box minW={0} flex={1}>
+				<Text fontWeight={isNowPlaying ? 700 : 600} noOfLines={1}>
 					{item.name}
-				</Heading>
-				<Text mt='4px' fontSize='sm' opacity={0.7} noOfLines={2}>
-					{KIND_LABEL[item.type]}
+				</Text>
+				<Text fontSize='sm' opacity={0.65} noOfLines={1}>
+					{item.kind}
 					{item.subtitle && ' • '}
 					<LinkedText text={item.subtitle} links={item.links} />
 				</Text>
 			</Box>
-			<Button
-				alignSelf='flex-start'
-				size='sm'
-				borderRadius='full'
-				leftIcon={<MdPlayArrow />}
-				isLoading={busy}
-				onClick={(e) => {
-					e.stopPropagation();
-					run();
-				}}
+		</Flex>
+	);
+});
+
+/** The wide "top result" card: the best match on the left, a few of its songs on the right. */
+function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem[] }>) {
+	const { run, busy } = useShelfAction(item);
+	const { playMedia } = useQueueActions();
+	const [loading, setLoading] = useState<'shuffle' | 'mix' | null>(null);
+	const isArtist = item.type === 'ARTIST';
+	const playable = item.type === 'SONG' || item.type === 'VIDEO';
+
+	// Shuffle plays the artist's songs in random order; a mix starts on the first and lets "up next" carry on.
+	const playArtist = async (mode: 'shuffle' | 'mix') => {
+		setLoading(mode);
+		try {
+			const data = await api.content.page.artist(item.id);
+			const fallback = { artists: [{ id: item.id, name: item.name }] };
+			const media = (data?.topSongs ?? []).map((t: Parameters<typeof trackToMedia>[0]) => trackToMedia(t, fallback));
+			if (media.length === 0) return;
+			await playMedia(mode === 'mix' ? [media[0]!] : media, { shuffle: mode === 'shuffle' });
+		} finally {
+			setLoading(null);
+		}
+	};
+
+	return (
+		<Flex direction={{ base: 'column', md: 'row' }} borderRadius='14px' overflow='hidden' bg='#FFFFFF12' flexShrink={0}>
+			<Flex
+				{...asButton(run)}
+				flex='1'
+				minW={0}
+				align='center'
+				gap='20px'
+				p='20px'
+				opacity={busy ? 0.7 : 1}
+				_hover={{ bg: '#FFFFFF0C' }}
 			>
-				{item.type === 'ARTIST' ? 'Open' : item.type === 'SONG' || item.type === 'VIDEO' ? 'Play' : 'Open'}
-			</Button>
+				<Box
+					w={{ base: '88px', md: '112px' }}
+					h={{ base: '88px', md: '112px' }}
+					flexShrink={0}
+					overflow='hidden'
+					bg='#FFFFFF10'
+					borderRadius={isArtist ? '50%' : '8px'}
+				>
+					{item.thumbnail && (
+						<Image
+							src={getImageUrl(item.thumbnail)}
+							alt=''
+							width={224}
+							height={224}
+							style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+							referrerPolicy='no-referrer'
+							unoptimized
+						/>
+					)}
+				</Box>
+				<Box minW={0}>
+					<Heading size='md' noOfLines={2}>
+						{item.name}
+					</Heading>
+					<Text mt='2px' fontSize='sm' opacity={0.7} noOfLines={2}>
+						{item.kind}
+						{item.subtitle && ' • '}
+						<LinkedText text={item.subtitle} links={item.links} />
+					</Text>
+					<Flex gap='10px' mt='12px' wrap='wrap' onClick={(e) => e.stopPropagation()}>
+						{isArtist ? (
+							<>
+								<Button
+									size='sm'
+									bg='white'
+									color='black'
+									_hover={{ bg: '#E5E5E5' }}
+									borderRadius='full'
+									leftIcon={<MdShuffle fontSize='18px' />}
+									isLoading={loading === 'shuffle'}
+									onClick={() => playArtist('shuffle')}
+								>
+									Shuffle
+								</Button>
+								<Button
+									size='sm'
+									variant='outline'
+									borderRadius='full'
+									leftIcon={<MdRadio fontSize='18px' />}
+									isLoading={loading === 'mix'}
+									onClick={() => playArtist('mix')}
+								>
+									Mix
+								</Button>
+							</>
+						) : (
+							<Button
+								size='sm'
+								bg='white'
+								color='black'
+								_hover={{ bg: '#E5E5E5' }}
+								borderRadius='full'
+								leftIcon={<MdPlayArrow fontSize='20px' />}
+								isLoading={busy}
+								onClick={run}
+							>
+								{playable ? 'Play' : 'Open'}
+							</Button>
+						)}
+					</Flex>
+				</Box>
+			</Flex>
+
+			{songs.length > 0 && (
+				<Flex direction='column' flex='1' minW={0} py='8px' px='6px' bg='#00000026'>
+					{songs.map((song) => (
+						<Row key={`${song.type}-${song.id}`} item={song} />
+					))}
+				</Flex>
+			)}
 		</Flex>
 	);
 }
 
-function SongList({ items }: Readonly<{ items: ShelfItem[] }>) {
+function RowsSkeleton() {
 	return (
-		<Flex direction='column'>
-			{items.map((item) => (
-				<SongRow key={`${item.type}-${item.id}`} item={item} />
+		<Flex direction='column' flexShrink={0}>
+			{[62, 48, 70, 55, 66, 44].map((width) => (
+				<Flex key={width} align='center' gap='16px' h='72px' px='10px'>
+					<Skeleton w='56px' h='56px' borderRadius='6px' flexShrink={0} />
+					<Box flex={1}>
+						<Skeleton h='14px' w={`${width}%`} mb='10px' borderRadius='4px' />
+						<Skeleton h='12px' w={`${width - 22}%`} borderRadius='4px' />
+					</Box>
+				</Flex>
 			))}
 		</Flex>
 	);
@@ -124,10 +249,10 @@ export default function SearchView({ query }: Readonly<{ query: string }>) {
 	const [page, setPage] = useState<SearchPage | null>(memory.get(key) ?? null);
 	const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(memory.has(key) ? 'ready' : 'loading');
 	const [attempt, setAttempt] = useState(0);
-	const chipsFade = useScrollFade();
+	const tabsFade = useScrollFade();
 	const vFade = useScrollFade({ axis: 'y', fade: 36 });
 
-	// A new search starts on All again, like YouTube Music.
+	// A new search starts unfiltered again, like YouTube Music.
 	useEffect(() => setFilter(null), [query]);
 
 	useEffect(() => {
@@ -153,10 +278,8 @@ export default function SearchView({ query }: Readonly<{ query: string }>) {
 		};
 	}, [key, attempt]);
 
-	const sections = page?.sections ?? [];
-	const songs = sections.find((s) => s.filter === 'songs');
-	const rest = sections.filter((s) => s.filter !== 'songs');
-	const isEmpty = status === 'ready' && !page?.top && sections.length === 0;
+	const results = page?.results ?? [];
+	const isEmpty = status === 'ready' && !page?.top && results.length === 0;
 
 	return (
 		<Box
@@ -164,98 +287,58 @@ export default function SearchView({ query }: Readonly<{ query: string }>) {
 			h='100%'
 			minH={0}
 			overflowY='auto'
-			px={{ base: '14px', md: '20px' }}
+			px={{ base: '10px', md: '20px' }}
 			pb='40px'
-			display='flex'
-			flexDirection='column'
-			gap='24px'
 			ref={vFade.ref}
 			onScroll={vFade.onScroll}
 			style={vFade.style}
 		>
-			<Flex
-				gap='8px'
-				pt='12px'
-				overflowX='auto'
-				flexShrink={0}
-				aria-label='Filter results'
-				ref={chipsFade.ref}
-				onScroll={chipsFade.onScroll}
-				style={chipsFade.style}
-				sx={hiddenScrollbar}
-			>
-				{CHIPS.map((chip) => (
-					<Button
-						key={chip.label}
-						size='sm'
-						flexShrink={0}
-						borderRadius='full'
-						aria-pressed={filter === chip.filter}
-						variant={filter === chip.filter ? 'solid' : 'outline'}
-						onClick={() => setFilter(chip.filter)}
-					>
-						{chip.label}
-					</Button>
-				))}
-			</Flex>
+			<Flex w='100%' direction='column' gap='16px'>
+				{/* The same tabs as the queue panel: plain labels over a sliding underline. */}
+				<Tabs
+					isManual
+					variant='unstyled'
+					flexShrink={0}
+					pt='8px'
+					index={FILTERS.findIndex((f) => f.filter === filter)}
+					onChange={(index) => setFilter(FILTERS[index]?.filter ?? null)}
+				>
+					<Box overflowX='auto' ref={tabsFade.ref} onScroll={tabsFade.onScroll} style={tabsFade.style} sx={hiddenScrollbar}>
+						<TabList aria-label='Filter results' position='relative' pb='4px' w='max-content' minW='100%'>
+							{FILTERS.map((f) => (
+								<Tab key={f.label}>{f.label}</Tab>
+							))}
+							<TabIndicator bottom={0} height='2px' bg='white' borderRadius='1px' />
+						</TabList>
+					</Box>
+				</Tabs>
 
-			{status === 'loading' && (
-				<>
-					<SongShelfSkeleton />
-					<CardShelfSkeleton />
-				</>
-			)}
+				{status === 'loading' && <RowsSkeleton />}
 
-			{status === 'error' && (
-				<Center flexDirection='column' gap='12px' py='80px'>
-					<Heading size='md'>Search failed.</Heading>
-					<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
-				</Center>
-			)}
+				{status === 'error' && (
+					<Center flexDirection='column' gap='12px' py='80px'>
+						<Heading size='md'>Search failed.</Heading>
+						<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+					</Center>
+				)}
 
-			{isEmpty && (
-				<Center py='80px'>
-					<Heading size='md'>No results for “{query}”.</Heading>
-				</Center>
-			)}
+				{isEmpty && (
+					<Center py='80px'>
+						<Heading size='md'>No results for “{query}”.</Heading>
+					</Center>
+				)}
 
-			{status === 'ready' && !filter && (
-				<>
-					{(page?.top || songs) && (
-						<Flex gap='24px' direction={{ base: 'column', lg: 'row' }} align='stretch'>
-							{page?.top && (
-								<Box flex={{ lg: '0 0 320px' }} minW={0}>
-									<Heading size='md' mb='10px'>
-										Top result
-									</Heading>
-									<TopResult item={page.top} />
-								</Box>
-							)}
-							{songs && (
-								<Box flex='1' minW={0}>
-									<Heading size='md' mb='10px'>
-										Songs
-									</Heading>
-									<SongList items={songs.items} />
-								</Box>
-							)}
+				{status === 'ready' && (
+					<>
+						{!filter && page?.top && <TopCard item={page.top} songs={page.topItems ?? []} />}
+						<Flex direction='column'>
+							{results.map((item) => (
+								<Row key={`${item.type}-${item.id}`} item={item} />
+							))}
 						</Flex>
-					)}
-					{rest.map((section) => (
-						<ShelfSection key={section.title} shelf={{ title: section.title, items: section.items }} />
-					))}
-				</>
-			)}
-
-			{status === 'ready' && filter === 'songs' && songs && <SongList items={songs.items} />}
-
-			{status === 'ready' && filter && filter !== 'songs' && (
-				<Flex wrap='wrap' mx='-10px'>
-					{sections.flatMap((s) => s.items).map((item) => (
-						<ShelfCard key={`${item.type}-${item.id}`} item={item} />
-					))}
-				</Flex>
-			)}
+					</>
+				)}
+			</Flex>
 		</Box>
 	);
 }

@@ -130,7 +130,7 @@ function TrackPanelSkeleton({ rows = 6, thumb = true, album = false }: Readonly<
 /** Artist page: the rounded banner hero with name, stats and three buttons, then top songs and a shelf. */
 export function ArtistSkeleton() {
 	return (
-		<Box w='100%' h='100%' overflow='hidden' px={PADDING_X} pt={{ base: '12px', md: '4px' }}>
+		<Box w='100%' h='100%' overflow='hidden' px={PADDING_X} pt='20px'>
 			{/* A Skeleton hides its children, so the hero is a plain box with the pulsing layer behind its pieces. */}
 			<Box position='relative' h='clamp(260px, 42vh, 420px)'>
 				<Skeleton position='absolute' inset={0} borderRadius='16px' />
@@ -160,7 +160,7 @@ export function ArtistSkeleton() {
 /** Album / playlist page: back button, cover beside the title block, then the tracklist. */
 export function CollectionSkeleton({ thumbs }: Readonly<{ thumbs: boolean }>) {
 	return (
-		<Flex direction='column' gap='24px' w='100%' h='100%' overflow='hidden' px={PADDING_X} pt={{ base: '12px', md: '16px' }}>
+		<Flex direction='column' gap='24px' w='100%' h='100%' overflow='hidden' px={PADDING_X} pt='20px'>
 			<Skeleton h='40px' w='40px' flexShrink={0} borderRadius='full' />
 
 			<Flex flexShrink={0} gap={{ base: '16px', md: '28px' }} direction={{ base: 'column', md: 'row' }} align={{ base: 'center', md: 'flex-end' }}>

@@ -25,6 +25,7 @@ import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaContro
 import { participantsAtom } from '../../atoms/ParticipantsAtom';
 import { userIDAtom } from '../../atoms/UserIDAtom';
 import { api, setIsDiscordActivity } from '../../util/api';
+import { setRoomPlayback } from '../../util/roomSync';
 import LogoIcon from '../icons/LogoIcon';
 
 const clientId = process.env['NEXT_PUBLIC_DISCORD_CLIENT_ID'] ?? '';
@@ -64,8 +65,6 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 	// The playback time ticks several times a second and the root never renders it, so it is tracked in a ref
 	// (kept current through the store) instead of a subscription that would re-render the whole app.
 	const store = useStore();
-	const currentSecondsRef = useRef(0);
-	const mediaControlsRef = useRef<any>(null);
 	const [isHost] = useAtom(isHostAtom);
 	const isHostRef = useRef(isHost);
 	const [, setIsHost] = useAtom(isHostAtom);
@@ -76,40 +75,8 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 	const [, setAutoplayRequested] = useState(false);
 	const [userID, setUserID] = useAtom(userIDAtom);
 	const userIDRef = useRef(userID);
+	const hasJoinedRef = useRef(false);
 	const [, setHostID] = useAtom(hostIDAtom);
-	const currentValuesRef = useRef({
-		currentMedia: null as any,
-		mediaControls: null as any,
-		currentSeconds: 0
-	});
-
-	useEffect(() => {
-		currentSecondsRef.current = store.get(currentSecondsAtom);
-		mediaControlsRef.current = store.get(mediaControlsAtom);
-		const stopSeconds = store.sub(currentSecondsAtom, () => {
-			currentSecondsRef.current = store.get(currentSecondsAtom);
-		});
-		const stopControls = store.sub(mediaControlsAtom, () => {
-			mediaControlsRef.current = store.get(mediaControlsAtom);
-		});
-		return () => {
-			stopSeconds();
-			stopControls();
-		};
-	}, [store]);
-
-	useEffect(() => {
-		currentValuesRef.current = {
-			currentMedia,
-			get mediaControls() {
-				return mediaControlsRef.current;
-			},
-			get currentSeconds() {
-				return currentSecondsRef.current;
-			}
-		};
-	}, [currentMedia]);
-
 	useEffect(() => {
 		userIDRef.current = userID;
 	}, [userID]);
@@ -117,7 +84,20 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		isHostRef.current = isHost;
 	}, [isHost]);
 
+	/** Tells the room where this (host) player is. */
+	function emitState(requesterId?: string) {
+		const controls = store.get(mediaControlsAtom);
+		socket?.emit('syncMedia', {
+			currentMedia: store.get(currentMediaAtom),
+			currentMediaControls: { isPlaying: !!controls?.isPlaying, isLooping: !!controls?.isLooping },
+			currentSeconds: store.get(currentSecondsAtom),
+			requesterId
+		});
+	}
+
 	function handleAutoplayRequest() {
+		// The click is what lets the browser start audio, so catch up with the host right away.
+		setTimeout(() => window.dispatchEvent(new CustomEvent('harmony-sync')), 0);
 		setAutoplayRequested(true);
 		setIsModalOpen(false);
 		setIsLoading(false);
@@ -132,29 +112,30 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		currentSeconds: number;
 		requesterId?: string;
 	}) => {
-		setCurrentMedia(data.currentMedia);
-		let shouldSetSeconds = !!data.requesterId;
-		setMediaControls((prev: any) => {
-			const prevPlaying = prev?.isPlaying;
-			const nextPlaying = data.currentMediaControls?.isPlaying;
-			if (prevPlaying === true && nextPlaying === false) shouldSetSeconds = true;
-			return {
-				...(prev ?? defaultMediaControls),
-				isPlaying: nextPlaying,
-				isLooping: data.currentMediaControls?.isLooping
-			};
+		// Recorded first, so the player already knows the host's state when the new song reaches it.
+		setRoomPlayback({
+			mediaId: data.currentMedia?.id ?? null,
+			seconds: data.currentSeconds ?? 0,
+			isPlaying: !!data.currentMediaControls?.isPlaying
 		});
-
-		if (shouldSetSeconds) {
-			setCurrentSeconds(data.currentSeconds);
-			window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds: data.currentSeconds } }));
-		}
+		setCurrentMedia(data.currentMedia);
+		setMediaControls((prev: any) => ({
+			...(prev ?? defaultMediaControls),
+			isPlaying: !!data.currentMediaControls?.isPlaying,
+			isLooping: !!data.currentMediaControls?.isLooping
+		}));
+		window.dispatchEvent(new CustomEvent('harmony-sync'));
 	};
 
 	const handleSeekTo = (data: number) => {
 		setCurrentSeconds(data);
+		setRoomPlayback({
+			mediaId: store.get(currentMediaAtom)?.id ?? null,
+			seconds: data,
+			isPlaying: !!store.get(mediaControlsAtom)?.isPlaying
+		});
 
-		window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds: data } }));
+		window.dispatchEvent(new CustomEvent('harmony-sync'));
 	};
 
 	const handleSyncPlaylist = (data: {
@@ -165,10 +146,32 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 
 	const handleReady = (data: any) => {
 		console.log('handleReady', data);
+		const rejoining = hasJoinedRef.current;
+		hasJoinedRef.current = true;
 		setUserID(data.id);
+		// Also straight away: newHost can arrive before the next render.
+		userIDRef.current = data.id;
 		const isHost = data.id === data.hostId;
 		setIsHost(isHost);
 		setHostID(data.hostId);
+
+		// A host coming back after a dropped connection keeps playing, and hands the room what it has rather than
+		// taking whatever the room holds (nothing, if it was forgotten meanwhile).
+		const local = store.get(currentMediaAtom);
+		if (isHost && local && (rejoining || !data.currentMedia)) {
+			setParticipants(data.participants);
+			setIsModalOpen(false);
+			setIsLoading(false);
+			emitState();
+			socket?.emit('syncPlaylist', { currentPlaylist: store.get(currentPlaylistAtom) });
+			return;
+		}
+
+		setRoomPlayback({
+			mediaId: data.currentMedia?.id ?? null,
+			seconds: data.currentSeconds ?? 0,
+			isPlaying: !!data.currentMediaControls?.isPlaying
+		});
 		setCurrentMedia(data.currentMedia);
 		setMediaControls((prev: any) => {
 			const nextPlaying = data.currentMediaControls?.isPlaying;
@@ -180,7 +183,8 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		});
 		setCurrentPlaylist(data.currentPlaylist);
 		setParticipants(data.participants);
-		if (!isHost) {
+		// Someone rejoining already clicked Continue once, which is all the browser needs.
+		if (!isHost && !rejoining) {
 			setIsLoading(true);
 			setIsModalOpen(true);
 		} else {
@@ -268,13 +272,17 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 			{
 				transports: process.env.NODE_ENV === 'production' ? ['polling', 'websocket'] : ['polling', 'websocket'],
 				path: `${discordSDK ? '/.proxy/events/' : '/events'}`,
-				auth: {
-					roomId,
-					name: auth?.user?.username,
-					avatarURL: auth?.user?.avatar
-						? `https://cdn.discordapp.com/avatars/${auth.user.id}/${auth.user.avatar}.png`
-						: undefined
-				},
+				// A function, so each reconnection says what this client was before the connection dropped.
+				auth: (send) =>
+					send({
+						roomId,
+						name: auth?.user?.username,
+						avatarURL: auth?.user?.avatar
+							? `https://cdn.discordapp.com/avatars/${auth.user.id}/${auth.user.avatar}.png`
+							: undefined,
+						reconnecting: hasJoinedRef.current,
+						wasHost: isHostRef.current
+					}),
 				reconnection: true,
 				reconnectionAttempts: Infinity,
 				reconnectionDelay: 2000,
@@ -283,23 +291,7 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		);
 
 		if (socket) {
-			const handleRequestSyncMedia = ({ requesterId }: { requesterId: string }) => {
-				const {
-					currentMedia: currentMediaValue,
-					mediaControls: mediaControlsValue,
-					currentSeconds: currentSecondsValue
-				} = currentValuesRef.current;
-
-				socket?.emit('syncMedia', {
-					currentMedia: currentMediaValue,
-					currentMediaControls: {
-						isPlaying: mediaControlsValue?.isPlaying,
-						isLooping: mediaControlsValue?.isLooping
-					},
-					currentSeconds: currentSecondsValue,
-					requesterId
-				});
-			};
+			const handleRequestSyncMedia = ({ requesterId }: { requesterId: string }) => emitState(requesterId);
 
 			socket.on('ready', handleReady);
 			socket.on('newHost', handleNewHost);
@@ -345,7 +337,7 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 					isPlaying,
 					isLooping
 				},
-				currentSeconds: currentSecondsRef.current
+				currentSeconds: store.get(currentSecondsAtom)
 			});
 		}
 	}, [currentMedia?.id, isPlaying, isLooping, isHost]);
@@ -357,6 +349,13 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 			});
 		}
 	}, [currentPlaylist, isHost]);
+
+	// Players drift (buffering, a slow load), so the host keeps saying where it is while playing.
+	useEffect(() => {
+		if (!isHost || !isPlaying) return;
+		const timer = setInterval(() => emitState(), 4000);
+		return () => clearInterval(timer);
+	}, [isHost, isPlaying]);
 
 	const initialHashRef = useRef<string | null>(null);
 	const isProgrammaticHashChange = useRef(false);
