@@ -263,6 +263,10 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		if (!roomId) {
 			roomId = generateRoomId();
 			setHash(roomId);
+			// A room that was just made up has nobody else in it: we are its host, so don't hold the whole app
+			// back while the connection is set up. Joining an existing room still waits to hear what it is doing.
+			setIsHost(true);
+			setIsLoading(false);
 		} else if (usingDiscordInstanceId) {
 			setHash(roomId);
 		}
@@ -270,7 +274,10 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		socket = io(
 			`${discordSDK ? `/` : process.env.NODE_ENV === 'production' ? 'https://harmony-events.tnfangel.com' : 'http://localhost:4001'}`,
 			{
-				transports: process.env.NODE_ENV === 'production' ? ['polling', 'websocket'] : ['polling', 'websocket'],
+				// Straight to a WebSocket: starting with polling costs several round trips before the room answers.
+				// Discord's proxy is the exception.
+				transports: discordSDK ? ['polling', 'websocket'] : ['websocket', 'polling'],
+				tryAllTransports: true,
 				path: `${discordSDK ? '/.proxy/events/' : '/events'}`,
 				// A function, so each reconnection says what this client was before the connection dropped.
 				auth: (send) =>

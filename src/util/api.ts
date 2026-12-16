@@ -21,6 +21,9 @@ const getStreamBase = () =>
 			? 'http://localhost:4005'
 			: 'https://harmony-streaming.tnfangel.com';
 
+/** Google's image hosts resize on request: ask for about twice the size something is shown at, not 400px. */
+export const sizedImage = (url: string, size: number) => url.replace(/=w\d+-h\d+/, `=w${size}-h${size}`);
+
 export const getImageUrl = (url: string) => (isDiscordActivity ? `/.proxy/image?url=${url}` : url);
 
 export type ShelfItem = {

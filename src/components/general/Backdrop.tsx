@@ -116,7 +116,19 @@ function Layer({
 			onAnimationComplete={() => leaving && onGone()}
 			style={{ position: 'absolute', inset: 0 }}
 		>
-			<Blobs palette={palette} />
+			{/* Drawn at a quarter of the size and scaled up: the shapes are all blur, so it looks the same and
+			    costs a sixteenth as much to rasterise. `willChange` keeps the browser from redrawing it at full size. */}
+			<div
+				style={{
+					width: '25%',
+					height: '25%',
+					transform: 'scale(4)',
+					transformOrigin: '0 0',
+					willChange: 'transform'
+				}}
+			>
+				<Blobs palette={palette} />
+			</div>
 		</motion.div>
 	);
 }

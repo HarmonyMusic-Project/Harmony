@@ -1,6 +1,7 @@
 'use client';
 
-import { Box, Fade, ScaleFade } from '@chakra-ui/react';
+import { Box, Fade } from '@chakra-ui/react';
+import { keyframes } from '@emotion/react';
 import ColorThief from 'colorthief';
 import { useAtom } from 'jotai';
 import { useEffect, useState } from 'react';
@@ -13,6 +14,8 @@ import AppFlow from './AppFlow';
 import Backdrop, { type Palette } from './Backdrop';
 
 const DEFAULT_PALETTE: Palette = { a: '#FF0067', b: '#8877FF', c: '#FF0000' };
+
+const popIn = keyframes`from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: none; }`;
 
 export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 	const [isLoading] = useAtom(loadingAtom);
@@ -104,14 +107,11 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 								{isLoading ? (
 									<IndexLoadingScreen isModalOpen={isModalOpen} />
 								) : (
-									<ScaleFade
-										in={true}
-										style={{ height: '100%', width: '100%' }}
-										initialScale={0.8}
-										transition={{ enter: { duration: 0.3 } }}
-									>
+									// A CSS animation rather than a scripted one: the app renders its first screen during these
+									// 300ms, which made a scripted zoom stutter, while this one runs on the GPU regardless.
+									<Box h='100%' w='100%' animation={`${popIn} 0.3s cubic-bezier(0, 0, 0.2, 1) backwards`}>
 										{children}
-									</ScaleFade>
+									</Box>
 								)}
 							</Box>
 						</Box>
