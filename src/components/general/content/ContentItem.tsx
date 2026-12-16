@@ -17,6 +17,7 @@ import formatDuration from '../../../util/formatDuration';
 import { useNav } from '../../../hooks/useNav';
 import { EntityLink } from '../../pages/EntityLinks';
 import { isHostAtom, socket } from '../AppFlow';
+import SoundWave from './SoundWave';
 
 export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) {
 	const [isHovering, setIsHovering] = useState(false);
@@ -31,6 +32,8 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 
 	const isCurrentMedia = currentMedia?.id === item.id;
 	const isOnCurrentPlaylist = !!currentPlaylist[item.id];
+	// Pointing at the row swaps the wave for the pause button.
+	const showWave = isCurrentMedia && !mediaControls?.isLoading && !isHovering;
 
 	let specificDetails = null;
 
@@ -171,8 +174,20 @@ export default function ContentItem({ item }: Readonly<{ item: SearchResult }>) 
 						unoptimized
 					/>
 				)}
+				{showWave && (
+					<Center
+						width='60px'
+						height='60px'
+						borderRadius='5px'
+						bg='#00000050'
+						backdropFilter='blur(2px)'
+						position='absolute'
+					>
+						<SoundWave />
+					</Center>
+				)}
 				<AnimatePresence>
-					{(isHovering || isMobile) && (
+					{(isHovering || isMobile) && !showWave && (
 						<Center
 							as={motion.div}
 							initial={{ opacity: 0 }}

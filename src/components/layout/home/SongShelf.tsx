@@ -1,11 +1,12 @@
 import { Box, Center, Flex, Spinner, Text } from '@chakra-ui/react';
 import Image from '../../general/FadeImage';
 import { memo, useEffect, useState } from 'react';
-import { MdGraphicEq, MdPlayArrow } from 'react-icons/md';
+import { MdPlayArrow } from 'react-icons/md';
 import type { ScrollFade } from '../../../hooks/useScrollFade';
 import { useShelfAction } from '../../../hooks/useShelfAction';
 import { type ShelfItem, getImageUrl, sizedImage } from '../../../util/api';
 import { LinkedText } from '../../pages/EntityLinks';
+import SoundWave from '../../general/content/SoundWave';
 import { hiddenScrollbar } from './ShelfCard';
 
 // Lily's song shelf: songs in columns of four compact rows, paged sideways a whole column at a time.
@@ -64,12 +65,13 @@ export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfIte
 					position='absolute'
 					inset={0}
 					bg='#00000080'
+					backdropFilter={isNowPlaying ? 'blur(2px)' : undefined}
 					opacity={isNowPlaying || busy ? 1 : 0}
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}
 					transition='opacity 0.15s'
 				>
-					{busy ? <Spinner size='sm' /> : isNowPlaying ? <MdGraphicEq fontSize='24px' /> : <MdPlayArrow fontSize='26px' />}
+					{busy ? <Spinner size='sm' /> : isNowPlaying ? <SoundWave height={16} /> : <MdPlayArrow fontSize='26px' />}
 				</Center>
 			</Box>
 			<Box minW={0} flex={1}>

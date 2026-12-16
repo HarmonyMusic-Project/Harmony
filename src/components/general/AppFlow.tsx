@@ -7,7 +7,8 @@ import {
 	ModalFooter,
 	ModalHeader,
 	ModalOverlay,
-	Text
+	Text,
+	useToast
 } from '@chakra-ui/react';
 import { DiscordSDK, Events } from '@discord/embedded-app-sdk';
 import { useAtom, useStore, useAtomValue } from 'jotai';
@@ -23,6 +24,7 @@ import { hostIDAtom } from '../../atoms/HostIDAtom';
 import { loadingAtom } from '../../atoms/LoadingAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { participantsAtom } from '../../atoms/ParticipantsAtom';
+import { sessionAtom } from '../../atoms/SessionAtom';
 import { userIDAtom } from '../../atoms/UserIDAtom';
 import { api, setIsDiscordActivity } from '../../util/api';
 import { setRoomPlayback } from '../../util/roomSync';
@@ -48,6 +50,13 @@ const isPlayingAtom = atom((get) => get(mediaControlsAtom)?.isPlaying);
 const isLoopingAtom = atom((get) => get(mediaControlsAtom)?.isLooping);
 
 const hasRequestedSyncRef = { current: false };
+
+/** Starting, joining and leaving a listening session. Filled in by AppFlow, which owns the connection. */
+export const session = {
+	start: (): string => '',
+	join: (_code: string): void => {},
+	leave: (): void => {}
+};
 
 function generateRoomId() {
 	return Math.random().toString(36).substring(2, 10);
@@ -77,6 +86,13 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 	const userIDRef = useRef(userID);
 	const hasJoinedRef = useRef(false);
 	const [, setHostID] = useAtom(hostIDAtom);
+	const [, setSession] = useAtom(sessionAtom);
+	const toast = useToast();
+	// The session code, readable from event handlers.
+	const roomRef = useRef<string | null>(null);
+	// How the current session was entered: made here, joined from the menu, or opened by its link.
+	const entryRef = useRef<'start' | 'join' | 'link'>('link');
+	const discordAuthRef = useRef<any>(undefined);
 	useEffect(() => {
 		userIDRef.current = userID;
 	}, [userID]);
@@ -158,7 +174,12 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		// A host coming back after a dropped connection keeps playing, and hands the room what it has rather than
 		// taking whatever the room holds (nothing, if it was forgotten meanwhile).
 		const local = store.get(currentMediaAtom);
-		if (isHost && local && (rejoining || !data.currentMedia)) {
+		const entry = entryRef.current;
+		if (!rejoining && entry === 'join' && data.participants?.length < 2) {
+			toast({ status: 'info', variant: 'subtle', position: 'top', title: 'Nobody else is in that session yet' });
+		}
+
+		if (isHost && ((entry === 'start' && !rejoining) || (local && (rejoining || !data.currentMedia)))) {
 			setParticipants(data.participants);
 			setIsModalOpen(false);
 			setIsLoading(false);
@@ -183,14 +204,15 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		});
 		setCurrentPlaylist(data.currentPlaylist);
 		setParticipants(data.participants);
-		// Someone rejoining already clicked Continue once, which is all the browser needs.
-		if (!isHost && !rejoining) {
+		// Someone rejoining, or joining from the menu, has already clicked, which is all the browser needs.
+		if (!isHost && !rejoining && entry === 'link') {
 			setIsLoading(true);
 			setIsModalOpen(true);
 		} else {
 			setIsModalOpen(false);
 			setIsLoading(false);
 		}
+		window.dispatchEvent(new CustomEvent('harmony-sync'));
 	};
 
 	const handleNewHost = (data: any) => {
@@ -208,8 +230,98 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		setParticipants(data);
 	};
 
+	/** Keeps the code in the address bar, so reloading stays in the session and the address can be shared. */
+	function setHash(code: string | null) {
+		const { pathname, search } = window.location;
+		window.history.replaceState(window.history.state, '', `${pathname}${search}${code ? `#${code}` : ''}`);
+	}
+
+	function disconnect() {
+		socket?.removeAllListeners();
+		socket?.disconnect();
+		socket = null;
+		hasJoinedRef.current = false;
+		hasRequestedSyncRef.current = false;
+		setParticipants([]);
+		setHostID(undefined);
+		setIsModalOpen(false);
+	}
+
+	/** On your own: you control your own player, and nothing is sent anywhere. */
+	function goSolo() {
+		disconnect();
+		roomRef.current = null;
+		setSession(null);
+		isHostRef.current = true;
+		setIsHost(true);
+		setIsLoading(false);
+		setHash(null);
+	}
+
+	function connect(roomId: string, entry: 'start' | 'join' | 'link') {
+		disconnect();
+		roomRef.current = roomId;
+		entryRef.current = entry;
+		setSession(roomId);
+		setHash(roomId);
+
+		// A session made here has nobody else in it: its maker is the host. Anyone joining waits to hear who is.
+		const startsAsHost = entry === 'start';
+		isHostRef.current = startsAsHost;
+		setIsHost(startsAsHost);
+
+		const auth = discordAuthRef.current;
+		socket = io(
+			`${discordSDK ? `/` : process.env.NODE_ENV === 'production' ? 'https://harmony-events.tnfangel.com' : 'http://localhost:4001'}`,
+			{
+				// Straight to a WebSocket: starting with polling costs several round trips before the room answers.
+				// Discord's proxy is the exception.
+				transports: discordSDK ? ['polling', 'websocket'] : ['websocket', 'polling'],
+				tryAllTransports: true,
+				path: `${discordSDK ? '/.proxy/events/' : '/events'}`,
+				// A function, so each reconnection says what this client was before the connection dropped.
+				auth: (send) =>
+					send({
+						roomId,
+						name: auth?.user?.username,
+						avatarURL: auth?.user?.avatar
+							? `https://cdn.discordapp.com/avatars/${auth.user.id}/${auth.user.avatar}.png`
+							: undefined,
+						reconnecting: hasJoinedRef.current,
+						wasHost: isHostRef.current
+					}),
+				reconnection: true,
+				reconnectionAttempts: Infinity,
+				reconnectionDelay: 2000,
+				reconnectionDelayMax: 60000
+			}
+		);
+
+		socket.on('ready', handleReady);
+		socket.on('newHost', handleNewHost);
+		socket.on('syncParticipants', handleSyncParticipants);
+		socket.on('syncMedia', handleSyncMedia);
+		socket.on('requestSyncMedia', ({ requesterId }: { requesterId: string }) => emitState(requesterId));
+		socket.on('seekTo', handleSeekTo);
+		socket.on('syncPlaylist', handleSyncPlaylist);
+	}
+
+	session.start = () => {
+		const code = generateRoomId();
+		connect(code, 'start');
+		return code;
+	};
+	session.join = (code) => {
+		if (code !== roomRef.current) connect(code, 'join');
+	};
+	session.leave = goSolo;
+
 	async function appSetup() {
-		let auth: any = undefined;
+		if (discordSDK) {
+			setIsDiscordActivity(true);
+			setDiscordActivityStatus((prev) => ({ ...prev, isActivity: true }));
+		}
+
 		if (discordSDK) {
 			setIsDiscordActivity(true);
 			setDiscordActivityStatus((prev) => ({ ...prev, isActivity: true }));
@@ -237,7 +349,7 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 
 			const { access_token } = await response.json();
 
-			auth = await discordSDK.commands.authenticate({
+			discordAuthRef.current = await discordSDK.commands.authenticate({
 				access_token
 			});
 
@@ -252,88 +364,16 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 			});
 		}
 
-		if (socket) socket.disconnect();
-
-		let roomId = window.location.hash.replace('#', '');
-		let usingDiscordInstanceId = false;
-		if (discordSDK?.instanceId) {
-			roomId = discordSDK.instanceId;
-			usingDiscordInstanceId = true;
-		}
-		if (!roomId) {
-			roomId = generateRoomId();
-			setHash(roomId);
-			// A room that was just made up has nobody else in it: we are its host, so don't hold the whole app
-			// back while the connection is set up. Joining an existing room still waits to hear what it is doing.
-			setIsHost(true);
-			setIsLoading(false);
-		} else if (usingDiscordInstanceId) {
-			setHash(roomId);
-		}
-
-		socket = io(
-			`${discordSDK ? `/` : process.env.NODE_ENV === 'production' ? 'https://harmony-events.tnfangel.com' : 'http://localhost:4001'}`,
-			{
-				// Straight to a WebSocket: starting with polling costs several round trips before the room answers.
-				// Discord's proxy is the exception.
-				transports: discordSDK ? ['polling', 'websocket'] : ['websocket', 'polling'],
-				tryAllTransports: true,
-				path: `${discordSDK ? '/.proxy/events/' : '/events'}`,
-				// A function, so each reconnection says what this client was before the connection dropped.
-				auth: (send) =>
-					send({
-						roomId,
-						name: auth?.user?.username,
-						avatarURL: auth?.user?.avatar
-							? `https://cdn.discordapp.com/avatars/${auth.user.id}/${auth.user.avatar}.png`
-							: undefined,
-						reconnecting: hasJoinedRef.current,
-						wasHost: isHostRef.current
-					}),
-				reconnection: true,
-				reconnectionAttempts: Infinity,
-				reconnectionDelay: 2000,
-				reconnectionDelayMax: 60000
-			}
-		);
-
-		if (socket) {
-			const handleRequestSyncMedia = ({ requesterId }: { requesterId: string }) => emitState(requesterId);
-
-			socket.on('ready', handleReady);
-			socket.on('newHost', handleNewHost);
-			socket.on('syncParticipants', handleSyncParticipants);
-			socket.on('syncMedia', handleSyncMedia);
-			socket.on('requestSyncMedia', handleRequestSyncMedia);
-			socket.on('seekTo', handleSeekTo);
-			socket.on('syncPlaylist', handleSyncPlaylist);
-
-			return () => {
-				socket?.off('ready', handleReady);
-				socket?.off('newHost', handleNewHost);
-				socket?.off('syncParticipants', handleSyncParticipants);
-				socket?.off('syncMedia', handleSyncMedia);
-				socket?.off('requestSyncMedia', handleRequestSyncMedia);
-				socket?.off('seekTo', handleSeekTo);
-				socket?.off('syncPlaylist', handleSyncPlaylist);
-			};
-		}
+		// In Discord everyone in the activity shares it. Elsewhere you are on your own, unless you opened a session link.
+		const code = discordSDK?.instanceId ?? window.location.hash.replace('#', '');
+		if (code) connect(code, 'link');
+		else goSolo();
 	}
 
 	useEffect(() => {
 		if (typeof window === 'undefined') return;
-
-		let cleanup: (() => void) | undefined;
-
-		appSetup().then((cleanupFn) => {
-			if (typeof cleanupFn === 'function') {
-				cleanup = cleanupFn;
-			}
-		});
-
-		return () => {
-			if (cleanup) cleanup();
-		};
+		void appSetup();
+		return () => disconnect();
 	}, []);
 
 	useEffect(() => {
@@ -364,34 +404,17 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		return () => clearInterval(timer);
 	}, [isHost, isPlaying]);
 
-	const initialHashRef = useRef<string | null>(null);
-	const isProgrammaticHashChange = useRef(false);
-
-	useEffect(() => {
-		if (initialHashRef.current === null) {
-			initialHashRef.current = window.location.hash;
-		}
-	}, []);
-
-	function setHash(hash: string) {
-		isProgrammaticHashChange.current = true;
-		window.location.hash = hash;
-	}
-
+	// A session link typed or pasted into the address bar joins it. Going back and forward through pages doesn't
+	// change which session you are in.
 	useEffect(() => {
 		function onHashChange() {
-			if (isProgrammaticHashChange.current) {
-				isProgrammaticHashChange.current = false;
-				return;
-			}
-			if (window.location.hash !== initialHashRef.current) {
-				window.location.reload();
-			}
+			const code = window.location.hash.replace('#', '');
+			if (code === (roomRef.current ?? '')) return;
+			if (code && window.history.state === null) session.join(code);
+			else setHash(roomRef.current);
 		}
 		window.addEventListener('hashchange', onHashChange);
-		return () => {
-			window.removeEventListener('hashchange', onHashChange);
-		};
+		return () => window.removeEventListener('hashchange', onHashChange);
 	}, []);
 
 	return (

@@ -19,14 +19,17 @@ import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, use
 import { useAtom } from 'jotai';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { MdContentCopy } from 'react-icons/md';
+import { useFollowPlaying } from '../../hooks/useFollowPlaying';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
+import { sidebarTabAtom } from '../../atoms/SidebarTabAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import type { SearchResult } from '../../types/SearchResult';
 import { type Word, api } from '../../util/api';
+import { withMusicGaps } from '../../util/lyricGaps';
 import SungWords from './SungWords';
 import { isHostAtom } from '../general/AppFlow';
 import ContentItem from '../general/content/ContentItem';
@@ -35,6 +38,10 @@ import ContentList from './ContentList';
 
 const Playlist = memo(function Playlist() {
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
+	const [currentMedia] = useAtom(currentMediaAtom);
+	// Only once it is in the list: a song can start a moment before its row exists.
+	const playingId = currentMedia && currentPlaylist[currentMedia.id] ? currentMedia.id : undefined;
+	const playingRow = useFollowPlaying(playingId);
 
 	return (
 		<Flex
@@ -51,9 +58,11 @@ const Playlist = memo(function Playlist() {
 			py='10px'
 		>
 			{[...Object.values(currentPlaylist)].map((media, i) => (
-				<SlideFade in delay={i * 0.02} key={media.id + i}>
-					<ContentItem item={media} />
-				</SlideFade>
+				<Box key={media.id + i} ref={media.id === playingId ? playingRow : undefined}>
+					<SlideFade in delay={i * 0.02}>
+						<ContentItem item={media} />
+					</SlideFade>
+				</Box>
 			))}
 		</Flex>
 	);
@@ -130,7 +139,7 @@ interface SyncedLyric {
 }
 
 function parseSyncedLyrics(lyrics: string[], words?: Word[][]): SyncedLyric[] {
-	return lyrics
+	const lines = lyrics
 		.map((line, index) => {
 			const match = line.match(/^\[(\d{2}):(\d{2})\.(\d{2})\]\s*(.+)$/);
 			if (match && match[1] && match[2] && match[3] && match[4]) {
@@ -142,11 +151,12 @@ function parseSyncedLyrics(lyrics: string[], words?: Word[][]): SyncedLyric[] {
 			return null;
 		})
 		.filter((lyric): lyric is SyncedLyric => lyric !== null)
-		.sort((a, b) => a.timestamp - b.timestamp)
-		.map((lyric, index, array) => ({
+		.sort((a, b) => a.timestamp - b.timestamp);
+
+	return withMusicGaps(lines).map((lyric, index, array) => ({
 			...lyric,
-			nextTimestamp: array[index + 1]?.timestamp
-		}));
+		nextTimestamp: array[index + 1]?.timestamp
+	}));
 }
 
 // The soft highlight that travels along the line being sung (same look as before: a faint, feathered bar).
@@ -261,6 +271,11 @@ const LyricLine = memo(function LyricLine({
 });
 
 
+// How far above the middle the line being sung sits: all of it from a 400px box up, none at 150px or less.
+const LINE_LIFT = 80;
+const NO_LIFT_HEIGHT = 150;
+const LIFT_PER_PX = LINE_LIFT / (400 - NO_LIFT_HEIGHT);
+
 const SyncedLyrics = memo(function SyncedLyrics({
 	lyrics,
 	currentMedia
@@ -331,22 +346,39 @@ const SyncedLyrics = memo(function SyncedLyrics({
 		requestAnimationFrame(animateScroll);
 	};
 
+	/**
+	 * Where to scroll so that the line being sung sits a little above the middle of the box. The lift shrinks with
+	 * the box and is gone in a short one, where it would push the line out of view.
+	 */
+	const lineScrollTop = (container: HTMLDivElement, line: HTMLDivElement) => {
+		// Measured on screen: offsetTop counts from the panel around the box, not from the box.
+		const lineRect = line.getBoundingClientRect();
+		const top = lineRect.top - container.getBoundingClientRect().top + container.scrollTop;
+		const lift = Math.min(LINE_LIFT, Math.max(0, (container.clientHeight - NO_LIFT_HEIGHT) * LIFT_PER_PX));
+		return Math.max(0, top - (container.clientHeight - lineRect.height) / 2 + lift);
+	};
+
 	useEffect(() => {
-		if (containerRef.current && lineRefs.current[currentLineIndex]) {
-			const container = containerRef.current;
-			const currentLine = lineRefs.current[currentLineIndex];
-
-			if (currentLine) {
-				const containerHeight = container.clientHeight;
-				const lineTop = currentLine.offsetTop;
-				const lineHeight = currentLine.clientHeight;
-
-				const targetScrollTop = lineTop - containerHeight / 2 + lineHeight / 2;
-
-				smoothScrollTo(container, Math.max(0, targetScrollTop));
-			}
-		}
+		const container = containerRef.current;
+		const line = lineRefs.current[currentLineIndex];
+		if (container && line) smoothScrollTo(container, lineScrollTop(container, line));
 	}, [currentLineIndex]);
+
+	// A resized window moves the middle, and the next line may be a while away.
+	const lineIndexRef = useRef(currentLineIndex);
+	lineIndexRef.current = currentLineIndex;
+
+	useEffect(() => {
+		const container = containerRef.current;
+		if (!container) return;
+
+		const observer = new ResizeObserver(() => {
+			const line = lineRefs.current[lineIndexRef.current];
+			if (line) container.scrollTop = lineScrollTop(container, line);
+		});
+		observer.observe(container);
+		return () => observer.disconnect();
+	}, []);
 
 	const progressValue = useMotionValue(0);
 	// The band is 6% of the line wide; sliding it by a percentage of its own width puts its centre at `p`.
@@ -548,6 +580,7 @@ export default memo(function LeftMenu() {
 	const [currentMedia] = useAtom(currentMediaAtom);
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
+	const [tab, setTab] = useAtom(sidebarTabAtom);
 
 	return (
 		<AnimatePresence mode='popLayout'>
@@ -567,6 +600,9 @@ export default memo(function LeftMenu() {
 					<Tabs
 						isManual
 						isLazy
+						// Lyrics and Related need a song; without one the playlist shows, and the choice is kept.
+						index={currentMedia ? tab : 0}
+						onChange={setTab}
 						display='flex'
 						flexDirection='column'
 						overflow='hidden'
@@ -613,7 +649,8 @@ export default memo(function LeftMenu() {
 									<UpNext />
 								</Flex>
 							</TabPanel>
-							<TabPanel h='100%' w='100%' pb='40px'>
+							{/* A short window has no room to spare around the lyrics. */}
+							<TabPanel h='100%' w='100%' pb='40px' sx={{ '@media (max-height: 700px)': { py: 0 } }}>
 								{currentMedia ? (
 									<Lyrics
 										mediaId={currentMedia.id}

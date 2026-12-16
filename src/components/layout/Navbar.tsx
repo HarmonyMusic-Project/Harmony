@@ -1,8 +1,5 @@
 import {
-	Avatar,
-	AvatarGroup,
 	Box,
-	Button,
 	CloseButton,
 	Flex,
 	Hide,
@@ -11,43 +8,29 @@ import {
 	InputGroup,
 	InputLeftElement,
 	InputRightElement,
-	Popover,
-	PopoverBody,
-	PopoverContent,
-	PopoverTrigger,
-	Portal,
 	Show,
 	SlideFade,
-	Spacer,
-	Text
+	Spacer
 } from '@chakra-ui/react';
 import { useAtom } from 'jotai';
-import { MdMenu, MdSearch, MdStar } from 'react-icons/md';
+import { MdMenu, MdSearch } from 'react-icons/md';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { useIsWide } from '../../hooks/useIsWide';
 import { useNav } from '../../hooks/useNav';
-import { hostIDAtom } from '../../atoms/HostIDAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
-import { participantsAtom } from '../../atoms/ParticipantsAtom';
-import { userIDAtom } from '../../atoms/UserIDAtom';
-import { isHostAtom } from '../general/AppFlow';
-import { socket } from '../general/AppFlow';
 import FullLogoIcon from '../icons/FullLogoIcon';
 import LogoIcon from '../icons/LogoIcon';
+import SessionMenu from './SessionMenu';
 
 export default function Navbar({ searchInput, setSearchInput }: any) {
-	const [participants] = useAtom(participantsAtom);
 	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
 	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
 	const [currentMedia] = useAtom(currentMediaAtom);
 	const { clear: clearPage } = useNav();
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	const isLg = useIsWide();
-	const [isHost] = useAtom(isHostAtom);
-	const [userID] = useAtom(userIDAtom);
-	const [hostID] = useAtom(hostIDAtom);
 
 	const handleLogoClick = () => {
 		setSearchInput('');
@@ -104,68 +87,7 @@ export default function Navbar({ searchInput, setSearchInput }: any) {
 						</SlideFade>
 					</InputGroup>
 
-					<Popover placement='bottom-end'>
-						<PopoverTrigger>
-							<Button variant='ghost' px='5px'>
-								<AvatarGroup size='sm' max={2} cursor='pointer'>
-									{participants?.map((p) => (
-										<Avatar
-											size='sm'
-											key={p.id}
-											src={
-												p.avatarURL
-													? p.avatarURL
-													: `https://api.dicebear.com/9.x/identicon/svg?seed=${p.id}&backgroundColor=111011`
-											}
-											name={p.name}
-										/>
-									))}
-								</AvatarGroup>
-							</Button>
-						</PopoverTrigger>
-						<Portal>
-							<PopoverContent bg='#222' color='#fff' border='none' minW='200px'>
-								<PopoverBody>
-									{participants?.map((p) => (
-										<Flex key={p.id} align='center' gap='2' mb='2'>
-											<Avatar
-												size='sm'
-												src={
-													p.avatarURL
-														? p.avatarURL
-														: `https://api.dicebear.com/9.x/identicon/svg?seed=${p.id}&backgroundColor=111011`
-												}
-												name={p.name}
-											/>
-											<Text size='md'>
-												{p.name ?? 'Anonymous'}
-												{hostID === p.id && (
-													<MdStar
-														style={{
-															display: 'inline',
-															marginLeft: 4,
-															verticalAlign: 'middle'
-														}}
-														color='#FFD700'
-														size={16}
-													/>
-												)}
-											</Text>
-											{isHost && userID !== p.id && (
-												<Button
-													size='xs'
-													ml='2'
-													onClick={() => socket?.emit('promoteHost', p.id)}
-												>
-													Promote
-												</Button>
-											)}
-										</Flex>
-									))}
-								</PopoverBody>
-							</PopoverContent>
-						</Portal>
-					</Popover>
+					<SessionMenu />
 
 					{(Object.keys(currentPlaylist).length > 0 || currentMedia) && mediaControls?.isSidePanelClosed && (
 						<IconButton

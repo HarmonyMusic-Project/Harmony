@@ -11,6 +11,7 @@ import { upNextAtom } from '../../atoms/UpNextAtom';
 import { api } from '../../util/api';
 import { roomPlayback, roomPosition } from '../../util/roomSync';
 import MediaSlider from '../layout/MediaSlider';
+import { canReadAudio, listenTo } from '../../util/audioLevels';
 import { hasRequestedSyncRef, isHostAtom, socket } from './AppFlow';
 
 export default memo(function MediaPlayer() {
@@ -24,7 +25,7 @@ export default memo(function MediaPlayer() {
 	const setupCountRef = useRef(0);
 	const [pendingPlayback, setPendingPlayback] = useState(false);
 	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
-	const [currentPlaylist] = useAtom(currentPlaylistAtom);
+	const [currentPlaylist, setCurrentPlaylist] = useAtom(currentPlaylistAtom);
 	const [upNext, setUpNext] = useAtom(upNextAtom);
 
 	const patchControls = useCallback(
@@ -280,6 +281,8 @@ export default memo(function MediaPlayer() {
 				wrapper='div'
 				src={songURL}
 				ref={playerRef}
+				// Lets the sound wave read the audio; the streaming server allows it.
+				crossOrigin={canReadAudio() ? 'anonymous' : undefined}
 				width='0px'
 				height='0px'
 				style={{
@@ -322,13 +325,13 @@ export default memo(function MediaPlayer() {
 						}
 					}
 
-					if (upNext.length > 0) {
-						const nextMedia = upNext[0];
-						if (nextMedia) {
-							setCurrentMedia(nextMedia);
-							setUpNext((prev) => prev.slice(1));
-							return;
-						}
+					// Carry on with the suggestions. What plays joins the playlist, so it stays there once it's over.
+					const suggested = upNext.find((media) => !currentPlaylist[media.id]);
+					if (suggested) {
+						setCurrentPlaylist({ ...currentPlaylist, [suggested.id]: suggested });
+						setCurrentMedia(suggested);
+						setUpNext((prev) => prev.filter((media) => media.id !== suggested.id && !currentPlaylist[media.id]));
+						return;
 					}
 
 					setMediaControls({
@@ -373,7 +376,10 @@ export default memo(function MediaPlayer() {
 					}
 				}}
 				onWaiting={() => patchControls({ isBuffering: true })}
-				onPlaying={() => patchControls({ isBuffering: false, isLoading: false, isPlaying: true })}
+				onPlaying={() => {
+					listenTo(playerRef.current);
+					patchControls({ isBuffering: false, isLoading: false, isPlaying: true });
+				}}
 				// The first moment a newly loaded song can be moved. A paused room sends nothing more, so without this a
 				// guest joining it would sit at the start.
 				onLoadedMetadata={() => {
