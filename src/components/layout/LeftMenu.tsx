@@ -75,8 +75,6 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 		over: number;
 		append: boolean;
 		dy: number;
-		/** Where each row sits as the drag starts, which the rows moving aside don't change. */
-		geo: Map<string, { top: number; bottom: number }>;
 		scroller: HTMLElement | null;
 		frame: number;
 	} | null>(null);
@@ -87,12 +85,15 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 		const dy = s.y - s.startY + ((s.scroller?.scrollTop ?? 0) - s.startScroll);
 		let over = idsRef.current.indexOf(s.id);
 		let nearest = Number.POSITIVE_INFINITY;
-		// Rows are placed by where they were when the drag began (less what the list has scrolled since), not by where
-		// they are now: they move aside and the dragged one follows the pointer, which would make the answer chase itself.
-		const scrolled = (s.scroller?.scrollTop ?? 0) - s.startScroll;
+		// Rows are placed by where they sit in the list's layout, not where they are drawn: they move aside and the dragged
+		// one follows the pointer, which would make the answer chase itself. Read now rather than when the drag began, as
+		// rows scrolled into view can turn out a different height from the placeholder they were drawn as.
 		const naturalBox = (id: string) => {
-			const box = s.geo.get(id);
-			return box ? { top: box.top - scrolled, bottom: box.bottom - scrolled } : null;
+			const el = rows.current.get(id);
+			if (!el) return null;
+			const box = el.getBoundingClientRect();
+			const drawn = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42;
+			return { top: box.top - drawn, bottom: box.bottom - drawn };
 		};
 		idsRef.current.forEach((id, i) => {
 			const box = naturalBox(id);
@@ -119,13 +120,19 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 		setDrag({ id: s.id, dy, over, append: s.append });
 	};
 
-	const tick = () => {
+	const lastTick = useRef(0);
+	const tick = (now = performance.now()) => {
 		const s = session.current;
 		if (!s) return;
+		const seconds = Math.min((now - (lastTick.current || now)) / 1000, 0.05);
+		lastTick.current = now;
 		if (s.scroller) {
+			// Faster the closer the pointer is to the edge, and by time rather than by frame, so it feels the same on any screen.
 			const box = s.scroller.getBoundingClientRect();
-			if (s.y < box.top + EDGE) s.scroller.scrollTop -= 12;
-			else if (s.y > box.bottom - EDGE) s.scroller.scrollTop += 12;
+			const top = box.top + EDGE - s.y;
+			const bottom = s.y - (box.bottom - EDGE);
+			const push = top > 0 ? -top : bottom > 0 ? bottom : 0;
+			if (push !== 0) s.scroller.scrollTop += Math.sign(push) * Math.min(Math.abs(push) / EDGE, 1) * 700 * seconds;
 		}
 		measure();
 		s.frame = requestAnimationFrame(tick);
@@ -163,11 +170,6 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 			// A pointer that is already gone: the drag simply has nothing to follow.
 		}
 		const scroller = scrollParent(rows.current.get(id) ?? null);
-		const geo = new Map<string, { top: number; bottom: number }>();
-		for (const rowId of idsRef.current) {
-			const box = rows.current.get(rowId)?.getBoundingClientRect();
-			if (box) geo.set(rowId, { top: box.top, bottom: box.bottom });
-		}
 		session.current = {
 			id,
 			startY: y,
@@ -176,10 +178,10 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 			over: idsRef.current.indexOf(id),
 			append: false,
 			dy: 0,
-			geo,
 			scroller,
 			frame: 0
 		};
+		lastTick.current = 0;
 		session.current.frame = requestAnimationFrame(tick);
 		measure();
 	};
