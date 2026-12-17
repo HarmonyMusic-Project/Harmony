@@ -1,5 +1,5 @@
 import { Box, Menu, MenuButton, MenuDivider, MenuItem, MenuList, Portal } from '@chakra-ui/react';
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
 	MdAlbum,
 	MdArrowDownward,
@@ -7,6 +7,7 @@ import {
 	MdContentCopy,
 	MdDownload,
 	MdPerson,
+	MdPause,
 	MdPlayArrow,
 	MdPlaylistAdd,
 	MdPlaylistRemove,
@@ -14,6 +15,7 @@ import {
 } from 'react-icons/md';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
+import { defaultMediaControls, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { songMenuAtom } from '../../atoms/SongMenuAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import { useNav } from '../../hooks/useNav';
@@ -30,6 +32,8 @@ export default function SongContextMenu() {
 	const queue = useAtomValue(currentPlaylistAtom);
 	const currentId = useAtomValue(currentMediaAtom)?.id;
 	const isHost = useAtomValue(isHostAtom);
+	const playing = useAtomValue(isPlayingAtom);
+	const setControls = useSetAtom(mediaControlsAtom);
 	const { playNow, playNext, addMedia, removeMedia, moveMedia } = useQueueActions();
 	const { openArtist, openAlbum } = useNav();
 	const [upNext, setUpNext] = useAtom(upNextAtom);
@@ -42,6 +46,8 @@ export default function SongContextMenu() {
 	const isCurrent = currentId === media.id;
 	const inUpNext = upNext.some((item) => item.id === media.id);
 	const close = () => setOpen(null);
+	const togglePlaying = () =>
+		setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }));
 
 	const download = () => {
 		const url = api.getDownloadURL(media.id, `${media.artist.name} - ${media.name}`);
@@ -63,8 +69,12 @@ export default function SongContextMenu() {
 				>
 					{isHost ? (
 						<>
-							<MenuItem {...item} icon={<MdPlayArrow fontSize='20px' />} onClick={() => playNow(media)}>
-								{isCurrent ? 'Resume' : 'Play now'}
+							<MenuItem
+								{...item}
+								icon={isCurrent && playing ? <MdPause fontSize='20px' /> : <MdPlayArrow fontSize='20px' />}
+								onClick={() => (isCurrent ? togglePlaying() : playNow(media))}
+							>
+								{isCurrent ? (playing ? 'Pause' : 'Resume') : 'Play now'}
 							</MenuItem>
 							{!isCurrent && (
 								<MenuItem {...item} icon={<MdSkipNext fontSize='20px' />} onClick={() => playNext(media)}>

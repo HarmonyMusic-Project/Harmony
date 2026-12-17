@@ -18,6 +18,24 @@ export const playingCover = {
 	'& img': { filter: 'blur(1.5px) brightness(0.55)', transform: 'scale(1.15)' }
 } as const;
 
+/**
+ * The same, but easing in and out: for covers that gain and lose it as the song starts, pauses or is pointed at. The
+ * transition has to be there before the filter changes, so it is always set and only the values change.
+ */
+export const coverTreatment = (on: boolean) =>
+	({
+		overflow: 'hidden',
+		isolation: 'isolate',
+		'& img': {
+			// The image's own fade-in sets a transition inline, so this has to win and carry its opacity along.
+			transition: 'opacity 0.35s, filter 0.3s ease, transform 0.3s ease !important',
+			filter: on ? 'blur(1.5px) brightness(0.55)' : 'blur(0px) brightness(1)',
+			transform: on ? 'scale(1.15)' : 'scale(1)'
+		}
+	}) as const;
+
+const fadeIn = keyframes`from { opacity: 0; } to { opacity: 1; }`;
+
 // Only playing or not, so volume and buffering changes don't re-render the bars.
 const isPlayingAtom = selectAtom(mediaControlsAtom, (controls) => !!controls?.isPlaying);
 
@@ -66,10 +84,10 @@ export default function SoundWave({ height = 18 }: Readonly<{ height?: number }>
 	}, [isPlaying, isBusy]);
 
 	// The bars stand for sound, so until there is some this shows that the song is on its way.
-	if (isBusy) return <Spinner aria-label='Loading' w={`${height}px`} h={`${height}px`} />;
+	if (isBusy) return <Spinner aria-label='Loading' w={`${height}px`} h={`${height}px`} animation={`${fadeIn} 0.3s ease`} />;
 
 	return (
-		<Flex ref={wave} aria-label='Playing' h={`${height}px`} gap='2px' alignItems='center'>
+		<Flex ref={wave} aria-label='Playing' h={`${height}px`} gap='2px' alignItems='center' animation={`${fadeIn} 0.3s ease`}>
 			{BARS.map(([duration, delay]) => (
 				<Box
 					key={duration}

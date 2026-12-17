@@ -7,7 +7,7 @@ import { useShelfAction } from '../../../hooks/useShelfAction';
 import { type ShelfItem, getImageUrl, sizedImage } from '../../../util/api';
 import { LinkedText } from '../../pages/EntityLinks';
 import QueueAddButton from '../../general/content/QueueAddButton';
-import SoundWave, { playingCover } from '../../general/content/SoundWave';
+import SoundWave, { coverTreatment } from '../../general/content/SoundWave';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { shelfSong } from '../../../util/shelfSong';
 import { hiddenScrollbar } from './ShelfCard';
@@ -53,7 +53,7 @@ export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfIte
 				}
 			}}
 		>
-			<Box position='relative' sx={isNowPlaying ? playingCover : undefined} flexShrink={0} w={`${ART}px`} h={`${ART}px`} borderRadius='6px' overflow='hidden' bg='#FFFFFF10'>
+			<Box position='relative' sx={coverTreatment(isNowPlaying)} flexShrink={0} w={`${ART}px`} h={`${ART}px`} borderRadius='6px' overflow='hidden' bg='#FFFFFF10'>
 				{item.thumbnail && (
 					<Image
 						src={getImageUrl(sizedImage(item.thumbnail, 96))}

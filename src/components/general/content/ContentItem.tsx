@@ -15,10 +15,11 @@ import { api, getImageUrl, sizedImage } from '../../../util/api';
 import { fillDuration } from '../../../util/fillDuration';
 import formatDuration from '../../../util/formatDuration';
 import { useNav } from '../../../hooks/useNav';
+import { useEntityMenu } from '../../../hooks/useEntityMenu';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { EntityLink } from '../../pages/EntityLinks';
 import { isHostAtom, socket } from '../AppFlow';
-import SoundWave, { playingCover } from './SoundWave';
+import SoundWave, { coverTreatment } from './SoundWave';
 
 // Lists hold many rows, so a row follows only what it shows about the player, not every change to it.
 export default memo(function ContentItem({
@@ -44,12 +45,16 @@ export default memo(function ContentItem({
 	const [isProcessing, setIsProcessing] = useState(false);
 	const isHost = useAtomValue(isHostAtom);
 	const openMenu = useSongMenu();
+	const openEntityMenu = useEntityMenu();
 
 	const isCurrentMedia = playback !== null;
 	const isOnCurrentPlaylist = useAtomValue(onPlaylistAtom);
 	// Pointing at the row swaps the wave for the pause button.
 	// While it loads the wave is a spinner, which stays even under the pointer that just clicked.
 	const showWave = isCurrentMedia && (!isHovering || playback === 'loading');
+	// The play or pause button that takes the wave's place. The cover is blurred and dimmed the same way as under the
+	// wave (not by a layer over it, which left a light rim), so pausing doesn't change how the cover looks.
+	const showButton = (isHovering || isMobile) && !showWave;
 
 	let specificDetails = null;
 
@@ -178,11 +183,12 @@ export default memo(function ContentItem({
 			onMouseLeave={() => setIsHovering(false)}
 			cursor='pointer'
 			onClick={handleClick}
-			onContextMenu={
-				item.type === ContentType.Song || item.type === ContentType.Video
-					? (e: React.MouseEvent) => openMenu(e, item)
-					: undefined
-			}
+			onContextMenu={(e: React.MouseEvent) => {
+				if (item.type === ContentType.Song || item.type === ContentType.Video) openMenu(e, item);
+				else if (item.type === ContentType.Album) openEntityMenu(e, { type: 'ALBUM', id: item.id, name: item.name });
+				else if (item.type === ContentType.Playlist) openEntityMenu(e, { type: 'PLAYLIST', id: item.id, name: item.name });
+				else if (item.type === ContentType.Artist) openEntityMenu(e, { type: 'ARTIST', id: item.id, name: item.name });
+			}}
 		>
 			<Center>
 				<Box
@@ -190,7 +196,7 @@ export default memo(function ContentItem({
 					w='60px'
 					h='60px'
 					borderRadius={item.type === ContentType.Artist ? '50%' : '5px'}
-					sx={showWave ? playingCover : undefined}
+					sx={coverTreatment(!!(showWave || (showButton && item.type !== ContentType.Artist)))}
 				>
 					{item.thumbnail && (
 						<Image
@@ -219,7 +225,7 @@ export default memo(function ContentItem({
 					</Center>
 				)}
 				<AnimatePresence>
-					{(isHovering || isMobile) && !showWave && (
+					{showButton && (
 						<Center
 							as={motion.div}
 							initial={{ opacity: 0 }}
@@ -228,8 +234,7 @@ export default memo(function ContentItem({
 							width='60px'
 							height='60px'
 							borderRadius={item.type === ContentType.Artist ? '50%' : '5px'}
-							backdropFilter={item.type !== ContentType.Artist ? 'blur(2px)' : undefined}
-							bg={item.type !== ContentType.Artist ? '#00000050' : '#FFFFFF20'}
+							bg={item.type !== ContentType.Artist ? undefined : '#FFFFFF20'}
 							position='absolute'
 						>
 							{(item.type === ContentType.Song || item.type === ContentType.Video) &&

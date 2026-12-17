@@ -7,7 +7,8 @@ import { useShelfAction } from '../../../hooks/useShelfAction';
 import { type ShelfItem, getImageUrl } from '../../../util/api';
 import { LinkedText } from '../../pages/EntityLinks';
 import QueueAddButton from '../../general/content/QueueAddButton';
-import SoundWave, { playingCover } from '../../general/content/SoundWave';
+import SoundWave, { coverTreatment } from '../../general/content/SoundWave';
+import { useEntityMenu } from '../../../hooks/useEntityMenu';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { shelfSong } from '../../../util/shelfSong';
 
@@ -30,6 +31,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 	const isVideo = item.type === 'VIDEO';
 	const isSong = item.type === 'SONG' || isVideo;
 	const openMenu = useSongMenu();
+	const openEntityMenu = useEntityMenu();
 
 	return (
 		<Box
@@ -50,7 +52,11 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 			_hover={{ bg: '#FFFFFF14' }}
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			onClick={run}
-			onContextMenu={isSong ? (e: React.MouseEvent) => openMenu(e, shelfSong(item)) : undefined}
+			onContextMenu={(e: React.MouseEvent) =>
+				isSong
+					? openMenu(e, shelfSong(item))
+					: openEntityMenu(e, item.type === 'ALBUM' || item.type === 'PLAYLIST' || item.type === 'ARTIST' ? { type: item.type, id: item.id, name: item.name } : null)
+			}
 			onKeyDown={(e: React.KeyboardEvent) => {
 				if (e.key === 'Enter' || e.key === ' ') {
 					e.preventDefault();
@@ -61,7 +67,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 			<Box
 				position='relative'
 				w='100%'
-				sx={{ aspectRatio: isVideo ? '16 / 9' : '1 / 1', ...(isNowPlaying ? playingCover : {}) }}
+				sx={{ aspectRatio: isVideo ? '16 / 9' : '1 / 1', ...coverTreatment(isNowPlaying) }}
 				borderRadius={isArtist ? '50%' : '8px'}
 				overflow='hidden'
 				bg='#FFFFFF10'
