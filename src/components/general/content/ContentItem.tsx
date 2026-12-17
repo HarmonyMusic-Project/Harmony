@@ -321,8 +321,7 @@ export default memo(function ContentItem({
 					<Fade in={isHovering || isMobile}>
 						<IconButton
 							size='sm'
-							variant='ghost'
-							ml='4px'
+							ml='8px'
 							aria-label='Remove from Up Next'
 							title='Remove from Up Next'
 							icon={<MdClose fontSize='20px' />}

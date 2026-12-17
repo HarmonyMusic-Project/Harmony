@@ -273,8 +273,12 @@ const QueueRow = memo(function QueueRow({
 			zIndex={dragging ? 5 : undefined}
 			cursor={drag ? 'grabbing' : undefined}
 			userSelect='none'
-			style={dragging ? { transform: `translateY(${drag?.dy ?? 0}px) scale(1.02)`, boxShadow: '0 8px 24px #00000080' } : undefined}
-			opacity={dragging ? 0.9 : 1}
+			// Picked up: solid, so the rows under it don't show through, and a shadow small enough for the panel not to cut off.
+			style={
+				dragging
+					? { transform: `translateY(${drag?.dy ?? 0}px)`, boxShadow: '0 2px 10px #000000B0', background: '#232323' }
+					: undefined
+			}
 			borderRadius='10px'
 			_after={
 				marker
