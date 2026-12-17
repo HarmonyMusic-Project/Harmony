@@ -51,5 +51,5 @@ export type CollectionPageData = PageBase & {
 	tracks: PageTrack[];
 };
 
-export type PageKind = 'artist' | 'album' | 'playlist';
+export type PageKind = 'artist' | 'album' | 'playlist' | 'library';
 export type PageRef = { kind: PageKind; id: string };

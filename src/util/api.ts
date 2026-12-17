@@ -1,3 +1,4 @@
+import { accountCollection, accountHome, isAccountSignedIn } from './account';
 import { cachedJson } from './cachedJson';
 
 let isDiscordActivity = false;
@@ -69,8 +70,15 @@ export type SearchPage = { top: SearchItem | null; topItems: SearchItem[]; resul
 
 export type Home = { chips: { title: string; params: string }[]; shelves: Shelf[]; continuation?: string };
 
-const getPage = async (kind: 'artist' | 'album' | 'playlist', id: string) =>
-	id ? getJson(`page/${kind}?id=${encodeURIComponent(id)}`, FRESH_FOR.page) : null;
+const getPage = async (kind: 'artist' | 'album' | 'playlist', id: string) => {
+	if (!id) return null;
+	// Signed in (in the desktop app), playlists and albums come from the account, which is how its private ones open.
+	if (isAccountSignedIn() && kind !== 'artist') {
+		const mine = await accountCollection(kind === 'album' ? 'ALBUM' : 'PLAYLIST', id);
+		if (mine) return mine;
+	}
+	return getJson(`page/${kind}?id=${encodeURIComponent(id)}`, FRESH_FOR.page);
+};
 
 export const api = {
 	getStreamURL: (songId: string) => {
@@ -103,6 +111,10 @@ export const api = {
 		mediaSearch: async (query: string) =>
 			query ? getJson(`media/search?q=${encodeURIComponent(query)}`, FRESH_FOR.search) : null,
 		getHome: async (opts: { params?: string; continuation?: string } = {}): Promise<Home | null> => {
+			if (isAccountSignedIn()) {
+				const mine = await accountHome(opts);
+				if (mine) return mine;
+			}
 			const qs = new URLSearchParams();
 			if (opts.params) qs.set('params', opts.params);
 			if (opts.continuation) qs.set('continuation', opts.continuation);

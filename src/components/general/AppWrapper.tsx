@@ -10,6 +10,7 @@ import { pageImageAtom } from '../../atoms/PageImageAtom';
 import { videoThumbnailAtom } from '../../atoms/VideoThumbnailAtom';
 import { getImageProxyURL } from '../../util/api';
 import { loadingAtom } from '../../atoms/LoadingAtom';
+import { useAccountSync } from '../../hooks/useAccountSync';
 import IndexLoadingScreen from '../screens/LoadingScreen';
 import AppFlow from './AppFlow';
 import Backdrop, { type Palette } from './Backdrop';
@@ -26,6 +27,7 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 	// An open artist / album / playlist page tints the background with its own image; otherwise the playing song does.
 	const tintSource = videoThumbnail ?? pageImage ?? currentMedia?.thumbnail ?? null;
 	const [palette, setPalette] = useState<Palette>(DEFAULT_PALETTE);
+	useAccountSync();
 
 	useEffect(() => {
 		if (!tintSource) {
