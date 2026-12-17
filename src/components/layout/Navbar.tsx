@@ -1,19 +1,13 @@
 import {
 	Box,
-	CloseButton,
 	Flex,
 	Hide,
 	IconButton,
-	Input,
-	InputGroup,
-	InputLeftElement,
-	InputRightElement,
 	Show,
-	SlideFade,
 	Spacer
 } from '@chakra-ui/react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { MdMenu, MdSearch } from 'react-icons/md';
+import { MdMenu } from 'react-icons/md';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
@@ -23,6 +17,7 @@ import { defaultMediaControls, isSidePanelClosedAtom, mediaControlsAtom } from '
 import FullLogoIcon from '../icons/FullLogoIcon';
 import LogoIcon from '../icons/LogoIcon';
 import AccountMenu from './AccountMenu';
+import SearchBox from './SearchBox';
 import SessionMenu from './SessionMenu';
 
 export default function Navbar({ searchInput, setSearchInput }: any) {
@@ -69,24 +64,7 @@ export default function Navbar({ searchInput, setSearchInput }: any) {
 						</Box>
 					</Flex>
 					<Spacer />
-					<InputGroup w='400px'>
-						<InputLeftElement pointerEvents='none'>
-							<MdSearch fontSize='22px' />
-						</InputLeftElement>
-						<Input
-							variant='filled'
-							focusBorderColor='#FFFFFF30'
-							placeholder='Search anything...'
-							pr='40px'
-							value={searchInput}
-							onChange={(e) => setSearchInput(e.target.value)}
-						/>
-						<SlideFade in={!!searchInput} offsetX={8} offsetY={0} unmountOnExit>
-							<InputRightElement>
-								<CloseButton size='sm' onClick={() => setSearchInput('')} />
-							</InputRightElement>
-						</SlideFade>
-					</InputGroup>
+					<SearchBox value={searchInput} onChange={setSearchInput} />
 
 					<SessionMenu />
 					<AccountMenu />

@@ -19,6 +19,7 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const FRESH_FOR = {
 	search: 10 * MINUTE,
+	suggestions: 10 * MINUTE,
 	// Artist, album and playlist pages change now and then (new releases, edited playlists).
 	page: 30 * MINUTE,
 	upNext: HOUR,
@@ -107,6 +108,12 @@ export const api = {
 			const qs = new URLSearchParams({ q: query });
 			if (filter) qs.set('filter', filter);
 			return getJson<SearchPage>(`search-page?${qs}`, FRESH_FOR.search);
+		},
+		/** What YouTube Music suggests as you type a search. */
+		searchSuggestions: async (query: string): Promise<string[]> => {
+			if (!query.trim()) return [];
+			const list = await getJson<unknown>(`media/search/suggestions?q=${encodeURIComponent(query.trim())}`, FRESH_FOR.suggestions).catch(() => null);
+			return Array.isArray(list) ? list.filter((entry): entry is string => typeof entry === 'string') : [];
 		},
 		mediaSearch: async (query: string) =>
 			query ? getJson(`media/search?q=${encodeURIComponent(query)}`, FRESH_FOR.search) : null,

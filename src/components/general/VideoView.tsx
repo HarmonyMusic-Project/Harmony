@@ -1,13 +1,17 @@
 'use client';
 
-import { Box, Center, Spinner, Text } from '@chakra-ui/react';
+import { Box, Center, CloseButton, IconButton, Spinner, Text } from '@chakra-ui/react';
 import { motion } from 'framer-motion';
 import { useAtomValue, useSetAtom } from 'jotai';
+import { MdPause, MdPlayArrow } from 'react-icons/md';
 import { useEffect, useRef, useState } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
+import { defaultMediaControls, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
+import { videoModeAtom } from '../../atoms/VideoModeAtom';
 import { videoThumbnailAtom } from '../../atoms/VideoThumbnailAtom';
 import { api, getImageUrl } from '../../util/api';
 import { player } from '../../util/playerElement';
+import { isHostAtom } from './AppFlow';
 import { PAGE_GAP } from './PageTransition';
 
 // How far the picture may be from the sound before it is nudged back, and before it jumps there (seconds).
@@ -96,6 +100,73 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 }
 
 /**
+ * What shows over the video when it is pointed at (or tapped, on a touch screen): a button to pause and play it, for
+ * whoever controls playback, and the close button the side panel has, in the same corner.
+ */
+function Controls() {
+	const isPlaying = useAtomValue(isPlayingAtom);
+	const isHost = useAtomValue(isHostAtom);
+	const setControls = useSetAtom(mediaControlsAtom);
+	const setVideoMode = useSetAtom(videoModeAtom);
+	const [shown, setShown] = useState(false);
+	const hideLater = useRef<number>();
+
+	const toggle = () =>
+		setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }));
+
+	return (
+		<Box
+			position='absolute'
+			inset={0}
+			// A touch has no pointer to rest on the video, so a tap brings the controls up for a few seconds.
+			onPointerEnter={(event) => event.pointerType === 'mouse' && setShown(true)}
+			onPointerLeave={(event) => event.pointerType === 'mouse' && setShown(false)}
+			onClick={(event) => {
+				window.clearTimeout(hideLater.current);
+				if ((event as unknown as PointerEvent).pointerType === 'touch' || !window.matchMedia('(hover: hover)').matches) {
+					setShown(true);
+					hideLater.current = window.setTimeout(() => setShown(false), 3000);
+				} else if (isHost) toggle();
+			}}
+			cursor={isHost ? 'pointer' : 'default'}
+			opacity={shown ? 1 : 0}
+			transition='opacity 0.2s'
+			// Dimmed enough to read the buttons over any picture, and no more.
+			bg='linear-gradient(to bottom, #00000099 0%, #00000033 30%, #00000033 70%, #00000066 100%)'
+		>
+			<CloseButton
+				position='absolute'
+				top='8px'
+				right='8px'
+				aria-label='Close video'
+				title='Close video'
+				onClick={(event) => {
+					event.stopPropagation();
+					setVideoMode(false);
+				}}
+			/>
+			{isHost && (
+				<Center position='absolute' inset={0} pointerEvents='none'>
+					<IconButton
+						pointerEvents='auto'
+						isRound
+						size='lg'
+						bg='#00000080'
+						_hover={{ bg: '#000000B3' }}
+						aria-label={isPlaying ? 'Pause' : 'Play'}
+						icon={isPlaying ? <MdPause fontSize='30px' /> : <MdPlayArrow fontSize='30px' />}
+						onClick={(event) => {
+							event.stopPropagation();
+							toggle();
+						}}
+					/>
+				</Center>
+			)}
+		</Box>
+	);
+}
+
+/**
  * Video mode: the playing song's video, where the pages usually are. Out of sight it stays loaded and in step, so
  * showing it again is instant. It comes and goes the way a page does.
  */
@@ -140,6 +211,7 @@ export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 							poster={media.thumbnail ? getImageUrl(media.thumbnail) : undefined}
 						/>
 					)}
+					{media && <Controls />}
 				</Box>
 			</Box>
 		</motion.div>
