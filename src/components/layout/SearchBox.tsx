@@ -136,6 +136,8 @@ export default function SearchBox({ value, onChange }: Readonly<{ value: string;
 				<Portal>
 				<Box
 					{...floatingSurface}
+					// Small and cheap, so it keeps its blur where the page's other blurs are turned off (see the layout).
+					className='keep-blur'
 					position='fixed'
 					top={`${place.top}px`}
 					left={`${place.left}px`}
