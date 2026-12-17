@@ -40,6 +40,9 @@ import ContentList from './ContentList';
 
 const EDGE = 48;
 
+/** Songs just dragged from one list into the other: their row is drawn again there, but it isn't new, so no entrance. */
+const moved = new Set<string>();
+
 /** The nearest ancestor that scrolls, which a drag near its edge should scroll. */
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
 	for (let node = el; node; node = node.parentElement) {
@@ -72,6 +75,8 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 		over: number;
 		append: boolean;
 		dy: number;
+		/** Where each row sits as the drag starts, which the rows moving aside don't change. */
+		geo: Map<string, { top: number; bottom: number }>;
 		scroller: HTMLElement | null;
 		frame: number;
 	} | null>(null);
@@ -82,10 +87,12 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 		const dy = s.y - s.startY + ((s.scroller?.scrollTop ?? 0) - s.startScroll);
 		let over = idsRef.current.indexOf(s.id);
 		let nearest = Number.POSITIVE_INFINITY;
+		// Rows are placed by where they were when the drag began (less what the list has scrolled since), not by where
+		// they are now: they move aside and the dragged one follows the pointer, which would make the answer chase itself.
+		const scrolled = (s.scroller?.scrollTop ?? 0) - s.startScroll;
 		const naturalBox = (id: string) => {
-			const box = rows.current.get(id)?.getBoundingClientRect();
-			// The row being dragged is moved by the drag itself; where it would sit is without that.
-			return box ? { top: box.top - (id === s.id ? dy : 0), bottom: box.bottom - (id === s.id ? dy : 0) } : null;
+			const box = s.geo.get(id);
+			return box ? { top: box.top - scrolled, bottom: box.bottom - scrolled } : null;
 		};
 		idsRef.current.forEach((id, i) => {
 			const box = naturalBox(id);
@@ -156,6 +163,11 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 			// A pointer that is already gone: the drag simply has nothing to follow.
 		}
 		const scroller = scrollParent(rows.current.get(id) ?? null);
+		const geo = new Map<string, { top: number; bottom: number }>();
+		for (const rowId of idsRef.current) {
+			const box = rows.current.get(rowId)?.getBoundingClientRect();
+			if (box) geo.set(rowId, { top: box.top, bottom: box.bottom });
+		}
 		session.current = {
 			id,
 			startY: y,
@@ -164,6 +176,7 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 			over: idsRef.current.indexOf(id),
 			append: false,
 			dy: 0,
+			geo,
 			scroller,
 			frame: 0
 		};
@@ -255,8 +268,6 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 	return { drag, grip, register, rows };
 }
 
-type Marker = 'top' | 'bottom' | null;
-
 /** One row of a list the host can rearrange: drag it anywhere, and a bar shows where it would land. */
 const QueueRow = memo(function QueueRow({
 	media,
@@ -264,7 +275,7 @@ const QueueRow = memo(function QueueRow({
 	dragging,
 	dy,
 	anyDrag,
-	marker,
+	shift,
 	grip,
 	register,
 	playingRow,
@@ -275,13 +286,16 @@ const QueueRow = memo(function QueueRow({
 	dragging: boolean;
 	dy: number;
 	anyDrag: boolean;
-	marker: Marker;
+	/** How far this row has moved aside for the dragged one. */
+	shift: number;
 	grip: React.HTMLAttributes<HTMLElement>;
 	register: (el: HTMLElement | null) => void;
 	playingRow?: React.RefObject<HTMLDivElement> | undefined;
 	/** Shows a button inside the row that takes it out of its list. */
 	onRemove?: (() => void) | undefined;
 }>) {
+	// Read once, when the row is first drawn.
+	const [arrived] = useState(() => moved.delete(media.id));
 	return (
 		<Box
 			{...grip}
@@ -295,30 +309,23 @@ const QueueRow = memo(function QueueRow({
 			cursor={anyDrag ? 'grabbing' : undefined}
 			userSelect='none'
 			// Picked up: solid, so the rows under it don't show through, and a shadow small enough for the panel not to cut off.
+			// The rest ease out of its way while one is held; the easing is off otherwise, or when the order changes
+			// at the drop it would drag the rows from where they were to where they now are.
 			style={
 				dragging
 					? { transform: `translateY(${dy}px)`, boxShadow: '0 2px 10px #000000B0', background: '#232323' }
-					: undefined
+					: { transform: shift ? `translateY(${shift}px)` : undefined, transition: anyDrag ? 'transform 0.2s ease' : undefined }
 			}
 			borderRadius='10px'
-			_after={
-				marker
-					? {
-							content: '""',
-							position: 'absolute',
-							left: 0,
-							right: 0,
-							[marker]: '-11px',
-							height: '3px',
-							borderRadius: '2px',
-							bg: 'white'
-						}
-					: undefined
-			}
 		>
-			<SlideFade in delay={Math.min(index, 12) * 0.02}>
+			{arrived ? (
 				<ContentItem item={media} onRemove={onRemove} />
-			</SlideFade>
+			) : (
+				// One after another, but only so far: row 100 shouldn't turn up two seconds late.
+				<SlideFade in delay={Math.min(index, 12) * 0.02}>
+					<ContentItem item={media} onRemove={onRemove} />
+				</SlideFade>
+			)}
 		</Box>
 	);
 });
@@ -340,8 +347,12 @@ const QueueLists = memo(function QueueLists() {
 	const playingId = songs.some((media) => media.id === currentMedia?.id) ? currentMedia?.id : undefined;
 	const playingRow = useFollowPlaying(playingId);
 
+	// Up Next holds what the queue doesn't. Going by the queue as it is drawn (not as it is stored), a song moved into the
+	// queue leaves Up Next in the same moment it shows up there, and isn't in neither for a beat.
+	const drawn = new Set(queue.map((media) => media.id));
+	const upNextShown = upNext.filter((media) => !drawn.has(media.id));
 	const queueIds = songs.map((media) => media.id);
-	const upNextIds = upNext.map((media) => media.id);
+	const upNextIds = upNextShown.map((media) => media.id);
 	const ids = [...queueIds, ...upNextIds];
 	const inQueue = queueIds.length;
 	const canDrag = isHost && isWhole;
@@ -374,17 +385,17 @@ const QueueLists = memo(function QueueLists() {
 			return;
 		}
 
-		const media = upNext[from - inQueue];
+		const media = upNextShown[from - inQueue];
 		if (!media) return;
 		if (append || over < inQueue) {
 			// From Up Next into the queue, at the row it was let go over (or the end).
 			const at = append ? inQueue : over;
 			reordered();
+			moved.add(id);
 			addMedia([media]);
 			const next = [...queueIds];
 			next.splice(at, 0, id);
 			setOrder(next);
-			setUpNext((previous) => previous.filter((entry) => entry.id !== id));
 			return;
 		}
 
@@ -425,21 +436,30 @@ const QueueLists = memo(function QueueLists() {
 				slide(el, before - top);
 			}
 			// While dragged, a row's place is the slot it came from, not where the pointer has taken it.
-			if (!drag || drag.id !== id) where.current.set(id, top);
+			if (!drag || drag.id !== id) where.current.set(id, top + (shifts.current.get(id) ?? 0));
 		});
 		if (drop) dropped.current = null;
 	});
 
-	/** The side of row `index` the dragged song would land on. */
-	const markerOf = (index: number): Marker => {
-		if (!drag || ids[index] === drag.id) return null;
-		const from = ids.indexOf(drag.id);
-		const fromQueue = from < inQueue;
-		// From Up Next to the end of the queue, or from the queue to the end (over Up Next).
-		if (drag.append || (fromQueue && drag.over >= inQueue)) return index === inQueue - 1 ? 'bottom' : null;
-		if (drag.over !== index) return null;
-		if (!fromQueue && index < inQueue) return 'top';
-		return drag.over > from ? 'bottom' : 'top';
+	// Where the dragged song would land, among all the rows.
+	const from = drag ? ids.indexOf(drag.id) : -1;
+	const fromQueue = from >= 0 && from < inQueue;
+	const target = !drag
+		? -1
+		: fromQueue
+			? Math.min(drag.over, inQueue - 1)
+			: drag.append
+				? inQueue
+				: drag.over;
+	// The rows between where it was and where it would land move aside by its own height (and the gap between rows).
+	const draggedBox = drag ? rows.current.get(drag.id)?.getBoundingClientRect() : undefined;
+	const room = draggedBox ? draggedBox.height + 20 : 0;
+	const shifts = useRef(new Map<string, number>());
+	const shiftOf = (index: number) => {
+		if (!drag || from < 0 || index === from || target < 0) return 0;
+		if (from < target && index > from && index <= target) return -room;
+		if (from > target && index >= target && index < from) return room;
+		return 0;
 	};
 	const row = (media: Media, index: number, local: number, remove?: () => void) => (
 		<QueueRow
@@ -449,7 +469,7 @@ const QueueLists = memo(function QueueLists() {
 			dragging={drag?.id === media.id}
 			dy={drag?.dy ?? 0}
 			anyDrag={!!drag}
-			marker={markerOf(index)}
+			shift={shifts.current.set(media.id, shiftOf(index)).get(media.id) ?? 0}
 			// The same row whether or not it can be dragged, so it isn't drawn (and slid in) again when that changes.
 			grip={canDrag ? grip(media.id) : {}}
 			register={register(media.id)}
@@ -465,13 +485,13 @@ const QueueLists = memo(function QueueLists() {
 				{songs.map((media, i) => row(media, i, i))}
 			</Flex>
 
-			{upNext.length > 0 && (
+			{upNextShown.length > 0 && (
 				<Flex w='100%' direction='column' gap='10px' mt='20px'>
 					<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.600' px='10px'>
 						UP NEXT
 					</Text>
 					<Flex w='100%' direction='column' gap='20px'>
-						{upNext.map((media, i) =>
+						{upNextShown.map((media, i) =>
 							row(
 								media,
 								inQueue + i,
