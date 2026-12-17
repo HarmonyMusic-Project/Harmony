@@ -15,6 +15,7 @@ import { api, getImageUrl, sizedImage } from '../../../util/api';
 import { fillDuration } from '../../../util/fillDuration';
 import formatDuration from '../../../util/formatDuration';
 import { useNav } from '../../../hooks/useNav';
+import { useSongMenu } from '../../../hooks/useSongMenu';
 import { EntityLink } from '../../pages/EntityLinks';
 import { isHostAtom, socket } from '../AppFlow';
 import SoundWave, { playingCover } from './SoundWave';
@@ -39,6 +40,7 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 	const { openAlbum, openArtist, openPlaylist } = useNav();
 	const [isProcessing, setIsProcessing] = useState(false);
 	const isHost = useAtomValue(isHostAtom);
+	const openMenu = useSongMenu();
 
 	const isCurrentMedia = playback !== null;
 	const isOnCurrentPlaylist = useAtomValue(onPlaylistAtom);
@@ -173,6 +175,11 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 			onMouseLeave={() => setIsHovering(false)}
 			cursor='pointer'
 			onClick={handleClick}
+			onContextMenu={
+				item.type === ContentType.Song || item.type === ContentType.Video
+					? (e: React.MouseEvent) => openMenu(e, item)
+					: undefined
+			}
 		>
 			<Center>
 				<Box

@@ -4,6 +4,7 @@ import { currentMediaAtom } from '../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../atoms/CurrentPlaylistAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../atoms/MediaControlAtom';
 import { isHostAtom, socket } from '../components/general/AppFlow';
+import { ContentType } from '../types/content/ContentType';
 import type { Media } from '../types/content/Media';
 import { fillDuration } from '../util/fillDuration';
 
@@ -79,5 +80,79 @@ export function useQueueActions() {
 		[store, addMedia]
 	);
 
-	return useMemo(() => ({ addMedia, playMedia }), [addMedia, playMedia]);
+	/** Plays one song now, keeping the queue and putting the song in it if it isn't. A guest can only queue it. */
+	const playNow = useCallback(
+		(media: Media) => {
+			if (!store.get(isHostAtom)) {
+				addMedia([media]);
+				return;
+			}
+			addMedia([media]);
+			const controls = store.get(mediaControlsAtom) ?? defaultMediaControls;
+			if (store.get(currentMediaAtom)?.id === media.id) {
+				store.set(mediaControlsAtom, { ...controls, isPlaying: true });
+				return;
+			}
+			store.set(mediaControlsAtom, { ...controls, isLoading: true, isPlaying: false });
+			store.set(currentMediaAtom, media);
+			if (!media.duration) void fillDuration(store, media.id, media.type === ContentType.Video);
+		},
+		[store, addMedia]
+	);
+
+	/** Puts the queue in this order (ids not named keep their place at the end). The host's queue syncs to the room. */
+	const setOrder = useCallback(
+		(ids: string[]) => {
+			const queue = store.get(currentPlaylistAtom);
+			const next: Record<string, Media> = {};
+			for (const id of ids) if (queue[id]) next[id] = queue[id] as Media;
+			for (const [id, media] of Object.entries(queue)) if (!next[id]) next[id] = media;
+			store.set(currentPlaylistAtom, next);
+		},
+		[store]
+	);
+
+	/** Makes a song the next one: right after the current one, adding it to the queue if it isn't there. */
+	const playNext = useCallback(
+		(media: Media) => {
+			if (!store.get(isHostAtom)) {
+				addMedia([media]);
+				return;
+			}
+			const queue = store.get(currentPlaylistAtom);
+			const currentId = store.get(currentMediaAtom)?.id;
+			const ids = Object.keys(queue).filter((id) => id !== media.id);
+			const at = currentId && currentId !== media.id ? ids.indexOf(currentId) + 1 : 0;
+			ids.splice(at, 0, media.id);
+			store.set(currentPlaylistAtom, { ...queue, [media.id]: queue[media.id] ?? media });
+			setOrder(ids);
+		},
+		[store, addMedia, setOrder]
+	);
+
+	/** Moves a song up (-1) or down (+1) in the queue. */
+	const moveMedia = useCallback(
+		(id: string, by: -1 | 1) => {
+			const ids = Object.keys(store.get(currentPlaylistAtom));
+			const from = ids.indexOf(id);
+			const to = from + by;
+			if (from < 0 || to < 0 || to >= ids.length) return;
+			ids.splice(to, 0, ...ids.splice(from, 1));
+			setOrder(ids);
+		},
+		[store, setOrder]
+	);
+
+	const removeMedia = useCallback(
+		(id: string) => {
+			const { [id]: _removed, ...rest } = store.get(currentPlaylistAtom);
+			store.set(currentPlaylistAtom, rest);
+		},
+		[store]
+	);
+
+	return useMemo(
+		() => ({ addMedia, playMedia, playNow, playNext, moveMedia, removeMedia, setOrder }),
+		[addMedia, playMedia, playNow, playNext, moveMedia, removeMedia, setOrder]
+	);
 }

@@ -12,6 +12,7 @@ import { currentPlaylistAtom } from '../../../atoms/CurrentPlaylistAtom';
 import { discordActivityStatusAtom } from '../../../atoms/DiscordActivityStatus';
 import { defaultMediaControls, mediaControlsAtom } from '../../../atoms/MediaControlAtom';
 import { useDebounce } from '../../../hooks/useDebounce';
+import { useSongMenu } from '../../../hooks/useSongMenu';
 import type { Media } from '../../../types/content/Media';
 import formatDuration from '../../../util/formatDuration';
 import { isHostAtom } from '../AppFlow';
@@ -29,6 +30,7 @@ export default function MediaCard(media: Readonly<Media>) {
 	const [isHost] = useAtom(isHostAtom);
 	const [participants] = useAtom(participantsAtom);
 
+	const openMenu = useSongMenu();
 	const { id, name, album, artist, thumbnail, duration } = media;
 
 	const isCurrentMedia = currentMedia?.id === id;
@@ -107,6 +109,7 @@ export default function MediaCard(media: Readonly<Media>) {
 			onMouseEnter={() => setIsHovering(true)}
 			onMouseLeave={() => setIsHovering(false)}
 			onClick={handleMainClick}
+			onContextMenu={(e: React.MouseEvent) => openMenu(e, media)}
 		>
 			{thumbnail && (
 				<Image

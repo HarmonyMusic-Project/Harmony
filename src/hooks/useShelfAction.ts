@@ -4,10 +4,9 @@ import { currentMediaAtom } from '../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../atoms/CurrentPlaylistAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../atoms/MediaControlAtom';
 import { isHostAtom, socket } from '../components/general/AppFlow';
-import { ContentType } from '../types/content/ContentType';
-import type { Song } from '../types/content/Song';
 import { type ShelfItem, api } from '../util/api';
 import { fillDuration } from '../util/fillDuration';
+import { shelfSong } from '../util/shelfSong';
 import { useNav } from './useNav';
 
 /**
@@ -46,31 +45,12 @@ export function useShelfAction(item: ShelfItem) {
 						return;
 					}
 
-					const artistLink = item.links?.find((l) => l.id.startsWith('UC'));
-					const albumLink = item.links?.find((l) => l.id.startsWith('MPRE'));
 					// The host starts playing at once and the duration follows. A guest only queues the song for everyone,
 					// so it waits to send it complete.
 					const details = isHost
 						? null
 						: await (item.type === 'VIDEO' ? api.content.video(songId) : api.content.song(songId)).catch(() => null);
-					const song: Song = {
-						type: ContentType.Song,
-						id: songId,
-						videoId: songId,
-						name: item.name,
-						// The API names these `artistId` / `albumId`; the app's songs use `id`. The links found in the
-						// shelf's subtitle ("Artist • 2.5B plays • Album") fill in anything the API lacks.
-						artist: {
-							id: details?.artist?.artistId ?? artistLink?.id ?? null,
-							name: details?.artist?.name ?? artistLink?.name ?? item.subtitle.split(' • ')[0] ?? ''
-						},
-						album:
-							details?.album?.name || albumLink
-								? { id: details?.album?.albumId ?? albumLink?.id ?? '', name: details?.album?.name ?? albumLink?.name ?? '' }
-								: null,
-						duration: typeof details?.duration === 'number' ? details.duration : 0,
-						thumbnail: item.thumbnail
-					};
+					const song = shelfSong(item, details);
 
 					if (isHost) {
 						store.set(mediaControlsAtom, {

@@ -6,7 +6,10 @@ import type { ScrollFade } from '../../../hooks/useScrollFade';
 import { useShelfAction } from '../../../hooks/useShelfAction';
 import { type ShelfItem, getImageUrl } from '../../../util/api';
 import { LinkedText } from '../../pages/EntityLinks';
+import QueueAddButton from '../../general/content/QueueAddButton';
 import SoundWave, { playingCover } from '../../general/content/SoundWave';
+import { useSongMenu } from '../../../hooks/useSongMenu';
+import { shelfSong } from '../../../util/shelfSong';
 
 export const hiddenScrollbar = {
 	scrollbarWidth: 'none',
@@ -25,6 +28,8 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 	const { run, busy, isNowPlaying } = useShelfAction(item);
 	const isArtist = item.type === 'ARTIST';
 	const isVideo = item.type === 'VIDEO';
+	const isSong = item.type === 'SONG' || isVideo;
+	const openMenu = useSongMenu();
 
 	return (
 		<Box
@@ -45,6 +50,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 			_hover={{ bg: '#FFFFFF14' }}
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			onClick={run}
+			onContextMenu={isSong ? (e: React.MouseEvent) => openMenu(e, shelfSong(item)) : undefined}
 			onKeyDown={(e: React.KeyboardEvent) => {
 				if (e.key === 'Enter' || e.key === ' ') {
 					e.preventDefault();
@@ -83,6 +89,11 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 				>
 					{busy ? <Spinner /> : isNowPlaying ? <SoundWave height={28} /> : <MdPlayArrow fontSize='44px' />}
 				</Center>
+				{isSong && (
+					<Box position='absolute' top='6px' right='6px'>
+						<QueueAddButton item={item} bg='#000000AA' />
+					</Box>
+				)}
 			</Box>
 			<Text mt='10px' fontWeight={600} noOfLines={1} fontSize={{ base: 'sm', md: 'md' }}>
 				{item.name}
