@@ -23,9 +23,11 @@ import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { hostIDAtom } from '../../atoms/HostIDAtom';
 import { loadingAtom } from '../../atoms/LoadingAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
+import { accountAtom } from '../../atoms/AccountAtom';
 import { participantsAtom } from '../../atoms/ParticipantsAtom';
 import { sessionAtom } from '../../atoms/SessionAtom';
 import { userIDAtom } from '../../atoms/UserIDAtom';
+import { guestName } from '../../util/guestName';
 import { api, setIsDiscordActivity } from '../../util/api';
 import { setRoomPlayback } from '../../util/roomSync';
 import LogoIcon from '../icons/LogoIcon';
@@ -280,16 +282,20 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 				tryAllTransports: true,
 				path: `${discordSDK ? '/.proxy/events/' : '/events'}`,
 				// A function, so each reconnection says what this client was before the connection dropped.
-				auth: (send) =>
+				auth: (send) => {
+					// Who this is: their Discord name, else the account signed in to YouTube Music, else a guest name.
+					const account = store.get(accountAtom);
+					const signedIn = account.status === 'in' ? account.info : null;
 					send({
 						roomId,
-						name: auth?.user?.username,
+						name: auth?.user?.username ?? signedIn?.name ?? guestName(),
 						avatarURL: auth?.user?.avatar
 							? `https://cdn.discordapp.com/avatars/${auth.user.id}/${auth.user.avatar}.png`
-							: undefined,
+							: signedIn?.photo,
 						reconnecting: hasJoinedRef.current,
 						wasHost: isHostRef.current
-					}),
+					});
+				},
 				reconnection: true,
 				reconnectionAttempts: Infinity,
 				reconnectionDelay: 2000,
