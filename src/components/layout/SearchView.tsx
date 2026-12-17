@@ -7,6 +7,9 @@ import { MdPlayArrow, MdRadio, MdShuffle } from 'react-icons/md';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { useShelfAction } from '../../hooks/useShelfAction';
+import { useSongMenu } from '../../hooks/useSongMenu';
+import { shelfSong } from '../../util/shelfSong';
+import QueueAddButton from '../general/content/QueueAddButton';
 import { type SearchFilter, type SearchItem, type SearchPage, api, getImageUrl, sizedImage } from '../../util/api';
 import { trackToMedia } from '../../util/trackToMedia';
 import Image from '../general/FadeImage';
@@ -47,10 +50,12 @@ const asButton = (run: () => void) => ({
 const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 	const { run, busy, isNowPlaying } = useShelfAction(item);
 	const playable = item.type === 'SONG' || item.type === 'VIDEO';
+	const openMenu = useSongMenu();
 
 	return (
 		<Flex
 			{...asButton(run)}
+			onContextMenu={playable ? (e: React.MouseEvent) => openMenu(e, shelfSong(item)) : undefined}
 			align='center'
 			gap='16px'
 			h='72px'
@@ -108,6 +113,7 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 					<LinkedText text={item.subtitle} links={item.links} />
 				</Text>
 			</Box>
+			{playable && <QueueAddButton item={item} />}
 		</Flex>
 	);
 });

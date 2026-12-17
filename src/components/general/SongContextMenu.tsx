@@ -1,0 +1,115 @@
+import { Box, Menu, MenuButton, MenuDivider, MenuItem, MenuList, Portal } from '@chakra-ui/react';
+import { useAtom, useAtomValue } from 'jotai';
+import {
+	MdAlbum,
+	MdArrowDownward,
+	MdArrowUpward,
+	MdContentCopy,
+	MdDownload,
+	MdPerson,
+	MdPlayArrow,
+	MdPlaylistAdd,
+	MdPlaylistRemove,
+	MdSkipNext
+} from 'react-icons/md';
+import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
+import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
+import { songMenuAtom } from '../../atoms/SongMenuAtom';
+import { useNav } from '../../hooks/useNav';
+import { useQueueActions } from '../../hooks/useQueueActions';
+import { api } from '../../util/api';
+import { copyText } from '../../util/sessionLink';
+import { isHostAtom } from './AppFlow';
+
+const item = { bg: 'transparent', _hover: { bg: '#FFFFFF14' }, _focus: { bg: '#FFFFFF14' } } as const;
+
+/** One menu for every song in the app, opened where it was asked for (see useSongMenu). */
+export default function SongContextMenu() {
+	const [open, setOpen] = useAtom(songMenuAtom);
+	const queue = useAtomValue(currentPlaylistAtom);
+	const currentId = useAtomValue(currentMediaAtom)?.id;
+	const isHost = useAtomValue(isHostAtom);
+	const { playNow, playNext, addMedia, removeMedia, moveMedia } = useQueueActions();
+	const { openArtist, openAlbum } = useNav();
+
+	if (!open) return null;
+	const { media, x, y } = open;
+	const ids = Object.keys(queue);
+	const index = ids.indexOf(media.id);
+	const queued = index >= 0;
+	const isCurrent = currentId === media.id;
+	const close = () => setOpen(null);
+
+	const download = () => {
+		const url = api.getDownloadURL(media.id, `${media.artist.name} - ${media.name}`);
+		if (typeof window !== 'undefined' && window.discordSDK) void window.discordSDK.commands.openExternalLink({ url });
+		else window.open(url);
+	};
+
+	return (
+		// Remounted for each place it opens at, so it is positioned afresh.
+		<Menu key={`${x}-${y}-${media.id}`} isOpen onClose={close} placement='bottom-start' strategy='fixed' isLazy>
+			<MenuButton as={Box} position='fixed' left={`${x}px`} top={`${y}px`} w='1px' h='1px' pointerEvents='none' aria-hidden />
+			<Portal>
+				<MenuList
+					bg='#1c1c1cf5'
+					color='#fff'
+					borderColor='#FFFFFF1A'
+					minW='220px'
+					zIndex={30}
+				>
+					{isHost ? (
+						<>
+							<MenuItem {...item} icon={<MdPlayArrow fontSize='20px' />} onClick={() => playNow(media)}>
+								{isCurrent ? 'Resume' : 'Play now'}
+							</MenuItem>
+							{!isCurrent && (
+								<MenuItem {...item} icon={<MdSkipNext fontSize='20px' />} onClick={() => playNext(media)}>
+									Play next
+								</MenuItem>
+							)}
+						</>
+					) : null}
+					{queued ? (
+						isHost && !isCurrent && (
+							<MenuItem {...item} icon={<MdPlaylistRemove fontSize='20px' />} onClick={() => removeMedia(media.id)}>
+								Remove from queue
+							</MenuItem>
+						)
+					) : (
+						<MenuItem {...item} icon={<MdPlaylistAdd fontSize='20px' />} onClick={() => addMedia([media])}>
+							Add to queue
+						</MenuItem>
+					)}
+					{isHost && queued && (
+						<>
+							<MenuItem {...item} icon={<MdArrowUpward fontSize='20px' />} isDisabled={index === 0} closeOnSelect={false} onClick={() => moveMedia(media.id, -1)}>
+								Move up
+							</MenuItem>
+							<MenuItem {...item} icon={<MdArrowDownward fontSize='20px' />} isDisabled={index === ids.length - 1} closeOnSelect={false} onClick={() => moveMedia(media.id, 1)}>
+								Move down
+							</MenuItem>
+						</>
+					)}
+					<MenuDivider borderColor='#FFFFFF1A' />
+					{media.artist.id && (
+						<MenuItem {...item} icon={<MdPerson fontSize='20px' />} onClick={() => openArtist(media.artist.id as string)}>
+							Go to artist
+						</MenuItem>
+					)}
+					{media.album?.id && (
+						<MenuItem {...item} icon={<MdAlbum fontSize='20px' />} onClick={() => openAlbum((media.album as { id: string }).id)}>
+							Go to album
+						</MenuItem>
+					)}
+					<MenuItem {...item} icon={<MdContentCopy fontSize='18px' />} onClick={() => void copyText(`https://music.youtube.com/watch?v=${media.id}`)}>
+						Copy link
+					</MenuItem>
+					<MenuItem {...item} icon={<MdDownload fontSize='20px' />} onClick={download}>
+						Download
+					</MenuItem>
+				</MenuList>
+			</Portal>
+		</Menu>
+	);
+}

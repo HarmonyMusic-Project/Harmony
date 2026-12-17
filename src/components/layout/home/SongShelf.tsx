@@ -6,7 +6,10 @@ import type { ScrollFade } from '../../../hooks/useScrollFade';
 import { useShelfAction } from '../../../hooks/useShelfAction';
 import { type ShelfItem, getImageUrl, sizedImage } from '../../../util/api';
 import { LinkedText } from '../../pages/EntityLinks';
+import QueueAddButton from '../../general/content/QueueAddButton';
 import SoundWave, { playingCover } from '../../general/content/SoundWave';
+import { useSongMenu } from '../../../hooks/useSongMenu';
+import { shelfSong } from '../../../util/shelfSong';
 import { hiddenScrollbar } from './ShelfCard';
 
 // Lily's song shelf: songs in columns of four compact rows, paged sideways a whole column at a time.
@@ -18,6 +21,7 @@ const ART = 44;
 
 export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfItem }>) {
 	const { run, busy, isNowPlaying } = useShelfAction(item);
+	const openMenu = useSongMenu();
 	// "Artist • 2.5B plays • Album", with the artists and the album each opening their page.
 	const subtitle = item.subtitle;
 
@@ -41,6 +45,7 @@ export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfIte
 			_hover={{ bg: '#FFFFFF14' }}
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			onClick={run}
+			onContextMenu={(e: React.MouseEvent) => openMenu(e, shelfSong(item))}
 			onKeyDown={(e: React.KeyboardEvent) => {
 				if (e.key === 'Enter' || e.key === ' ') {
 					e.preventDefault();
@@ -81,6 +86,7 @@ export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfIte
 					<LinkedText text={subtitle} links={item.links} />
 				</Text>
 			</Box>
+			<QueueAddButton item={item} />
 		</Flex>
 	);
 });

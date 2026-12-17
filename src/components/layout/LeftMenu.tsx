@@ -18,9 +18,11 @@ import {
 import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { memo, startTransition, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
-import { MdContentCopy } from 'react-icons/md';
+import { MdContentCopy, MdDragIndicator } from 'react-icons/md';
 import { useFollowPlaying } from '../../hooks/useFollowPlaying';
+import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
+import type { Media } from '../../types/content/Media';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
@@ -36,9 +38,201 @@ import ContentItem from '../general/content/ContentItem';
 import LogoIcon from '../icons/LogoIcon';
 import ContentList from './ContentList';
 
+const EDGE = 48;
+
+/** The nearest ancestor that scrolls, which a drag near its edge should scroll. */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+	for (let node = el; node; node = node.parentElement) {
+		const overflow = getComputedStyle(node).overflowY;
+		if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight) return node;
+	}
+	return null;
+}
+
+type Drag = { id: string; dy: number; over: number };
+
+/**
+ * Dragging a queue row by its grip to another place. Done with plain pointer events (so it works with a finger as well
+ * as a mouse): the row follows the pointer, a bar shows where it will land, and the list scrolls near its edges.
+ * Dropping it hands the new order to `onDrop`; nothing changes (or is sent to the room) before that.
+ */
+function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
+	const rows = useRef(new Map<string, HTMLElement>());
+	const [drag, setDrag] = useState<Drag | null>(null);
+	const idsRef = useRef(ids);
+	idsRef.current = ids;
+	const session = useRef<{
+		id: string;
+		startY: number;
+		startScroll: number;
+		y: number;
+		over: number;
+		scroller: HTMLElement | null;
+		frame: number;
+	} | null>(null);
+
+	const measure = () => {
+		const s = session.current;
+		if (!s) return;
+		const dy = s.y - s.startY + ((s.scroller?.scrollTop ?? 0) - s.startScroll);
+		let over = idsRef.current.indexOf(s.id);
+		let nearest = Number.POSITIVE_INFINITY;
+		idsRef.current.forEach((id, i) => {
+			const box = rows.current.get(id)?.getBoundingClientRect();
+			if (!box) return;
+			const gap = Math.abs(s.y - (box.top + box.bottom) / 2);
+			if (gap < nearest) {
+				nearest = gap;
+				over = i;
+			}
+		});
+		s.over = over;
+		setDrag({ id: s.id, dy, over });
+	};
+
+	const tick = () => {
+		const s = session.current;
+		if (!s) return;
+		if (s.scroller) {
+			const box = s.scroller.getBoundingClientRect();
+			if (s.y < box.top + EDGE) s.scroller.scrollTop -= 12;
+			else if (s.y > box.bottom - EDGE) s.scroller.scrollTop += 12;
+		}
+		measure();
+		s.frame = requestAnimationFrame(tick);
+	};
+
+	const finish = (save: boolean) => {
+		const s = session.current;
+		if (!s) return;
+		cancelAnimationFrame(s.frame);
+		session.current = null;
+		setDrag(null);
+		const from = idsRef.current.indexOf(s.id);
+		if (!save || s.over === from) return;
+		const next = idsRef.current.filter((id) => id !== s.id);
+		next.splice(s.over, 0, s.id);
+		onDrop(next);
+	};
+
+	useEffect(
+		() => () => {
+			if (session.current) cancelAnimationFrame(session.current.frame);
+		},
+		[]
+	);
+
+	const grip = (id: string) => ({
+		onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+			if (event.button > 0) return;
+			event.preventDefault();
+			event.currentTarget.setPointerCapture(event.pointerId);
+			const scroller = scrollParent(rows.current.get(id) ?? null);
+			session.current = {
+				id,
+				startY: event.clientY,
+				startScroll: scroller?.scrollTop ?? 0,
+				y: event.clientY,
+				over: idsRef.current.indexOf(id),
+				scroller,
+				frame: 0
+			};
+			session.current.frame = requestAnimationFrame(tick);
+			measure();
+		},
+		onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
+			if (session.current) session.current.y = event.clientY;
+		},
+		onPointerUp: () => finish(true),
+		onPointerCancel: () => finish(false)
+	});
+
+	const register = (id: string) => (el: HTMLElement | null) => {
+		if (el) rows.current.set(id, el);
+		else rows.current.delete(id);
+	};
+
+	return { drag, grip, register };
+}
+
+/** One row of the queue as the host sees it: a grip to drag it by, then the song. */
+const QueueRow = memo(function QueueRow({
+	media,
+	index,
+	drag,
+	from,
+	grip,
+	register,
+	playingRow
+}: Readonly<{
+	media: Media;
+	index: number;
+	drag: Drag | null;
+	from: number;
+	grip: React.HTMLAttributes<HTMLElement>;
+	register: (el: HTMLElement | null) => void;
+	playingRow?: React.RefObject<HTMLDivElement> | undefined;
+}>) {
+	const dragging = drag?.id === media.id;
+	// A bar on the side of this row the dragged song would land on.
+	const marker = drag && !dragging && drag.over === index ? (drag.over > from ? 'bottom' : 'top') : null;
+
+	return (
+		<Box
+			ref={(el: HTMLDivElement | null) => {
+				register(el);
+				if (playingRow) (playingRow as { current: HTMLDivElement | null }).current = el;
+			}}
+			position='relative'
+			zIndex={dragging ? 5 : undefined}
+			style={dragging ? { transform: `translateY(${drag?.dy ?? 0}px) scale(1.02)`, boxShadow: '0 8px 24px #00000080' } : undefined}
+			opacity={dragging ? 0.9 : 1}
+			borderRadius='10px'
+			_after={
+				marker
+					? {
+							content: '""',
+							position: 'absolute',
+							left: 0,
+							right: 0,
+							[marker]: '-11px',
+							height: '3px',
+							borderRadius: '2px',
+							bg: 'white'
+						}
+					: undefined
+			}
+		>
+			<Flex align='center' gap='6px'>
+				<Box
+					flexShrink={0}
+					cursor={dragging ? 'grabbing' : 'grab'}
+					opacity={dragging ? 1 : 0.5}
+					_hover={{ opacity: 1 }}
+					role='button'
+					aria-label='Drag to reorder'
+					title='Drag to reorder'
+					// Only the grip drags, so the rest of the row still scrolls the list on a touch screen.
+					style={{ touchAction: 'none' }}
+					{...grip}
+				>
+					<MdDragIndicator fontSize='22px' />
+				</Box>
+				<Box flex={1} minW={0}>
+					<SlideFade in delay={Math.min(index, 12) * 0.02}>
+						<ContentItem item={media} />
+					</SlideFade>
+				</Box>
+			</Flex>
+		</Box>
+	);
+});
+
 const Playlist = memo(function Playlist() {
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	const [currentMedia] = useAtom(currentMediaAtom);
+	const isHost = useAtomValue(isHostAtom);
+	const { setOrder } = useQueueActions();
 	// A long queue takes a while to draw: the click and the player are shown first, the rows right after.
 	const queue = Object.values(useDeferredValue(currentPlaylist));
 	const [isWhole, setIsWhole] = useState(false);
@@ -48,18 +242,37 @@ const Playlist = memo(function Playlist() {
 	// Only once it is in the list: a song can start a moment before its row exists.
 	const playingId = songs.some((media) => media.id === currentMedia?.id) ? currentMedia?.id : undefined;
 	const playingRow = useFollowPlaying(playingId);
+	const { drag, grip, register } = useRowDrag(
+		songs.map((media) => media.id),
+		setOrder
+	);
+	const canReorder = isHost && isWhole && songs.length > 1;
+	const from = drag ? songs.findIndex((media) => media.id === drag.id) : -1;
 
 	// Scrolling and the fade at the edges belong to the panel around this list.
 	return (
 		<Flex w='100%' direction='column' gap='20px'>
-			{songs.map((media, i) => (
-				<Box key={media.id + i} ref={media.id === playingId ? playingRow : undefined}>
-					{/* One after another, but only so far: row 100 shouldn't turn up two seconds late. */}
-					<SlideFade in delay={Math.min(i, 12) * 0.02}>
-						<ContentItem item={media} />
-					</SlideFade>
-				</Box>
-			))}
+			{songs.map((media, i) =>
+				canReorder ? (
+					<QueueRow
+						key={media.id}
+						media={media}
+						index={i}
+						drag={drag}
+						from={from}
+						grip={grip(media.id)}
+						register={register(media.id)}
+						playingRow={media.id === playingId ? playingRow : undefined}
+					/>
+				) : (
+					<Box key={media.id + i} ref={media.id === playingId ? playingRow : undefined}>
+						{/* One after another, but only so far: row 100 shouldn't turn up two seconds late. */}
+						<SlideFade in delay={Math.min(i, 12) * 0.02}>
+							<ContentItem item={media} />
+						</SlideFade>
+					</Box>
+				)
+			)}
 		</Flex>
 	);
 });

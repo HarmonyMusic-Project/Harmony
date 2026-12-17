@@ -7,6 +7,7 @@ import { memo, useCallback, useMemo } from 'react';
 import { MdPlayArrow, MdPlaylistAdd } from 'react-icons/md';
 import { currentMediaIdAtom } from '../../atoms/CurrentMediaAtom';
 import { useQueueActions } from '../../hooks/useQueueActions';
+import { useSongMenu } from '../../hooks/useSongMenu';
 import type { Link, PageTrack } from '../../types/pages';
 import { getImageUrl } from '../../util/api';
 import formatDuration from '../../util/formatDuration';
@@ -37,7 +38,8 @@ const Row = memo(function Row({
 	showAlbum,
 	showPlays,
 	onPlay,
-	onAdd
+	onAdd,
+	onMenu
 }: Readonly<
 	{
 		track: PageTrack;
@@ -46,6 +48,7 @@ const Row = memo(function Row({
 		columns: { base: string; md: string };
 		onPlay: (index: number) => void;
 		onAdd: (index: number) => void;
+		onMenu: (event: React.MouseEvent, index: number) => void;
 	} & Pick<Props, 'fallback' | 'showThumb' | 'showAlbum' | 'showPlays'>
 >) {
 	const art = track.thumbnail ?? fallback?.thumbnail ?? null;
@@ -68,6 +71,7 @@ const Row = memo(function Row({
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			aria-label={`${track.name}. ${artists.map((a) => a.name).join(', ')}`}
 			onClick={() => onPlay(index)}
+			onContextMenu={(e: React.MouseEvent) => onMenu(e, index)}
 			onKeyDown={(e: React.KeyboardEvent) => {
 				if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
 					e.preventDefault();
@@ -166,6 +170,8 @@ export default function TrackTable({ tracks, fallback, showThumb = false, showAl
 	// Only changes when the song changes, so the table doesn't re-render for other player updates.
 	const currentMediaId = useAtomValue(currentMediaIdAtom);
 	const media = useMemo(() => tracks.map((t) => trackToMedia(t, fallback)), [tracks, fallback]);
+	const openMenu = useSongMenu();
+	const onMenu = useCallback((event: React.MouseEvent, index: number) => openMenu(event, media[index]), [openMenu, media]);
 
 	// Stable callbacks, so the memoized rows aren't re-rendered by every parent render.
 	const onPlay = useCallback((index: number) => playMedia(media, { start: index }), [playMedia, media]);
@@ -198,6 +204,7 @@ export default function TrackTable({ tracks, fallback, showThumb = false, showAl
 					showPlays={showPlays}
 					onPlay={onPlay}
 					onAdd={onAdd}
+					onMenu={onMenu}
 				/>
 			))}
 		</Box>
