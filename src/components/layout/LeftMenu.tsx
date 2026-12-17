@@ -17,7 +17,7 @@ import {
 } from '@chakra-ui/react';
 import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { memo, startTransition, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
+import { memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MdContentCopy } from 'react-icons/md';
 import { useFollowPlaying } from '../../hooks/useFollowPlaying';
 import { useQueueActions } from '../../hooks/useQueueActions';
@@ -51,7 +51,7 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 
 /** `over` is the row nearest the pointer; `append` is the pointer being above the second list's first row. */
 type Drag = { id: string; dy: number; over: number; append: boolean };
-type Drop = { id: string; over: number; append: boolean };
+type Drop = { id: string; over: number; append: boolean; dy: number };
 
 /**
  * Dragging rows to other places, in one list or from the second list (from `boundary` on) up into the first. Done with
@@ -71,6 +71,7 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 		y: number;
 		over: number;
 		append: boolean;
+		dy: number;
 		scroller: HTMLElement | null;
 		frame: number;
 	} | null>(null);
@@ -100,6 +101,7 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 		const fromSecond = idsRef.current.indexOf(s.id) >= boundary;
 		const lastOfFirst = naturalBox(idsRef.current[boundary - 1] ?? '');
 		const firstOfSecond = naturalBox(idsRef.current[boundary] ?? '');
+		s.dy = dy;
 		s.append =
 			fromSecond &&
 			!!lastOfFirst &&
@@ -130,7 +132,7 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 		cancelAnimationFrame(s.frame);
 		session.current = null;
 		setDrag(null);
-		if (save) onDrop({ id: s.id, over: s.over, append: s.append });
+		if (save) onDrop({ id: s.id, over: s.over, append: s.append, dy: s.dy });
 	};
 
 	useEffect(
@@ -161,6 +163,7 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 			y,
 			over: idsRef.current.indexOf(id),
 			append: false,
+			dy: 0,
 			scroller,
 			frame: 0
 		};
@@ -249,7 +252,7 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 		else rows.current.delete(id);
 	};
 
-	return { drag, grip, register };
+	return { drag, grip, register, rows };
 }
 
 type Marker = 'top' | 'bottom' | null;
@@ -282,6 +285,7 @@ const QueueRow = memo(function QueueRow({
 	return (
 		<Box
 			{...grip}
+			data-queue-row
 			ref={(el: HTMLDivElement | null) => {
 				register(el);
 				if (playingRow) (playingRow as { current: HTMLDivElement | null }).current = el;
@@ -348,9 +352,16 @@ const QueueLists = memo(function QueueLists() {
 			return [...order.flatMap((id) => byId.get(id) ?? []), ...previous.filter((media) => !order.includes(media.id))];
 		});
 
-	const onDrop = ({ id, over, append }: Drop) => {
+	// Where the dragged row was let go, for the slide to its new place (or back to its old one) to start from.
+	const dropped = useRef<{ id: string; dy: number; reordered: boolean } | null>(null);
+
+	const onDrop = ({ id, over, append, dy }: Drop) => {
 		const from = ids.indexOf(id);
 		if (from < 0) return;
+		dropped.current = { id, dy, reordered: false };
+		const reordered = () => {
+			if (dropped.current) dropped.current.reordered = true;
+		};
 
 		if (from < inQueue) {
 			// Within the queue; let go over Up Next and it goes to the end.
@@ -358,6 +369,7 @@ const QueueLists = memo(function QueueLists() {
 			if (to === from) return;
 			const next = queueIds.filter((queued) => queued !== id);
 			next.splice(to, 0, id);
+			reordered();
 			setOrder(next);
 			return;
 		}
@@ -367,6 +379,7 @@ const QueueLists = memo(function QueueLists() {
 		if (append || over < inQueue) {
 			// From Up Next into the queue, at the row it was let go over (or the end).
 			const at = append ? inQueue : over;
+			reordered();
 			addMedia([media]);
 			const next = [...queueIds];
 			next.splice(at, 0, id);
@@ -380,10 +393,42 @@ const QueueLists = memo(function QueueLists() {
 		if (to === from - inQueue) return;
 		const next = upNextIds.filter((entry) => entry !== id);
 		next.splice(to, 0, id);
+		reordered();
 		putUpNext(next);
 	};
 
-	const { drag, grip, register } = useRowDrag(ids, onDrop, inQueue);
+	const { drag, grip, register, rows } = useRowDrag(ids, onDrop, inQueue);
+
+	// When the order changes (a drop, a removal, an insertion) the rows slide from where they were to where they are, as
+	// if they had moved, instead of jumping. Where a row was is measured in the list, so scrolling between two renders
+	// doesn't count; the row that was dragged starts from where it was let go.
+	const where = useRef(new Map<string, number>());
+	const lastOrder = useRef('');
+	const order = ids.join('|');
+	useLayoutEffect(() => {
+		const changed = lastOrder.current !== '' && lastOrder.current !== order;
+		lastOrder.current = order;
+		const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const slide = (el: HTMLElement, from: number) =>
+			el.animate([{ transform: `translateY(${from}px)` }, { transform: 'translateY(0)' }], {
+				duration: 240,
+				easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)'
+			});
+		// The drop is settled once the new order has arrived (a drop that changed nothing settles at once).
+		const drop = !drag && dropped.current && (changed || !dropped.current.reordered) ? dropped.current : null;
+
+		rows.current.forEach((el, id) => {
+			const top = el.offsetTop;
+			let before = where.current.get(id);
+			if (drop?.id === id && before !== undefined) before += drop.dy;
+			if (!still && !drag && before !== undefined && Math.abs(before - top) > 1 && (changed || drop?.id === id)) {
+				slide(el, before - top);
+			}
+			// While dragged, a row's place is the slot it came from, not where the pointer has taken it.
+			if (!drag || drag.id !== id) where.current.set(id, top);
+		});
+		if (drop) dropped.current = null;
+	});
 
 	/** The side of row `index` the dragged song would land on. */
 	const markerOf = (index: number): Marker => {
@@ -405,7 +450,8 @@ const QueueLists = memo(function QueueLists() {
 			dy={drag?.dy ?? 0}
 			anyDrag={!!drag}
 			marker={markerOf(index)}
-			grip={grip(media.id)}
+			// The same row whether or not it can be dragged, so it isn't drawn (and slid in) again when that changes.
+			grip={canDrag ? grip(media.id) : {}}
 			register={register(media.id)}
 			playingRow={media.id === playingId ? playingRow : undefined}
 			onRemove={remove}
@@ -416,18 +462,7 @@ const QueueLists = memo(function QueueLists() {
 	return (
 		<>
 			<Flex w='100%' direction='column' gap='20px'>
-				{songs.map((media, i) =>
-					canDrag ? (
-						row(media, i, i)
-					) : (
-						<Box key={media.id + i} ref={media.id === playingId ? playingRow : undefined}>
-							{/* One after another, but only so far: row 100 shouldn't turn up two seconds late. */}
-							<SlideFade in delay={Math.min(i, 12) * 0.02}>
-								<ContentItem item={media} />
-							</SlideFade>
-						</Box>
-					)
-				)}
+				{songs.map((media, i) => row(media, i, i))}
 			</Flex>
 
 			{upNext.length > 0 && (
@@ -437,12 +472,11 @@ const QueueLists = memo(function QueueLists() {
 					</Text>
 					<Flex w='100%' direction='column' gap='20px'>
 						{upNext.map((media, i) =>
-							canDrag ? (
-								row(media, inQueue + i, i, () => setUpNext((previous) => previous.filter((entry) => entry.id !== media.id)))
-							) : (
-								<SlideFade in delay={Math.min(i, 12) * 0.02} key={media.id + i}>
-									<ContentItem item={media} />
-								</SlideFade>
+							row(
+								media,
+								inQueue + i,
+								i,
+								canDrag ? () => setUpNext((previous) => previous.filter((entry) => entry.id !== media.id)) : undefined
 							)
 						)}
 					</Flex>
