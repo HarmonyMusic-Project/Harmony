@@ -411,6 +411,8 @@ const SyncedLyrics = memo(function SyncedLyrics({
 			pb='24px'
 			direction='column'
 			overflowY='auto'
+				// Pulling down past the top of this list scrolls nothing else, so it can't refresh the page mid-song.
+				overscrollBehavior='contain'
 			overflowX='hidden'
 			userSelect='text'
 			style={{
@@ -516,6 +518,8 @@ const Lyrics = memo(function Lyrics({
 			pb='24px'
 			direction='column'
 			overflowY='auto'
+				// Pulling down past the top of this list scrolls nothing else, so it can't refresh the page mid-song.
+				overscrollBehavior='contain'
 			overflowX='hidden'
 			userSelect='text'
 			style={{
@@ -546,7 +550,9 @@ const Related = memo(function Related({ query }: Readonly<{ query?: string }>) {
 	}, [query]);
 
 	return (
-		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' pr='10px' pb='24px' overflowY='auto'>
+		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' pr='10px' pb='24px' overflowY='auto'
+				// Pulling down past the top of this list scrolls nothing else, so it can't refresh the page mid-song.
+				overscrollBehavior='contain'>
 			{isLoading ? (
 				<Center w='100%' h='100%'>
 					<Spinner size='xl' />
@@ -627,6 +633,8 @@ export default memo(function LeftMenu() {
 								pt='12px'
 								pb='24px'
 								overflowY='auto'
+				// Pulling down past the top of this list scrolls nothing else, so it can't refresh the page mid-song.
+				overscrollBehavior='contain'
 								ref={playlistFade.ref}
 								onScroll={playlistFade.onScroll}
 								style={playlistFade.style}
