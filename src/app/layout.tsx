@@ -56,7 +56,9 @@ export default function RootLayout({
 				scrollBehavior: 'smooth',
 				userSelect: 'none',
 				WebkitTapHighlightColor: 'transparent',
-				overflowX: 'hidden'
+				overflowX: 'hidden',
+				// The page itself never scrolls (the lists inside it do), so pulling it must not bounce or refresh it.
+				overscrollBehavior: 'none'
 			}}
 		>
 			<head>
@@ -67,7 +69,7 @@ export default function RootLayout({
 					{`::-webkit-scrollbar{width:6px;z-index:100000}::-webkit-scrollbar-track{border-radius:10px}::-webkit-scrollbar-track:hover{background-color:#FFFFFF05}::-webkit-scrollbar-thumb{border-radius:10px;background-color:#FFFFFF10}::-webkit-scrollbar-thumb:hover{background-color:#FFFFFF20}; html,body,*{scrollbar-gutter:stable;} @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:#FFFFFF18 transparent}} @supports (-moz-orient:inline){*{backdrop-filter:none !important} .chakra-popover__content,.chakra-alert{background:#1c1c1cf5 !important}}`}
 				</style>
 			</head>
-			<body style={{ width: '100%', height: '100%', overflowX: 'hidden' }}>
+			<body style={{ width: '100%', height: '100%', overflowX: 'hidden', overscrollBehavior: 'none' }}>
 				<JotaiProvider>
 					<ChakraProvider theme={theme}>
 						<AppWrapper>{children}</AppWrapper>

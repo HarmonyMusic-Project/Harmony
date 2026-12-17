@@ -87,10 +87,11 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 				<Box h='100%' w='100%'>
 					<Fade in style={{ zIndex: -1, height: '100%' }}>
 						<div
+							// Pinned to the screen as it is now. Sized in vh it was the height with a phone's address bar hidden,
+							// taller than what is shown, which made the whole page scroll a little and the bar come and go.
 							style={{
-								position: 'absolute',
-								width: '100vw',
-								height: '100vh',
+								position: 'fixed',
+								inset: 0,
 								pointerEvents: 'none',
 								overflow: 'hidden'
 							}}
