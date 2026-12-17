@@ -19,7 +19,8 @@ import { useEntityMenu } from '../../../hooks/useEntityMenu';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { EntityLink } from '../../pages/EntityLinks';
 import { isHostAtom, socket } from '../AppFlow';
-import SoundWave, { coverTreatment } from './SoundWave';
+import BlurredCover from './BlurredCover';
+import SoundWave, { coverBox } from './SoundWave';
 
 // Lists hold many rows, so a row follows only what it shows about the player, not every change to it.
 export default memo(function ContentItem({
@@ -192,11 +193,12 @@ export default memo(function ContentItem({
 		>
 			<Center>
 				<Box
+					position='relative'
 					flexShrink={0}
 					w='60px'
 					h='60px'
 					borderRadius={item.type === ContentType.Artist ? '50%' : '5px'}
-					sx={coverTreatment(!!(showWave || (showButton && item.type !== ContentType.Artist)))}
+					sx={coverBox}
 				>
 					{item.thumbnail && (
 						<Image
@@ -218,6 +220,7 @@ export default memo(function ContentItem({
 							unoptimized
 						/>
 					)}
+					{item.thumbnail && <BlurredCover src={getImageUrl(sizedImage(item.thumbnail, 120))} on={!!(showWave || (showButton && item.type !== ContentType.Artist))} />}
 				</Box>
 				{showWave && (
 					<Center position='absolute' w='60px' h='60px'>

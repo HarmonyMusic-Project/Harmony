@@ -8,34 +8,8 @@ import { readLevels } from '../../../util/audioLevels';
 
 const bounce = keyframes`from { transform: scaleY(0.35); } to { transform: scaleY(0.85); }`;
 
-/**
- * For the box around the cover of the playing song. The picture itself is blurred and dimmed: a layer laid over it
- * never matched its rounded edges and left a light rim. The cover is never scaled; the box is dark behind it, so the
- * blur's soft border just reads as dimming.
- */
-export const playingCover = {
-	overflow: 'hidden',
-	isolation: 'isolate',
-	'& img': { filter: 'blur(1.5px) brightness(0.55)' },
-	backgroundColor: '#000000'
-} as const;
-
-/**
- * The same, but easing in and out: for covers that gain and lose it as the song starts, pauses or is pointed at. The
- * transition has to be there before the filter changes, so it is always set and only the values change.
- */
-export const coverTreatment = (on: boolean) =>
-	({
-		overflow: 'hidden',
-		isolation: 'isolate',
-		'& img': {
-			// The image's own fade-in sets a transition inline, so this has to win and carry its opacity along.
-			transition: 'opacity 0.35s, filter 0.3s ease !important',
-			filter: on ? 'blur(1.5px) brightness(0.55)' : 'blur(0px) brightness(1)'
-		},
-		// The blur's soft border shows what is behind the cover: dark, so it reads as part of the dimming.
-		backgroundColor: on ? '#000000' : undefined
-	}) as const;
+/** The box around a cover that gets a blurred copy over it (see BlurredCover). */
+export const coverBox = { overflow: 'hidden', isolation: 'isolate' } as const;
 
 const fadeIn = keyframes`from { opacity: 0; } to { opacity: 1; }`;
 

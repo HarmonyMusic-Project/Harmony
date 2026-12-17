@@ -7,7 +7,8 @@ import { useShelfAction } from '../../../hooks/useShelfAction';
 import { type ShelfItem, getImageUrl } from '../../../util/api';
 import { LinkedText } from '../../pages/EntityLinks';
 import QueueAddButton from '../../general/content/QueueAddButton';
-import SoundWave, { coverTreatment } from '../../general/content/SoundWave';
+import BlurredCover from '../../general/content/BlurredCover';
+import SoundWave, { coverBox } from '../../general/content/SoundWave';
 import { useEntityMenu } from '../../../hooks/useEntityMenu';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { shelfSong } from '../../../util/shelfSong';
@@ -67,7 +68,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 			<Box
 				position='relative'
 				w='100%'
-				sx={{ aspectRatio: isVideo ? '16 / 9' : '1 / 1', ...coverTreatment(isNowPlaying) }}
+				sx={{ aspectRatio: isVideo ? '16 / 9' : '1 / 1', ...coverBox }}
 				borderRadius={isArtist ? '50%' : '8px'}
 				overflow='hidden'
 				bg='#FFFFFF10'
@@ -84,6 +85,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 						unoptimized
 					/>
 				)}
+				{item.thumbnail && <BlurredCover src={getImageUrl(item.thumbnail)} on={isNowPlaying} />}
 				<Center
 					position='absolute'
 					inset={0}
