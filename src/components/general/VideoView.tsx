@@ -131,8 +131,9 @@ function Controls() {
 			cursor={isHost ? 'pointer' : 'default'}
 			opacity={shown ? 1 : 0}
 			transition='opacity 0.2s'
-			// Dimmed enough to read the buttons, and no more.
+			// Dimmed and softened enough to read the buttons over any picture, and no more.
 			bg='linear-gradient(to bottom, #00000099 0%, #00000033 30%, #00000033 70%, #00000066 100%)'
+			backdropFilter='blur(6px)'
 		>
 			<CloseButton
 				position='absolute'
@@ -140,6 +141,9 @@ function Controls() {
 				right='8px'
 				aria-label='Close video'
 				title='Close video'
+				bg='#00000066'
+				backdropFilter='blur(8px)'
+				_hover={{ bg: '#000000A6' }}
 				onClick={(event) => {
 					event.stopPropagation();
 					setVideoMode(false);
@@ -151,8 +155,9 @@ function Controls() {
 						pointerEvents='auto'
 						isRound
 						size='lg'
-						bg='#00000080'
-						_hover={{ bg: '#000000B3' }}
+						bg='#00000066'
+						backdropFilter='blur(8px)'
+						_hover={{ bg: '#000000A6' }}
 						aria-label={isPlaying ? 'Pause' : 'Play'}
 						icon={isPlaying ? <MdPause fontSize='30px' /> : <MdPlayArrow fontSize='30px' />}
 						onClick={(event) => {
