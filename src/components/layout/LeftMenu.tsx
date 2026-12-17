@@ -343,8 +343,13 @@ const QueueLists = memo(function QueueLists() {
 	const [upNext, setUpNext] = useAtom(upNextAtom);
 	const isHost = useAtomValue(isHostAtom);
 	const { setOrder, addMedia } = useQueueActions();
-	// A long queue takes a while to draw: the click and the player are shown first, the rows right after.
-	const queue = Object.values(useDeferredValue(currentPlaylist));
+	// Where the dragged row was let go, for the slide to its new place (or back to its old one) to start from.
+	const dropped = useRef<{ id: string; dy: number; reordered: boolean } | null>(null);
+	// A long queue takes a while to draw: the click and the player are shown first, the rows right after. Not just after a
+	// drop: the rows already show the new order (they moved aside for it), so the list has to as well, in the same moment,
+	// or it would show the old order for a beat and then the new one.
+	const deferredQueue = useDeferredValue(currentPlaylist);
+	const queue = Object.values(dropped.current ? currentPlaylist : deferredQueue);
 	const [isWhole, setIsWhole] = useState(false);
 	useEffect(() => startTransition(() => setIsWhole(true)), []);
 	// Until then, as far as a screenful past the playing song.
@@ -377,9 +382,6 @@ const QueueLists = memo(function QueueLists() {
 			const byId = new Map(previous.map((media) => [media.id, media] as const));
 			return [...order.flatMap((id) => byId.get(id) ?? []), ...previous.filter((media) => !order.includes(media.id))];
 		});
-
-	// Where the dragged row was let go, for the slide to its new place (or back to its old one) to start from.
-	const dropped = useRef<{ id: string; dy: number; reordered: boolean } | null>(null);
 
 	const onDrop = ({ id, over, append, dy }: Drop) => {
 		const from = ids.indexOf(id);
@@ -430,7 +432,8 @@ const QueueLists = memo(function QueueLists() {
 	// doesn't count; the row that was dragged starts from where it was let go.
 	const where = useRef(new Map<string, number>());
 	const lastOrder = useRef('');
-	const order = ids.join('|');
+	// Where the queue ends counts: the first of Up Next joining the end of the queue leaves the rows in the same order.
+	const order = `${inQueue}#${ids.join('|')}`;
 	useLayoutEffect(() => {
 		const changed = lastOrder.current !== '' && lastOrder.current !== order;
 		lastOrder.current = order;
@@ -453,7 +456,8 @@ const QueueLists = memo(function QueueLists() {
 			// While dragged, a row's place is the slot it came from, not where the pointer has taken it.
 			if (!drag || drag.id !== id) where.current.set(id, top + (shifts.current.get(id) ?? 0));
 		});
-		if (drop) dropped.current = null;
+		// Settled by the first draw after the drop, which carries both the new order and the end of the drag.
+		if (!drag) dropped.current = null;
 	});
 
 	// Where the dragged song would land, among all the rows.
