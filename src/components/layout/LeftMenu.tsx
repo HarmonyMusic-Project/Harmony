@@ -18,7 +18,7 @@ import {
 import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { memo, startTransition, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
-import { MdContentCopy, MdDragIndicator } from 'react-icons/md';
+import { MdContentCopy } from 'react-icons/md';
 import { useFollowPlaying } from '../../hooks/useFollowPlaying';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
@@ -80,7 +80,9 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 		idsRef.current.forEach((id, i) => {
 			const box = rows.current.get(id)?.getBoundingClientRect();
 			if (!box) return;
-			const gap = Math.abs(s.y - (box.top + box.bottom) / 2);
+			// The row being dragged is moved by the drag itself; where it would sit is without that.
+			const shift = id === s.id ? dy : 0;
+			const gap = Math.abs(s.y - ((box.top + box.bottom) / 2 - shift));
 			if (gap < nearest) {
 				nearest = gap;
 				over = i;
@@ -105,6 +107,8 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 	const finish = (save: boolean) => {
 		const s = session.current;
 		if (!s) return;
+		// Where it was let go, not where the last frame saw it.
+		measure();
 		cancelAnimationFrame(s.frame);
 		session.current = null;
 		setDrag(null);
@@ -122,29 +126,107 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 		[]
 	);
 
+	// A press waits to become a drag: with a mouse once it has moved a little, with a finger after being held (a quick
+	// swipe is the list scrolling).
+	const pending = useRef<{ id: string; x: number; y: number; timer?: number; touch: boolean } | null>(null);
+	const justDragged = useRef(false);
+	const lastMeasure = useRef(0);
+
+	const begin = (id: string, element: HTMLElement, pointerId: number, y: number) => {
+		pending.current = null;
+		try {
+			element.setPointerCapture(pointerId);
+		} catch {
+			// A pointer that is already gone: the drag simply has nothing to follow.
+		}
+		const scroller = scrollParent(rows.current.get(id) ?? null);
+		session.current = {
+			id,
+			startY: y,
+			startScroll: scroller?.scrollTop ?? 0,
+			y,
+			over: idsRef.current.indexOf(id),
+			scroller,
+			frame: 0
+		};
+		session.current.frame = requestAnimationFrame(tick);
+		measure();
+	};
+
+	const cancelPending = () => {
+		window.clearTimeout(pending.current?.timer);
+		pending.current = null;
+	};
+
+	// Once a finger has picked a row up, the page must stop scrolling under it.
+	useEffect(() => {
+		const stopScroll = (event: TouchEvent) => {
+			if (session.current) event.preventDefault();
+		};
+		window.addEventListener('touchmove', stopScroll, { passive: false });
+		return () => window.removeEventListener('touchmove', stopScroll);
+	}, []);
+
 	const grip = (id: string) => ({
 		onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
-			if (event.button > 0) return;
-			event.preventDefault();
-			event.currentTarget.setPointerCapture(event.pointerId);
-			const scroller = scrollParent(rows.current.get(id) ?? null);
-			session.current = {
+			if (event.button > 0 || session.current) return;
+			// Buttons and fields keep their own clicks.
+			if ((event.target as HTMLElement).closest('button, input, textarea, select')) return;
+			const element = event.currentTarget;
+			const { pointerId, clientX: x, clientY: y } = event;
+			const touch = event.pointerType === 'touch';
+			pending.current = {
 				id,
-				startY: event.clientY,
-				startScroll: scroller?.scrollTop ?? 0,
-				y: event.clientY,
-				over: idsRef.current.indexOf(id),
-				scroller,
-				frame: 0
+				x,
+				y,
+				touch,
+				timer: touch ? window.setTimeout(() => begin(id, element, pointerId, pending.current?.y ?? y), 350) : undefined
 			};
-			session.current.frame = requestAnimationFrame(tick);
-			measure();
 		},
 		onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
-			if (session.current) session.current.y = event.clientY;
+			if (session.current) {
+				session.current.y = event.clientY;
+				// Not only on animation frames: those pause when the page isn't in view.
+				const now = performance.now();
+				if (now - lastMeasure.current > 16) {
+					lastMeasure.current = now;
+					measure();
+				}
+				return;
+			}
+			const wait = pending.current;
+			if (!wait) return;
+			const moved = Math.hypot(event.clientX - wait.x, event.clientY - wait.y);
+			if (wait.touch) {
+				// Moving before the hold is up means scrolling.
+				if (moved > 8) cancelPending();
+				else wait.y = event.clientY;
+			} else if (moved > 5) {
+				window.clearTimeout(wait.timer);
+				begin(id, event.currentTarget, event.pointerId, event.clientY);
+			}
 		},
-		onPointerUp: () => finish(true),
-		onPointerCancel: () => finish(false)
+		onPointerUp: () => {
+			cancelPending();
+			if (session.current) {
+				justDragged.current = true;
+				window.setTimeout(() => {
+					justDragged.current = false;
+				}, 0);
+				finish(true);
+			}
+		},
+		onPointerCancel: () => {
+			cancelPending();
+			finish(false);
+		},
+		// Dropping a row ends in a click on it, which would start the song.
+		onClickCapture: (event: React.MouseEvent) => {
+			if (justDragged.current) {
+				event.stopPropagation();
+				event.preventDefault();
+			}
+		}
 	});
 
 	const register = (id: string) => (el: HTMLElement | null) => {
@@ -163,7 +245,8 @@ const QueueRow = memo(function QueueRow({
 	from,
 	grip,
 	register,
-	playingRow
+	playingRow,
+	onRemove
 }: Readonly<{
 	media: Media;
 	index: number;
@@ -172,6 +255,8 @@ const QueueRow = memo(function QueueRow({
 	grip: React.HTMLAttributes<HTMLElement>;
 	register: (el: HTMLElement | null) => void;
 	playingRow?: React.RefObject<HTMLDivElement> | undefined;
+	/** Shows a button that takes the row out of the list. */
+	onRemove?: () => void;
 }>) {
 	const dragging = drag?.id === media.id;
 	// A bar on the side of this row the dragged song would land on.
@@ -179,12 +264,15 @@ const QueueRow = memo(function QueueRow({
 
 	return (
 		<Box
+			{...grip}
 			ref={(el: HTMLDivElement | null) => {
 				register(el);
 				if (playingRow) (playingRow as { current: HTMLDivElement | null }).current = el;
 			}}
 			position='relative'
 			zIndex={dragging ? 5 : undefined}
+			cursor={drag ? 'grabbing' : undefined}
+			userSelect='none'
 			style={dragging ? { transform: `translateY(${drag?.dy ?? 0}px) scale(1.02)`, boxShadow: '0 8px 24px #00000080' } : undefined}
 			opacity={dragging ? 0.9 : 1}
 			borderRadius='10px'
@@ -203,27 +291,9 @@ const QueueRow = memo(function QueueRow({
 					: undefined
 			}
 		>
-			<Flex align='center' gap='6px'>
-				<Box
-					flexShrink={0}
-					cursor={dragging ? 'grabbing' : 'grab'}
-					opacity={dragging ? 1 : 0.5}
-					_hover={{ opacity: 1 }}
-					role='button'
-					aria-label='Drag to reorder'
-					title='Drag to reorder'
-					// Only the grip drags, so the rest of the row still scrolls the list on a touch screen.
-					style={{ touchAction: 'none' }}
-					{...grip}
-				>
-					<MdDragIndicator fontSize='22px' />
-				</Box>
-				<Box flex={1} minW={0}>
-					<SlideFade in delay={Math.min(index, 12) * 0.02}>
-						<ContentItem item={media} />
-					</SlideFade>
-				</Box>
-			</Flex>
+			<SlideFade in delay={Math.min(index, 12) * 0.02}>
+				<ContentItem item={media} onRemove={onRemove} />
+			</SlideFade>
 		</Box>
 	);
 });
@@ -278,9 +348,20 @@ const Playlist = memo(function Playlist() {
 });
 
 const UpNext = memo(function UpNext() {
-	const [upNext] = useAtom(upNextAtom);
+	const [upNext, setUpNext] = useAtom(upNextAtom);
+	// What comes after the queue: the host's player carries on with the first of these, so they can be put in order.
+	const { drag, grip, register } = useRowDrag(
+		upNext.map((media) => media.id),
+		(ids) =>
+			setUpNext((previous) => {
+				const byId = new Map(previous.map((media) => [media.id, media] as const));
+				const sorted = ids.flatMap((id) => byId.get(id) ?? []);
+				return [...sorted, ...previous.filter((media) => !ids.includes(media.id))];
+			})
+	);
 
 	if (upNext.length === 0) return null;
+	const from = drag ? upNext.findIndex((media) => media.id === drag.id) : -1;
 
 	return (
 		<Flex w='100%' direction='column' gap='10px' mt='20px'>
@@ -289,9 +370,16 @@ const UpNext = memo(function UpNext() {
 			</Text>
 			<Flex w='100%' direction='column' gap='20px'>
 				{upNext.map((media, i) => (
-					<SlideFade in delay={Math.min(i, 12) * 0.02} key={media.id + i}>
-						<ContentItem item={media} />
-					</SlideFade>
+					<QueueRow
+						key={media.id}
+						media={media}
+						index={i}
+						drag={drag}
+						from={from}
+						grip={grip(media.id)}
+						register={register(media.id)}
+						onRemove={() => setUpNext((previous) => previous.filter((item) => item.id !== media.id))}
+					/>
 				))}
 			</Flex>
 		</Flex>

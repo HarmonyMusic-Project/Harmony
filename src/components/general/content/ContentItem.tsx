@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { atom, useAtomValue, useStore } from 'jotai';
 import Image from '../FadeImage';
 import { memo, useMemo, useState } from 'react';
-import { MdDelete, MdPauseCircle, MdPlayCircle, MdPlaylistAdd, MdPlaylistAddCheck } from 'react-icons/md';
+import { MdClose, MdDelete, MdPauseCircle, MdPlayCircle, MdPlaylistAdd, MdPlaylistAddCheck } from 'react-icons/md';
 import { currentMediaAtom } from '../../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../../atoms/CurrentPlaylistAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../../atoms/MediaControlAtom';
@@ -21,7 +21,10 @@ import { isHostAtom, socket } from '../AppFlow';
 import SoundWave, { playingCover } from './SoundWave';
 
 // Lists hold many rows, so a row follows only what it shows about the player, not every change to it.
-export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult }>) {
+export default memo(function ContentItem({
+	item,
+	onRemove
+}: Readonly<{ item: SearchResult; /** Shows a button inside the row that takes it out of its list (Up Next). */ onRemove?: () => void }>) {
 	const [isHovering, setIsHovering] = useState(false);
 	const isMobile = useBreakpointValue({ base: true, md: false });
 	const store = useStore();
@@ -313,6 +316,23 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 						/>
 					)}
 				</Fade>
+				{onRemove && (
+					// Like the add button beside it: only while the pointer is on the row (always on touch screens).
+					<Fade in={isHovering || isMobile}>
+						<IconButton
+							size='sm'
+							variant='ghost'
+							ml='4px'
+							aria-label='Remove from Up Next'
+							title='Remove from Up Next'
+							icon={<MdClose fontSize='20px' />}
+							onClick={(e) => {
+								e.stopPropagation();
+								onRemove();
+							}}
+						/>
+					</Fade>
+				)}
 			</Flex>
 		</Flex>
 	);

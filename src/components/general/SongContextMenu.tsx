@@ -15,6 +15,7 @@ import {
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { songMenuAtom } from '../../atoms/SongMenuAtom';
+import { upNextAtom } from '../../atoms/UpNextAtom';
 import { useNav } from '../../hooks/useNav';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { api } from '../../util/api';
@@ -31,6 +32,7 @@ export default function SongContextMenu() {
 	const isHost = useAtomValue(isHostAtom);
 	const { playNow, playNext, addMedia, removeMedia, moveMedia } = useQueueActions();
 	const { openArtist, openAlbum } = useNav();
+	const [upNext, setUpNext] = useAtom(upNextAtom);
 
 	if (!open) return null;
 	const { media, x, y } = open;
@@ -38,6 +40,7 @@ export default function SongContextMenu() {
 	const index = ids.indexOf(media.id);
 	const queued = index >= 0;
 	const isCurrent = currentId === media.id;
+	const inUpNext = upNext.some((item) => item.id === media.id);
 	const close = () => setOpen(null);
 
 	const download = () => {
@@ -79,6 +82,15 @@ export default function SongContextMenu() {
 					) : (
 						<MenuItem {...item} icon={<MdPlaylistAdd fontSize='20px' />} onClick={() => addMedia([media])}>
 							Add to queue
+						</MenuItem>
+					)}
+					{inUpNext && !queued && (
+						<MenuItem
+							{...item}
+							icon={<MdPlaylistRemove fontSize='20px' />}
+							onClick={() => setUpNext((previous) => previous.filter((entry) => entry.id !== media.id))}
+						>
+							Remove from Up Next
 						</MenuItem>
 					)}
 					{isHost && queued && (
