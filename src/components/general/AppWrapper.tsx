@@ -14,6 +14,7 @@ import { useAccountSync } from '../../hooks/useAccountSync';
 import IndexLoadingScreen from '../screens/LoadingScreen';
 import AppFlow from './AppFlow';
 import Backdrop, { type Palette } from './Backdrop';
+import EntityContextMenu from './EntityContextMenu';
 import SongContextMenu from './SongContextMenu';
 
 const DEFAULT_PALETTE: Palette = { a: '#FF0067', b: '#8877FF', c: '#FF0000' };
@@ -87,6 +88,7 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 			{({ isModalOpen }: { isModalOpen: boolean }) => (
 				<Box h='100%' w='100%'>
 					<SongContextMenu />
+					<EntityContextMenu />
 					<Fade in style={{ zIndex: -1, height: '100%' }}>
 						<div
 							// Pinned to the screen as it is now. Sized in vh it was the height with a phone's address bar hidden,

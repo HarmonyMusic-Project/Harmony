@@ -35,6 +35,7 @@ import {
 	MdVolumeOff,
 	MdVolumeUp
 } from 'react-icons/md';
+import { useSongMenu } from '../../hooks/useSongMenu';
 import { api, getImageUrl } from '../../util/api';
 import { EntityLink } from '../pages/EntityLinks';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
@@ -54,6 +55,7 @@ export default memo(function Controls() {
 	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
 	const [isHost] = useAtom(isHostAtom);
 	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
+	const openSongMenu = useSongMenu();
 	const ref = useRef<HTMLImageElement>(null);
 
 	const currentPlaylistIdArray = [...Object.keys(currentPlaylist)];
@@ -219,6 +221,7 @@ export default memo(function Controls() {
 								<Flex
 									w={discordActivityStatus.isOverlay ? '100%' : undefined}
 									key={currentMedia.id}
+									onContextMenu={(e: React.MouseEvent) => openSongMenu(e, currentMedia)}
 									maxW={discordActivityStatus.isOverlay ? undefined : { base: '100%', md: '36%', xl: '32%' }}
 									flex={{ base: undefined, sm: 1, md: 'initial' }}
 									minW={0}

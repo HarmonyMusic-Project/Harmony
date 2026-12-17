@@ -1,5 +1,5 @@
 import { Box, Menu, MenuButton, MenuDivider, MenuItem, MenuList, Portal } from '@chakra-ui/react';
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
 	MdAlbum,
 	MdArrowDownward,
@@ -7,6 +7,7 @@ import {
 	MdContentCopy,
 	MdDownload,
 	MdPerson,
+	MdPause,
 	MdPlayArrow,
 	MdPlaylistAdd,
 	MdPlaylistRemove,
@@ -14,7 +15,9 @@ import {
 } from 'react-icons/md';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
+import { defaultMediaControls, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { songMenuAtom } from '../../atoms/SongMenuAtom';
+import { upNextAtom } from '../../atoms/UpNextAtom';
 import { useNav } from '../../hooks/useNav';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { api } from '../../util/api';
@@ -29,8 +32,11 @@ export default function SongContextMenu() {
 	const queue = useAtomValue(currentPlaylistAtom);
 	const currentId = useAtomValue(currentMediaAtom)?.id;
 	const isHost = useAtomValue(isHostAtom);
+	const playing = useAtomValue(isPlayingAtom);
+	const setControls = useSetAtom(mediaControlsAtom);
 	const { playNow, playNext, addMedia, removeMedia, moveMedia } = useQueueActions();
 	const { openArtist, openAlbum } = useNav();
+	const [upNext, setUpNext] = useAtom(upNextAtom);
 
 	if (!open) return null;
 	const { media, x, y } = open;
@@ -38,7 +44,10 @@ export default function SongContextMenu() {
 	const index = ids.indexOf(media.id);
 	const queued = index >= 0;
 	const isCurrent = currentId === media.id;
+	const inUpNext = upNext.some((item) => item.id === media.id);
 	const close = () => setOpen(null);
+	const togglePlaying = () =>
+		setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }));
 
 	const download = () => {
 		const url = api.getDownloadURL(media.id, `${media.artist.name} - ${media.name}`);
@@ -52,7 +61,8 @@ export default function SongContextMenu() {
 			<MenuButton as={Box} position='fixed' left={`${x}px`} top={`${y}px`} w='1px' h='1px' pointerEvents='none' aria-hidden />
 			<Portal>
 				<MenuList
-					bg='#1c1c1cf5'
+					bg='#1c1c1c99'
+					backdropFilter='blur(24px) saturate(1.3)'
 					color='#fff'
 					borderColor='#FFFFFF1A'
 					minW='220px'
@@ -60,8 +70,12 @@ export default function SongContextMenu() {
 				>
 					{isHost ? (
 						<>
-							<MenuItem {...item} icon={<MdPlayArrow fontSize='20px' />} onClick={() => playNow(media)}>
-								{isCurrent ? 'Resume' : 'Play now'}
+							<MenuItem
+								{...item}
+								icon={isCurrent && playing ? <MdPause fontSize='20px' /> : <MdPlayArrow fontSize='20px' />}
+								onClick={() => (isCurrent ? togglePlaying() : playNow(media))}
+							>
+								{isCurrent ? (playing ? 'Pause' : 'Resume') : 'Play now'}
 							</MenuItem>
 							{!isCurrent && (
 								<MenuItem {...item} icon={<MdSkipNext fontSize='20px' />} onClick={() => playNext(media)}>
@@ -81,6 +95,15 @@ export default function SongContextMenu() {
 							Add to queue
 						</MenuItem>
 					)}
+					{inUpNext && !queued && (
+						<MenuItem
+							{...item}
+							icon={<MdPlaylistRemove fontSize='20px' />}
+							onClick={() => setUpNext((previous) => previous.filter((entry) => entry.id !== media.id))}
+						>
+							Remove from Up Next
+						</MenuItem>
+					)}
 					{isHost && queued && (
 						<>
 							<MenuItem {...item} icon={<MdArrowUpward fontSize='20px' />} isDisabled={index === 0} closeOnSelect={false} onClick={() => moveMedia(media.id, -1)}>
@@ -91,7 +114,8 @@ export default function SongContextMenu() {
 							</MenuItem>
 						</>
 					)}
-					<MenuDivider borderColor='#FFFFFF1A' />
+					{/* Only between two groups: a guest on a queued song has nothing above it. */}
+					{(isHost || !queued) && <MenuDivider borderColor='#FFFFFF1A' />}
 					{media.artist.id && (
 						<MenuItem {...item} icon={<MdPerson fontSize='20px' />} onClick={() => openArtist(media.artist.id as string)}>
 							Go to artist

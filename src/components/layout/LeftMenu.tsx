@@ -17,8 +17,8 @@ import {
 } from '@chakra-ui/react';
 import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { memo, startTransition, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
-import { MdContentCopy, MdDragIndicator } from 'react-icons/md';
+import { memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MdContentCopy } from 'react-icons/md';
 import { useFollowPlaying } from '../../hooks/useFollowPlaying';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
@@ -40,6 +40,13 @@ import ContentList from './ContentList';
 
 const EDGE = 48;
 
+/**
+ * Songs that have just gone from Up Next into the queue (dragged there, or reached by the player): their row is drawn
+ * again in the other list, but the song isn't new, so it gets no entrance. When it was last seen, to be read more than once.
+ */
+const moved = new Map<string, number>();
+const justMoved = (id: string) => Date.now() - (moved.get(id) ?? 0) < 1000;
+
 /** The nearest ancestor that scrolls, which a drag near its edge should scroll. */
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
 	for (let node = el; node; node = node.parentElement) {
@@ -49,14 +56,17 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 	return null;
 }
 
-type Drag = { id: string; dy: number; over: number };
+/** `over` is the row nearest the pointer; `append` is the pointer being above the second list's first row. */
+type Drag = { id: string; dy: number; over: number; append: boolean };
+type Drop = { id: string; over: number; append: boolean; dy: number };
 
 /**
- * Dragging a queue row by its grip to another place. Done with plain pointer events (so it works with a finger as well
- * as a mouse): the row follows the pointer, a bar shows where it will land, and the list scrolls near its edges.
- * Dropping it hands the new order to `onDrop`; nothing changes (or is sent to the room) before that.
+ * Dragging rows to other places, in one list or from the second list (from `boundary` on) up into the first. Done with
+ * plain pointer events (so it works with a finger as well as a mouse): the row follows the pointer, a bar shows where it
+ * will land, and the list scrolls near its edges. Letting go hands where it landed to `onDrop`; nothing changes (or is
+ * sent to the room) before that.
  */
-function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
+function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Number.POSITIVE_INFINITY) {
 	const rows = useRef(new Map<string, HTMLElement>());
 	const [drag, setDrag] = useState<Drag | null>(null);
 	const idsRef = useRef(ids);
@@ -67,6 +77,8 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 		startScroll: number;
 		y: number;
 		over: number;
+		append: boolean;
+		dy: number;
 		scroller: HTMLElement | null;
 		frame: number;
 	} | null>(null);
@@ -77,8 +89,18 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 		const dy = s.y - s.startY + ((s.scroller?.scrollTop ?? 0) - s.startScroll);
 		let over = idsRef.current.indexOf(s.id);
 		let nearest = Number.POSITIVE_INFINITY;
+		// Rows are placed by where they sit in the list's layout, not where they are drawn: they move aside and the dragged
+		// one follows the pointer, which would make the answer chase itself. Read now rather than when the drag began, as
+		// rows scrolled into view can turn out a different height from the placeholder they were drawn as.
+		const naturalBox = (id: string) => {
+			const el = rows.current.get(id);
+			if (!el) return null;
+			const box = el.getBoundingClientRect();
+			const drawn = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42;
+			return { top: box.top - drawn, bottom: box.bottom - drawn };
+		};
 		idsRef.current.forEach((id, i) => {
-			const box = rows.current.get(id)?.getBoundingClientRect();
+			const box = naturalBox(id);
 			if (!box) return;
 			const gap = Math.abs(s.y - (box.top + box.bottom) / 2);
 			if (gap < nearest) {
@@ -86,17 +108,35 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 				over = i;
 			}
 		});
+		// From the second list, below the middle of the first list's last row and above the second's first means the end of
+		// the first (the gap and the "Up Next" heading between them).
+		const fromSecond = idsRef.current.indexOf(s.id) >= boundary;
+		const lastOfFirst = naturalBox(idsRef.current[boundary - 1] ?? '');
+		const firstOfSecond = naturalBox(idsRef.current[boundary] ?? '');
+		s.dy = dy;
+		s.append =
+			fromSecond &&
+			!!lastOfFirst &&
+			!!firstOfSecond &&
+			s.y > (lastOfFirst.top + lastOfFirst.bottom) / 2 &&
+			s.y < firstOfSecond.top;
 		s.over = over;
-		setDrag({ id: s.id, dy, over });
+		setDrag({ id: s.id, dy, over, append: s.append });
 	};
 
-	const tick = () => {
+	const lastTick = useRef(0);
+	const tick = (now = performance.now()) => {
 		const s = session.current;
 		if (!s) return;
+		const seconds = Math.min((now - (lastTick.current || now)) / 1000, 0.05);
+		lastTick.current = now;
 		if (s.scroller) {
+			// Faster the closer the pointer is to the edge, and by time rather than by frame, so it feels the same on any screen.
 			const box = s.scroller.getBoundingClientRect();
-			if (s.y < box.top + EDGE) s.scroller.scrollTop -= 12;
-			else if (s.y > box.bottom - EDGE) s.scroller.scrollTop += 12;
+			const top = box.top + EDGE - s.y;
+			const bottom = s.y - (box.bottom - EDGE);
+			const push = top > 0 ? -top : bottom > 0 ? bottom : 0;
+			if (push !== 0) s.scroller.scrollTop += Math.sign(push) * Math.min(Math.abs(push) / EDGE, 1) * 700 * seconds;
 		}
 		measure();
 		s.frame = requestAnimationFrame(tick);
@@ -105,14 +145,12 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 	const finish = (save: boolean) => {
 		const s = session.current;
 		if (!s) return;
+		// Where it was let go, not where the last frame saw it.
+		measure();
 		cancelAnimationFrame(s.frame);
 		session.current = null;
 		setDrag(null);
-		const from = idsRef.current.indexOf(s.id);
-		if (!save || s.over === from) return;
-		const next = idsRef.current.filter((id) => id !== s.id);
-		next.splice(s.over, 0, s.id);
-		onDrop(next);
+		if (save) onDrop({ id: s.id, over: s.over, append: s.append, dy: s.dy });
 	};
 
 	useEffect(
@@ -122,29 +160,110 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 		[]
 	);
 
+	// A press waits to become a drag: with a mouse once it has moved a little, with a finger after being held (a quick
+	// swipe is the list scrolling).
+	const pending = useRef<{ id: string; x: number; y: number; timer?: number; touch: boolean } | null>(null);
+	const justDragged = useRef(false);
+	const lastMeasure = useRef(0);
+
+	const begin = (id: string, element: HTMLElement, pointerId: number, y: number) => {
+		pending.current = null;
+		try {
+			element.setPointerCapture(pointerId);
+		} catch {
+			// A pointer that is already gone: the drag simply has nothing to follow.
+		}
+		const scroller = scrollParent(rows.current.get(id) ?? null);
+		session.current = {
+			id,
+			startY: y,
+			startScroll: scroller?.scrollTop ?? 0,
+			y,
+			over: idsRef.current.indexOf(id),
+			append: false,
+			dy: 0,
+			scroller,
+			frame: 0
+		};
+		lastTick.current = 0;
+		session.current.frame = requestAnimationFrame(tick);
+		measure();
+	};
+
+	const cancelPending = () => {
+		window.clearTimeout(pending.current?.timer);
+		pending.current = null;
+	};
+
+	// Once a finger has picked a row up, the page must stop scrolling under it.
+	useEffect(() => {
+		const stopScroll = (event: TouchEvent) => {
+			if (session.current) event.preventDefault();
+		};
+		window.addEventListener('touchmove', stopScroll, { passive: false });
+		return () => window.removeEventListener('touchmove', stopScroll);
+	}, []);
+
 	const grip = (id: string) => ({
 		onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
-			if (event.button > 0) return;
-			event.preventDefault();
-			event.currentTarget.setPointerCapture(event.pointerId);
-			const scroller = scrollParent(rows.current.get(id) ?? null);
-			session.current = {
+			if (event.button > 0 || session.current) return;
+			// Buttons and fields keep their own clicks.
+			if ((event.target as HTMLElement).closest('button, input, textarea, select')) return;
+			const element = event.currentTarget;
+			const { pointerId, clientX: x, clientY: y } = event;
+			const touch = event.pointerType === 'touch';
+			pending.current = {
 				id,
-				startY: event.clientY,
-				startScroll: scroller?.scrollTop ?? 0,
-				y: event.clientY,
-				over: idsRef.current.indexOf(id),
-				scroller,
-				frame: 0
+				x,
+				y,
+				touch,
+				timer: touch ? window.setTimeout(() => begin(id, element, pointerId, pending.current?.y ?? y), 350) : undefined
 			};
-			session.current.frame = requestAnimationFrame(tick);
-			measure();
 		},
 		onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
-			if (session.current) session.current.y = event.clientY;
+			if (session.current) {
+				session.current.y = event.clientY;
+				// Not only on animation frames: those pause when the page isn't in view.
+				const now = performance.now();
+				if (now - lastMeasure.current > 16) {
+					lastMeasure.current = now;
+					measure();
+				}
+				return;
+			}
+			const wait = pending.current;
+			if (!wait) return;
+			const moved = Math.hypot(event.clientX - wait.x, event.clientY - wait.y);
+			if (wait.touch) {
+				// Moving before the hold is up means scrolling.
+				if (moved > 8) cancelPending();
+				else wait.y = event.clientY;
+			} else if (moved > 5) {
+				window.clearTimeout(wait.timer);
+				begin(id, event.currentTarget, event.pointerId, event.clientY);
+			}
 		},
-		onPointerUp: () => finish(true),
-		onPointerCancel: () => finish(false)
+		onPointerUp: () => {
+			cancelPending();
+			if (session.current) {
+				justDragged.current = true;
+				window.setTimeout(() => {
+					justDragged.current = false;
+				}, 0);
+				finish(true);
+			}
+		},
+		onPointerCancel: () => {
+			cancelPending();
+			finish(false);
+		},
+		// Dropping a row ends in a click on it, which would start the song.
+		onClickCapture: (event: React.MouseEvent) => {
+			if (justDragged.current) {
+				event.stopPropagation();
+				event.preventDefault();
+			}
+		}
 	});
 
 	const register = (id: string) => (el: HTMLElement | null) => {
@@ -152,89 +271,85 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 		else rows.current.delete(id);
 	};
 
-	return { drag, grip, register };
+	return { drag, grip, register, rows };
 }
 
-/** One row of the queue as the host sees it: a grip to drag it by, then the song. */
+/** One row of a list the host can rearrange: drag it anywhere, and a bar shows where it would land. */
 const QueueRow = memo(function QueueRow({
 	media,
 	index,
-	drag,
-	from,
+	dragging,
+	dy,
+	anyDrag,
+	shift,
 	grip,
 	register,
-	playingRow
+	playingRow,
+	onRemove
 }: Readonly<{
 	media: Media;
 	index: number;
-	drag: Drag | null;
-	from: number;
+	dragging: boolean;
+	dy: number;
+	anyDrag: boolean;
+	/** How far this row has moved aside for the dragged one. */
+	shift: number;
 	grip: React.HTMLAttributes<HTMLElement>;
 	register: (el: HTMLElement | null) => void;
 	playingRow?: React.RefObject<HTMLDivElement> | undefined;
+	/** Shows a button inside the row that takes it out of its list. */
+	onRemove?: (() => void) | undefined;
 }>) {
-	const dragging = drag?.id === media.id;
-	// A bar on the side of this row the dragged song would land on.
-	const marker = drag && !dragging && drag.over === index ? (drag.over > from ? 'bottom' : 'top') : null;
-
+	// Read once, when the row is first drawn.
+	const [arrived] = useState(() => justMoved(media.id));
 	return (
 		<Box
+			{...grip}
+			data-queue-row
 			ref={(el: HTMLDivElement | null) => {
 				register(el);
 				if (playingRow) (playingRow as { current: HTMLDivElement | null }).current = el;
 			}}
 			position='relative'
 			zIndex={dragging ? 5 : undefined}
-			style={dragging ? { transform: `translateY(${drag?.dy ?? 0}px) scale(1.02)`, boxShadow: '0 8px 24px #00000080' } : undefined}
-			opacity={dragging ? 0.9 : 1}
-			borderRadius='10px'
-			_after={
-				marker
-					? {
-							content: '""',
-							position: 'absolute',
-							left: 0,
-							right: 0,
-							[marker]: '-11px',
-							height: '3px',
-							borderRadius: '2px',
-							bg: 'white'
-						}
-					: undefined
+			cursor={anyDrag ? 'grabbing' : undefined}
+			userSelect='none'
+			// Picked up: solid, so the rows under it don't show through, and a shadow small enough for the panel not to cut off.
+			// The rest ease out of its way while one is held; the easing is off otherwise, or when the order changes
+			// at the drop it would drag the rows from where they were to where they now are.
+			style={
+				dragging
+					? { transform: `translateY(${dy}px)`, boxShadow: '0 2px 10px #000000B0', background: '#232323' }
+					: { transform: shift ? `translateY(${shift}px)` : undefined, transition: anyDrag ? 'transform 0.2s ease' : undefined }
 			}
+			borderRadius='10px'
 		>
-			<Flex align='center' gap='6px'>
-				<Box
-					flexShrink={0}
-					cursor={dragging ? 'grabbing' : 'grab'}
-					opacity={dragging ? 1 : 0.5}
-					_hover={{ opacity: 1 }}
-					role='button'
-					aria-label='Drag to reorder'
-					title='Drag to reorder'
-					// Only the grip drags, so the rest of the row still scrolls the list on a touch screen.
-					style={{ touchAction: 'none' }}
-					{...grip}
-				>
-					<MdDragIndicator fontSize='22px' />
-				</Box>
-				<Box flex={1} minW={0}>
-					<SlideFade in delay={Math.min(index, 12) * 0.02}>
-						<ContentItem item={media} />
-					</SlideFade>
-				</Box>
-			</Flex>
+			{arrived ? (
+				<ContentItem item={media} onRemove={onRemove} plainLinks />
+			) : (
+				// One after another, but only so far: row 100 shouldn't turn up two seconds late.
+				<SlideFade in delay={Math.min(index, 12) * 0.02}>
+					<ContentItem item={media} onRemove={onRemove} plainLinks />
+				</SlideFade>
+			)}
 		</Box>
 	);
 });
 
-const Playlist = memo(function Playlist() {
+/** The queue, and Up Next under it. The host can reorder either, and drag a song from Up Next into the queue. */
+const QueueLists = memo(function QueueLists() {
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	const [currentMedia] = useAtom(currentMediaAtom);
+	const [upNext, setUpNext] = useAtom(upNextAtom);
 	const isHost = useAtomValue(isHostAtom);
-	const { setOrder } = useQueueActions();
-	// A long queue takes a while to draw: the click and the player are shown first, the rows right after.
-	const queue = Object.values(useDeferredValue(currentPlaylist));
+	const { setOrder, addMedia } = useQueueActions();
+	// Where the dragged row was let go, for the slide to its new place (or back to its old one) to start from.
+	const dropped = useRef<{ id: string; dy: number; reordered: boolean } | null>(null);
+	// A long queue takes a while to draw: the click and the player are shown first, the rows right after. Not just after a
+	// drop: the rows already show the new order (they moved aside for it), so the list has to as well, in the same moment,
+	// or it would show the old order for a beat and then the new one.
+	const deferredQueue = useDeferredValue(currentPlaylist);
+	const queue = Object.values(dropped.current ? currentPlaylist : deferredQueue);
 	const [isWhole, setIsWhole] = useState(false);
 	useEffect(() => startTransition(() => setIsWhole(true)), []);
 	// Until then, as far as a screenful past the playing song.
@@ -242,59 +357,171 @@ const Playlist = memo(function Playlist() {
 	// Only once it is in the list: a song can start a moment before its row exists.
 	const playingId = songs.some((media) => media.id === currentMedia?.id) ? currentMedia?.id : undefined;
 	const playingRow = useFollowPlaying(playingId);
-	const { drag, grip, register } = useRowDrag(
-		songs.map((media) => media.id),
-		setOrder
+
+	// Up Next holds what the queue doesn't. Going by the queue as it is drawn (not as it is stored), a song moved into the
+	// queue leaves Up Next in the same moment it shows up there, and isn't in neither for a beat.
+	const drawn = new Set(queue.map((media) => media.id));
+	const upNextShown = upNext.filter((media) => !drawn.has(media.id));
+	const queueIds = songs.map((media) => media.id);
+	const upNextIds = upNextShown.map((media) => media.id);
+	// A song that was in Up Next and is now in the queue has moved over, whoever did it (the player does when it carries on
+	// into Up Next), so its row there isn't an arrival.
+	const seen = useRef({ queue: new Set<string>(), upNext: new Set<string>() });
+	for (const id of queueIds) {
+		if (!seen.current.queue.has(id) && seen.current.upNext.has(id)) moved.set(id, Date.now());
+	}
+	useLayoutEffect(() => {
+		seen.current = { queue: new Set(queueIds), upNext: new Set(upNextIds) };
+	});
+	const ids = [...queueIds, ...upNextIds];
+	const inQueue = queueIds.length;
+	const canDrag = isHost && isWhole;
+
+	const putUpNext = (order: string[]) =>
+		setUpNext((previous) => {
+			const byId = new Map(previous.map((media) => [media.id, media] as const));
+			return [...order.flatMap((id) => byId.get(id) ?? []), ...previous.filter((media) => !order.includes(media.id))];
+		});
+
+	const onDrop = ({ id, over, append, dy }: Drop) => {
+		const from = ids.indexOf(id);
+		if (from < 0) return;
+		dropped.current = { id, dy, reordered: false };
+		const reordered = () => {
+			if (dropped.current) dropped.current.reordered = true;
+		};
+
+		if (from < inQueue) {
+			// Within the queue; let go over Up Next and it goes to the end.
+			const to = Math.min(over, inQueue - 1);
+			if (to === from) return;
+			const next = queueIds.filter((queued) => queued !== id);
+			next.splice(to, 0, id);
+			reordered();
+			setOrder(next);
+			return;
+		}
+
+		const media = upNextShown[from - inQueue];
+		if (!media) return;
+		if (append || over < inQueue) {
+			// From Up Next into the queue, at the row it was let go over (or the end).
+			const at = append ? inQueue : over;
+			reordered();
+			moved.set(id, Date.now());
+			addMedia([media]);
+			const next = [...queueIds];
+			next.splice(at, 0, id);
+			setOrder(next);
+			return;
+		}
+
+		// Within Up Next.
+		const to = over - inQueue;
+		if (to === from - inQueue) return;
+		const next = upNextIds.filter((entry) => entry !== id);
+		next.splice(to, 0, id);
+		reordered();
+		putUpNext(next);
+	};
+
+	const { drag, grip, register, rows } = useRowDrag(ids, onDrop, inQueue);
+
+	// When the order changes (a drop, a removal, an insertion) the rows slide from where they were to where they are, as
+	// if they had moved, instead of jumping. Where a row was is measured in the list, so scrolling between two renders
+	// doesn't count; the row that was dragged starts from where it was let go.
+	const where = useRef(new Map<string, number>());
+	const lastOrder = useRef('');
+	// Where the queue ends counts: the first of Up Next joining the end of the queue leaves the rows in the same order.
+	const order = `${inQueue}#${ids.join('|')}`;
+	useLayoutEffect(() => {
+		const changed = lastOrder.current !== '' && lastOrder.current !== order;
+		lastOrder.current = order;
+		const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const slide = (el: HTMLElement, from: number) =>
+			el.animate([{ transform: `translateY(${from}px)` }, { transform: 'translateY(0)' }], {
+				duration: 240,
+				easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)'
+			});
+		// The drop is settled once the new order has arrived (a drop that changed nothing settles at once).
+		const drop = !drag && dropped.current && (changed || !dropped.current.reordered) ? dropped.current : null;
+
+		rows.current.forEach((el, id) => {
+			const top = el.offsetTop;
+			let before = where.current.get(id);
+			if (drop?.id === id && before !== undefined) before += drop.dy;
+			if (!still && !drag && before !== undefined && Math.abs(before - top) > 1 && (changed || drop?.id === id)) {
+				slide(el, before - top);
+			}
+			// While dragged, a row's place is the slot it came from, not where the pointer has taken it.
+			if (!drag || drag.id !== id) where.current.set(id, top + (shifts.current.get(id) ?? 0));
+		});
+		// Settled by the first draw after the drop, which carries both the new order and the end of the drag.
+		if (!drag) dropped.current = null;
+	});
+
+	// Where the dragged song would land, among all the rows.
+	const from = drag ? ids.indexOf(drag.id) : -1;
+	const fromQueue = from >= 0 && from < inQueue;
+	const target = !drag
+		? -1
+		: fromQueue
+			? Math.min(drag.over, inQueue - 1)
+			: drag.append
+				? inQueue
+				: drag.over;
+	// The rows between where it was and where it would land move aside by its own height (and the gap between rows).
+	const draggedBox = drag ? rows.current.get(drag.id)?.getBoundingClientRect() : undefined;
+	const room = draggedBox ? draggedBox.height + 20 : 0;
+	const shifts = useRef(new Map<string, number>());
+	const shiftOf = (index: number) => {
+		if (!drag || from < 0 || index === from || target < 0) return 0;
+		if (from < target && index > from && index <= target) return -room;
+		if (from > target && index >= target && index < from) return room;
+		return 0;
+	};
+	const row = (media: Media, index: number, local: number, remove?: () => void) => (
+		<QueueRow
+			key={media.id}
+			media={media}
+			index={local}
+			dragging={drag?.id === media.id}
+			dy={drag?.dy ?? 0}
+			anyDrag={!!drag}
+			shift={shifts.current.set(media.id, shiftOf(index)).get(media.id) ?? 0}
+			// The same row whether or not it can be dragged, so it isn't drawn (and slid in) again when that changes.
+			grip={canDrag ? grip(media.id) : {}}
+			register={register(media.id)}
+			playingRow={media.id === playingId ? playingRow : undefined}
+			onRemove={remove}
+		/>
 	);
-	const canReorder = isHost && isWhole && songs.length > 1;
-	const from = drag ? songs.findIndex((media) => media.id === drag.id) : -1;
 
-	// Scrolling and the fade at the edges belong to the panel around this list.
+	// Scrolling and the fade at the edges belong to the panel around the lists.
 	return (
-		<Flex w='100%' direction='column' gap='20px'>
-			{songs.map((media, i) =>
-				canReorder ? (
-					<QueueRow
-						key={media.id}
-						media={media}
-						index={i}
-						drag={drag}
-						from={from}
-						grip={grip(media.id)}
-						register={register(media.id)}
-						playingRow={media.id === playingId ? playingRow : undefined}
-					/>
-				) : (
-					<Box key={media.id + i} ref={media.id === playingId ? playingRow : undefined}>
-						{/* One after another, but only so far: row 100 shouldn't turn up two seconds late. */}
-						<SlideFade in delay={Math.min(i, 12) * 0.02}>
-							<ContentItem item={media} />
-						</SlideFade>
-					</Box>
-				)
-			)}
-		</Flex>
-	);
-});
-
-const UpNext = memo(function UpNext() {
-	const [upNext] = useAtom(upNextAtom);
-
-	if (upNext.length === 0) return null;
-
-	return (
-		<Flex w='100%' direction='column' gap='10px' mt='20px'>
-			<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.600' px='10px'>
-				UP NEXT
-			</Text>
+		<>
 			<Flex w='100%' direction='column' gap='20px'>
-				{upNext.map((media, i) => (
-					<SlideFade in delay={Math.min(i, 12) * 0.02} key={media.id + i}>
-						<ContentItem item={media} />
-					</SlideFade>
-				))}
+				{songs.map((media, i) => row(media, i, i))}
 			</Flex>
-		</Flex>
+
+			{upNextShown.length > 0 && (
+				<Flex w='100%' direction='column' gap='10px' mt='20px'>
+					<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.600' px='10px'>
+						UP NEXT
+					</Text>
+					<Flex w='100%' direction='column' gap='20px'>
+						{upNextShown.map((media, i) =>
+							row(
+								media,
+								inQueue + i,
+								i,
+								canDrag ? () => setUpNext((previous) => previous.filter((entry) => entry.id !== media.id)) : undefined
+							)
+						)}
+					</Flex>
+				</Flex>
+			)}
+		</>
 	);
 });
 
@@ -853,8 +1080,7 @@ export default memo(function LeftMenu() {
 								style={playlistFade.style}
 							>
 								<Flex direction='column'>
-									<Playlist />
-									<UpNext />
+									<QueueLists />
 								</Flex>
 							</TabPanel>
 							<TabPanel h='100%' w='100%' pr='0' py='0'>

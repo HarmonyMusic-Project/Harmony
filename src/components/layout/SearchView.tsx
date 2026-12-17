@@ -7,13 +7,14 @@ import { MdPlayArrow, MdRadio, MdShuffle } from 'react-icons/md';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { useShelfAction } from '../../hooks/useShelfAction';
+import { useEntityMenu } from '../../hooks/useEntityMenu';
 import { useSongMenu } from '../../hooks/useSongMenu';
 import { shelfSong } from '../../util/shelfSong';
 import QueueAddButton from '../general/content/QueueAddButton';
 import { type SearchFilter, type SearchItem, type SearchPage, api, getImageUrl, sizedImage } from '../../util/api';
 import { trackToMedia } from '../../util/trackToMedia';
 import Image from '../general/FadeImage';
-import SoundWave, { playingCover } from '../general/content/SoundWave';
+import SoundWave, { coverTreatment } from '../general/content/SoundWave';
 import Skeleton from '../general/Skeleton';
 import { LinkedText } from '../pages/EntityLinks';
 import { hiddenScrollbar } from './home/ShelfCard';
@@ -35,7 +36,7 @@ const asButton = (run: () => void) => ({
 	tabIndex: 0,
 	cursor: 'pointer',
 	outline: 'none',
-	transition: 'background 0.15s',
+	transition: 'background 0.2s',
 	_focusVisible: { boxShadow: '0 0 0 3px #FFFFFFAA' },
 	onClick: run,
 	onKeyDown: (e: React.KeyboardEvent) => {
@@ -51,11 +52,16 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 	const { run, busy, isNowPlaying } = useShelfAction(item);
 	const playable = item.type === 'SONG' || item.type === 'VIDEO';
 	const openMenu = useSongMenu();
+	const openEntityMenu = useEntityMenu();
 
 	return (
 		<Flex
 			{...asButton(run)}
-			onContextMenu={playable ? (e: React.MouseEvent) => openMenu(e, shelfSong(item)) : undefined}
+			onContextMenu={(e: React.MouseEvent) =>
+				playable
+					? openMenu(e, shelfSong(item))
+					: openEntityMenu(e, item.type === 'ALBUM' || item.type === 'PLAYLIST' || item.type === 'ARTIST' ? { type: item.type, id: item.id, name: item.name } : null)
+			}
 			align='center'
 			gap='16px'
 			h='72px'
@@ -69,7 +75,7 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 		>
 			<Box
 				position='relative'
-				sx={isNowPlaying ? playingCover : undefined}
+				sx={coverTreatment(isNowPlaying)}
 				w='56px'
 				h='56px'
 				flexShrink={0}
@@ -93,11 +99,11 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 					<Center
 						position='absolute'
 						inset={0}
-						bg={isNowPlaying ? 'transparent' : '#00000080'}
+						bg={isNowPlaying ? 'transparent' : '#000000B3'}
 						opacity={isNowPlaying || busy ? 1 : 0}
 						_groupHover={{ opacity: 1 }}
 						_groupFocusVisible={{ opacity: 1 }}
-						transition='opacity 0.15s'
+						transition='opacity 0.2s'
 					>
 						{busy ? <Spinner size='sm' /> : isNowPlaying ? <SoundWave /> : <MdPlayArrow fontSize='30px' />}
 					</Center>
@@ -154,7 +160,7 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 			>
 				<Box
 					position='relative'
-					sx={isNowPlaying ? playingCover : undefined}
+					sx={coverTreatment(isNowPlaying)}
 					w={{ base: '88px', md: '112px' }}
 					h={{ base: '88px', md: '112px' }}
 					flexShrink={0}

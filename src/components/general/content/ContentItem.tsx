@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { atom, useAtomValue, useStore } from 'jotai';
 import Image from '../FadeImage';
 import { memo, useMemo, useState } from 'react';
-import { MdDelete, MdPauseCircle, MdPlayCircle, MdPlaylistAdd, MdPlaylistAddCheck } from 'react-icons/md';
+import { MdClose, MdDelete, MdPauseCircle, MdPlayCircle, MdPlaylistAdd, MdPlaylistAddCheck } from 'react-icons/md';
 import { currentMediaAtom } from '../../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../../atoms/CurrentPlaylistAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../../atoms/MediaControlAtom';
@@ -15,13 +15,26 @@ import { api, getImageUrl, sizedImage } from '../../../util/api';
 import { fillDuration } from '../../../util/fillDuration';
 import formatDuration from '../../../util/formatDuration';
 import { useNav } from '../../../hooks/useNav';
+import { useEntityMenu } from '../../../hooks/useEntityMenu';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { EntityLink } from '../../pages/EntityLinks';
 import { isHostAtom, socket } from '../AppFlow';
-import SoundWave, { playingCover } from './SoundWave';
+import SoundWave, { coverTreatment } from './SoundWave';
 
 // Lists hold many rows, so a row follows only what it shows about the player, not every change to it.
-export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult }>) {
+export default memo(function ContentItem({
+	item,
+	onRemove,
+	plainLinks = false
+}: Readonly<{
+	item: SearchResult;
+	/** Shows a button inside the row that takes it out of its list (Up Next). */
+	onRemove?: () => void;
+	/** Artist and album names are only text, not links (the queue: they are reached from the song's menu). */
+	plainLinks?: boolean;
+}>) {
+	// A function, not a component: a component made here would be a new one on every render.
+	const name = (id: string, text: string) => (plainLinks ? text : <EntityLink id={id}>{text}</EntityLink>);
 	const [isHovering, setIsHovering] = useState(false);
 	const isMobile = useBreakpointValue({ base: true, md: false });
 	const store = useStore();
@@ -41,12 +54,16 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 	const [isProcessing, setIsProcessing] = useState(false);
 	const isHost = useAtomValue(isHostAtom);
 	const openMenu = useSongMenu();
+	const openEntityMenu = useEntityMenu();
 
 	const isCurrentMedia = playback !== null;
 	const isOnCurrentPlaylist = useAtomValue(onPlaylistAtom);
 	// Pointing at the row swaps the wave for the pause button.
 	// While it loads the wave is a spinner, which stays even under the pointer that just clicked.
 	const showWave = isCurrentMedia && (!isHovering || playback === 'loading');
+	// The play or pause button that takes the wave's place. The cover is blurred and dimmed the same way as under the
+	// wave (not by a layer over it, which left a light rim), so pausing doesn't change how the cover looks.
+	const showButton = (isHovering || isMobile) && !showWave;
 
 	let specificDetails = null;
 
@@ -54,11 +71,11 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 		case ContentType.Song:
 			specificDetails = (
 				<Text fontSize='sm'>
-					<EntityLink id={item.artist.id ?? ''}>{item.artist.name}</EntityLink>
+					{name(item.artist.id ?? '', item.artist.name)}
 					{item.album?.name && (
 						<>
 							{' - '}
-							<EntityLink id={item.album.id}>{item.album.name}</EntityLink>
+							{name(item.album.id, item.album.name)}
 						</>
 					)}
 				</Text>
@@ -67,7 +84,7 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 		case ContentType.Video:
 			specificDetails = (
 				<Text fontSize='sm'>
-					<EntityLink id={item.artist.id ?? ''}>{item.artist.name}</EntityLink>
+					{name(item.artist.id ?? '', item.artist.name)}
 					{item.duration > 0 && ` - ${formatDuration(item.duration)}`}
 				</Text>
 			);
@@ -75,7 +92,7 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 		case ContentType.Album:
 			specificDetails = (
 				<Text fontSize='sm'>
-					<EntityLink id={item.artist.id ?? ''}>{item.artist.name}</EntityLink> - {item.year}
+					{name(item.artist.id ?? '', item.artist.name)} - {item.year}
 				</Text>
 			);
 			break;
@@ -159,8 +176,10 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 		<Flex
 			as={motion.div}
 			bg='#FFFFFF10'
+			// One duration (0.2s) for everything that appears or changes when a row is pointed at.
 			whileHover={{
-				backgroundColor: '#FFFFFF20'
+				backgroundColor: '#FFFFFF20',
+				transition: { duration: 0.2 }
 			}}
 			borderRadius='10px'
 			zIndex={2}
@@ -175,19 +194,21 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 			onMouseLeave={() => setIsHovering(false)}
 			cursor='pointer'
 			onClick={handleClick}
-			onContextMenu={
-				item.type === ContentType.Song || item.type === ContentType.Video
-					? (e: React.MouseEvent) => openMenu(e, item)
-					: undefined
-			}
+			onContextMenu={(e: React.MouseEvent) => {
+				if (item.type === ContentType.Song || item.type === ContentType.Video) openMenu(e, item);
+				else if (item.type === ContentType.Album) openEntityMenu(e, { type: 'ALBUM', id: item.id, name: item.name });
+				else if (item.type === ContentType.Playlist) openEntityMenu(e, { type: 'PLAYLIST', id: item.id, name: item.name });
+				else if (item.type === ContentType.Artist) openEntityMenu(e, { type: 'ARTIST', id: item.id, name: item.name });
+			}}
 		>
 			<Center>
 				<Box
+					position='relative'
 					flexShrink={0}
 					w='60px'
 					h='60px'
 					borderRadius={item.type === ContentType.Artist ? '50%' : '5px'}
-					sx={showWave ? playingCover : undefined}
+					sx={coverTreatment(isCurrentMedia)}
 				>
 					{item.thumbnail && (
 						<Image
@@ -216,17 +237,17 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 					</Center>
 				)}
 				<AnimatePresence>
-					{(isHovering || isMobile) && !showWave && (
+					{showButton && (
 						<Center
 							as={motion.div}
 							initial={{ opacity: 0 }}
-							animate={{ opacity: 1 }}
-							exit={{ opacity: 0 }}
+							animate={{ opacity: 1, transition: { duration: 0.2 } }}
+							exit={{ opacity: 0, transition: { duration: 0.2 } }}
 							width='60px'
 							height='60px'
 							borderRadius={item.type === ContentType.Artist ? '50%' : '5px'}
-							backdropFilter={item.type !== ContentType.Artist ? 'blur(2px)' : undefined}
-							bg={item.type !== ContentType.Artist ? '#00000050' : '#FFFFFF20'}
+							// On the current song the blurred cover is the dimming; on any other a plain dim, with no blur.
+							bg={isCurrentMedia ? undefined : item.type !== ContentType.Artist ? '#000000A6' : '#FFFFFF20'}
 							position='absolute'
 						>
 							{(item.type === ContentType.Song || item.type === ContentType.Video) &&
@@ -262,6 +283,7 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 				<Spacer />
 				<Fade
 					in={(isHovering || isMobile) && (item.type === ContentType.Song || item.type === ContentType.Video)}
+					transition={{ enter: { duration: 0.2 }, exit: { duration: 0.2 } }}
 				>
 					{isHost ? (
 						<IconButton
@@ -313,6 +335,22 @@ export default memo(function ContentItem({ item }: Readonly<{ item: SearchResult
 						/>
 					)}
 				</Fade>
+				{onRemove && (
+					// Like the add button beside it: only while the pointer is on the row (always on touch screens).
+					<Fade in={isHovering || isMobile} transition={{ enter: { duration: 0.2 }, exit: { duration: 0.2 } }}>
+						<IconButton
+							size='sm'
+							ml='8px'
+							aria-label='Remove from Up Next'
+							title='Remove from Up Next'
+							icon={<MdClose fontSize='20px' />}
+							onClick={(e) => {
+								e.stopPropagation();
+								onRemove();
+							}}
+						/>
+					</Fade>
+				)}
 			</Flex>
 		</Flex>
 	);

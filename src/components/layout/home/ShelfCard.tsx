@@ -7,7 +7,8 @@ import { useShelfAction } from '../../../hooks/useShelfAction';
 import { type ShelfItem, getImageUrl } from '../../../util/api';
 import { LinkedText } from '../../pages/EntityLinks';
 import QueueAddButton from '../../general/content/QueueAddButton';
-import SoundWave, { playingCover } from '../../general/content/SoundWave';
+import SoundWave, { coverTreatment } from '../../general/content/SoundWave';
+import { useEntityMenu } from '../../../hooks/useEntityMenu';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { shelfSong } from '../../../util/shelfSong';
 
@@ -30,6 +31,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 	const isVideo = item.type === 'VIDEO';
 	const isSong = item.type === 'SONG' || isVideo;
 	const openMenu = useSongMenu();
+	const openEntityMenu = useEntityMenu();
 
 	return (
 		<Box
@@ -46,11 +48,15 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 			scrollSnapAlign='start'
 			borderRadius='12px'
 			outline='none'
-			transition='background 0.15s'
+			transition='background 0.2s'
 			_hover={{ bg: '#FFFFFF14' }}
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			onClick={run}
-			onContextMenu={isSong ? (e: React.MouseEvent) => openMenu(e, shelfSong(item)) : undefined}
+			onContextMenu={(e: React.MouseEvent) =>
+				isSong
+					? openMenu(e, shelfSong(item))
+					: openEntityMenu(e, item.type === 'ALBUM' || item.type === 'PLAYLIST' || item.type === 'ARTIST' ? { type: item.type, id: item.id, name: item.name } : null)
+			}
 			onKeyDown={(e: React.KeyboardEvent) => {
 				if (e.key === 'Enter' || e.key === ' ') {
 					e.preventDefault();
@@ -61,7 +67,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 			<Box
 				position='relative'
 				w='100%'
-				sx={{ aspectRatio: isVideo ? '16 / 9' : '1 / 1', ...(isNowPlaying ? playingCover : {}) }}
+				sx={{ aspectRatio: isVideo ? '16 / 9' : '1 / 1', ...coverTreatment(isNowPlaying) }}
 				borderRadius={isArtist ? '50%' : '8px'}
 				overflow='hidden'
 				bg='#FFFFFF10'
@@ -81,11 +87,11 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 				<Center
 					position='absolute'
 					inset={0}
-					bg={isNowPlaying ? 'transparent' : '#00000066'}
+					bg={isNowPlaying ? 'transparent' : '#000000A6'}
 					opacity={isNowPlaying || busy ? 1 : 0}
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}
-					transition='opacity 0.15s'
+					transition='opacity 0.2s'
 				>
 					{busy ? <Spinner /> : isNowPlaying ? <SoundWave height={28} /> : <MdPlayArrow fontSize='44px' />}
 				</Center>

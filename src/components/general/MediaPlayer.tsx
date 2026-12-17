@@ -352,7 +352,8 @@ export default memo(function MediaPlayer() {
 		if (!suggested) return false;
 		setCurrentPlaylist({ ...currentPlaylist, [suggested.id]: suggested });
 		setCurrentMedia(suggested);
-		setUpNext((prev) => prev.filter((media) => media.id !== suggested.id && !currentPlaylist[media.id]));
+		// It stays in the Up Next list: the panel shows only what the queue lacks, so the song leaves one list as it joins the
+		// other. Taking it out here left it in neither for a moment, until the queue had drawn it.
 		return true;
 	}
 
