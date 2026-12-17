@@ -40,8 +40,12 @@ import ContentList from './ContentList';
 
 const EDGE = 48;
 
-/** Songs just dragged from one list into the other: their row is drawn again there, but it isn't new, so no entrance. */
-const moved = new Set<string>();
+/**
+ * Songs that have just gone from Up Next into the queue (dragged there, or reached by the player): their row is drawn
+ * again in the other list, but the song isn't new, so it gets no entrance. When it was last seen, to be read more than once.
+ */
+const moved = new Map<string, number>();
+const justMoved = (id: string) => Date.now() - (moved.get(id) ?? 0) < 1000;
 
 /** The nearest ancestor that scrolls, which a drag near its edge should scroll. */
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
@@ -297,7 +301,7 @@ const QueueRow = memo(function QueueRow({
 	onRemove?: (() => void) | undefined;
 }>) {
 	// Read once, when the row is first drawn.
-	const [arrived] = useState(() => moved.delete(media.id));
+	const [arrived] = useState(() => justMoved(media.id));
 	return (
 		<Box
 			{...grip}
@@ -355,6 +359,15 @@ const QueueLists = memo(function QueueLists() {
 	const upNextShown = upNext.filter((media) => !drawn.has(media.id));
 	const queueIds = songs.map((media) => media.id);
 	const upNextIds = upNextShown.map((media) => media.id);
+	// A song that was in Up Next and is now in the queue has moved over, whoever did it (the player does when it carries on
+	// into Up Next), so its row there isn't an arrival.
+	const seen = useRef({ queue: new Set<string>(), upNext: new Set<string>() });
+	for (const id of queueIds) {
+		if (!seen.current.queue.has(id) && seen.current.upNext.has(id)) moved.set(id, Date.now());
+	}
+	useLayoutEffect(() => {
+		seen.current = { queue: new Set(queueIds), upNext: new Set(upNextIds) };
+	});
 	const ids = [...queueIds, ...upNextIds];
 	const inQueue = queueIds.length;
 	const canDrag = isHost && isWhole;
@@ -393,7 +406,7 @@ const QueueLists = memo(function QueueLists() {
 			// From Up Next into the queue, at the row it was let go over (or the end).
 			const at = append ? inQueue : over;
 			reordered();
-			moved.add(id);
+			moved.set(id, Date.now());
 			addMedia([media]);
 			const next = [...queueIds];
 			next.splice(at, 0, id);
