@@ -82,6 +82,37 @@ export default memo(function MediaPlayer() {
 		if (queued) setCurrentPlaylist({ ...queue, [media.id]: { ...queued, duration: seconds } });
 	}, [store, setCurrentMedia, setCurrentPlaylist]);
 
+	// What Discord shows: the song, and while it plays how far along it is, worked out from the audio itself (not from when it
+	// was asked for, which is earlier than when it starts). Paused, it shows no progress, as Discord would keep counting.
+	// Sent once things settle: a change of song pauses and plays in quick succession, and Discord limits how often it listens.
+	const activityTimer = useRef<number>();
+	const sendActivity = useCallback(() => {
+		window.clearTimeout(activityTimer.current);
+		activityTimer.current = window.setTimeout(() => {
+			const media = store.get(currentMediaAtom);
+			const audio = playerRef.current as HTMLMediaElement | null;
+			if (!media || !audio) return;
+			const playing = !audio.paused && !audio.ended && audio.readyState >= 3;
+			const length = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : media.duration;
+			const start = Math.round(Date.now() - audio.currentTime * 1000);
+
+			const activity = {
+				type: 2,
+				instance: true,
+				details: media.name,
+				state: media.album?.name ? `${media.album.name} - ${media.artist.name}` : media.artist.name,
+				assets: { large_image: media.thumbnail },
+				...(playing ? { timestamps: length > 0 ? { start, end: Math.round(start + length * 1000) } : { start } } : {})
+			};
+			if (window.discordSDK) void window.discordSDK.commands.setActivity({ activity }).catch(() => {});
+			if ('api' in window) {
+				// @ts-expect-error Desktop API
+				window.api.setActivity(activity);
+			}
+		}, 800);
+	}, [store]);
+	useEffect(() => () => window.clearTimeout(activityTimer.current), []);
+
 	const mediaPlayerSetup = useCallback(async () => {
 		console.log('mediaPlayerSetup called', { currentMedia });
 		if (!currentMedia) {
@@ -175,31 +206,6 @@ export default memo(function MediaPlayer() {
 						]
 					: []
 			});
-		}
-		if (typeof window !== 'undefined') {
-			const activity = {
-				type: 2,
-				instance: true,
-				details: currentMedia.name,
-				state: currentMedia.album?.name
-					? currentMedia.album.name + ' - ' + currentMedia.artist.name
-					: currentMedia.artist.name,
-				assets: {
-					large_image: currentMedia.thumbnail
-				},
-				timestamps: {
-					start: Date.now(),
-					end: Date.now() + currentMedia.duration * 1000
-				}
-			};
-			if (window.discordSDK)
-				await window.discordSDK.commands.setActivity({
-					activity
-				});
-			if ('api' in window) {
-				// @ts-expect-error Desktop API
-				window.api.setActivity(activity);
-			}
 		}
 	}, [currentMedia?.id, setCurrentMedia]);
 
@@ -421,7 +427,10 @@ export default memo(function MediaPlayer() {
 				// Functional updates: these fire from the media element at any time, and spreading the value from the
 				// last render could bring back a flag (like isLoading) that has since been cleared.
 				onPlay={() => patchControls({ isPlaying: true })}
-				onPause={() => patchControls({ isPlaying: false, isBuffering: false })}
+				onPause={() => {
+					patchControls({ isPlaying: false, isBuffering: false });
+					sendActivity();
+				}}
 				onEnded={() => {
 					if (!playNext()) patchControls({ isPlaying: false });
 				}}
@@ -433,33 +442,7 @@ export default memo(function MediaPlayer() {
 								? playerRef.current.getCurrentTime()
 								: 0;
 					if (isHost) socket?.emit('seekTo', position);
-					if (typeof window !== 'undefined' && playerRef.current && currentMedia) {
-						const start = Date.now() - position * 1000;
-						const end = start + currentMedia.duration * 1000;
-						const activity = {
-							type: 2,
-							instance: true,
-							details: currentMedia.name,
-							state: currentMedia.album?.name
-								? currentMedia.album.name + ' - ' + currentMedia.artist.name
-								: currentMedia.artist.name,
-							assets: {
-								large_image: currentMedia.thumbnail
-							},
-							timestamps: {
-								start,
-								end
-							}
-						};
-						if (window.discordSDK)
-							window.discordSDK.commands.setActivity({
-								activity
-							});
-						if ('api' in window) {
-							// @ts-expect-error Desktop API
-							window.api.setActivity(activity);
-						}
-					}
+					sendActivity();
 				}}
 				onWaiting={() => patchControls({ isBuffering: true })}
 				onPlaying={() => {
@@ -468,10 +451,14 @@ export default memo(function MediaPlayer() {
 					// Also here, for a length that arrived before the song it belongs to was current.
 					applyRealDuration();
 					patchControls({ isBuffering: false, isLoading: false, isPlaying: true });
+					sendActivity();
 				}}
 				// The first moment a newly loaded song can be moved. A paused room sends nothing more, so without this a
 				// guest joining it would sit at the start.
-				onDurationChange={applyRealDuration}
+				onDurationChange={() => {
+					applyRealDuration();
+					sendActivity();
+				}}
 				onLoadedMetadata={() => {
 					player.element = playerRef.current;
 					lastCorrection.current = 0;

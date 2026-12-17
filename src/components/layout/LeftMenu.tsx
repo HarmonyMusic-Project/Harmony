@@ -30,13 +30,14 @@ import { sidebarTabAtom } from '../../atoms/SidebarTabAtom';
 import { defaultMediaControls, isPlayingAtom, isSidePanelClosedAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import type { SearchResult } from '../../types/SearchResult';
-import { type Word, api } from '../../util/api';
+import { type Related as RelatedData, type Word, api } from '../../util/api';
 import { withMusicGaps } from '../../util/lyricGaps';
 import SungWords from './SungWords';
 import { isHostAtom } from '../general/AppFlow';
 import ContentItem from '../general/content/ContentItem';
 import LogoIcon from '../icons/LogoIcon';
 import ContentList from './ContentList';
+import RelatedRow from './RelatedRow';
 
 const EDGE = 48;
 
@@ -974,33 +975,53 @@ const Lyrics = memo(function Lyrics({
 	);
 });
 
-const Related = memo(function Related({ query }: Readonly<{ query?: string }>) {
-	const [related, setRelated] = useState<SearchResult[] | null>(null);
-	const [isLoading, setIsLoading] = useState(false);
+/** YouTube Music's own "Related" tab for the playing song: more like it, playlists, similar artists, the artist's albums. */
+const Related = memo(function Related({ songId }: Readonly<{ songId: string }>) {
+	const [related, setRelated] = useState<RelatedData | null | undefined>(undefined);
 	const fade = useScrollFade({ axis: 'y', fade: 36 });
 
 	useEffect(() => {
-		async function relatedSetup() {
-			if (!query) return;
-			setIsLoading(true);
-			setRelated(await api.content.search(query));
-			setIsLoading(false);
-		}
-		relatedSetup();
-	}, [query]);
+		let current = true;
+		setRelated(undefined);
+		void api.content.related(songId).then((data) => current && setRelated(data));
+		return () => {
+			current = false;
+		};
+	}, [songId]);
 
 	return (
 		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' pr='10px' pb='24px' overflowY='auto'
 				// Pulling down past the top of this list scrolls nothing else, so it can't refresh the page mid-song.
 				overscrollBehavior='contain'>
-			{isLoading ? (
+			{related === undefined ? (
 				<Center w='100%' h='100%'>
 					<Spinner size='xl' />
 				</Center>
-			) : related ? (
-				<ContentList items={related} />
+			) : !related || related.shelves.length === 0 ? (
+				<Text opacity={0.7}>YouTube Music has nothing related to this song.</Text>
 			) : (
-				<Text>Please try again.</Text>
+				<Flex direction='column' gap='24px'>
+					{related.shelves.map((shelf) => (
+						<Flex key={shelf.title} direction='column' gap='4px'>
+							<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.700' px='6px' pb='4px'>
+								{shelf.title}
+							</Text>
+							{shelf.items.map((item) => (
+								<RelatedRow key={`${item.type}-${item.id}`} item={item} />
+							))}
+						</Flex>
+					))}
+					{related.about && (
+						<Flex direction='column' gap='6px' px='6px'>
+							<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.700'>
+								{related.about.title}
+							</Text>
+							<Text fontSize='sm' opacity={0.85} whiteSpace='pre-line'>
+								{related.about.text}
+							</Text>
+						</Flex>
+					)}
+				</Flex>
 			)}
 		</Box>
 	);
@@ -1097,7 +1118,7 @@ export default memo(function LeftMenu() {
 							</TabPanel>
 							<TabPanel h='100%' w='100%' pr='0' py='0'>
 								{currentMedia ? (
-									<Related query={currentMedia.name} />
+									<Related songId={currentMedia.id} />
 								) : (
 									<Text>Select a song to view related songs.</Text>
 								)}
