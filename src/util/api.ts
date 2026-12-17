@@ -20,6 +20,7 @@ const HOUR = 60 * MINUTE;
 const FRESH_FOR = {
 	search: 10 * MINUTE,
 	suggestions: 10 * MINUTE,
+	related: HOUR,
 	// Artist, album and playlist pages change now and then (new releases, edited playlists).
 	page: 30 * MINUTE,
 	upNext: HOUR,
@@ -59,6 +60,9 @@ export type ShelfItem = {
 };
 
 export type Shelf = { title: string; subtitle?: string; items: ShelfItem[] };
+
+/** A song's "Related" tab: shelves of songs, playlists, artists and albums, and some words about the artist. */
+export type Related = { shelves: Shelf[]; about?: { title: string; text: string } };
 
 /** A word (or part of one) with when it is sung, in seconds. */
 export type Word = [start: number, end: number, text: string];
@@ -109,6 +113,9 @@ export const api = {
 			if (filter) qs.set('filter', filter);
 			return getJson<SearchPage>(`search-page?${qs}`, FRESH_FOR.search);
 		},
+		/** What YouTube Music's own "Related" tab holds for a song. */
+		related: async (songId: string): Promise<Related | null> =>
+			songId ? getJson<Related>(`media/related?id=${encodeURIComponent(songId)}`, FRESH_FOR.related).catch(() => null) : null,
 		/** What YouTube Music suggests as you type a search. */
 		searchSuggestions: async (query: string): Promise<string[]> => {
 			if (!query.trim()) return [];
