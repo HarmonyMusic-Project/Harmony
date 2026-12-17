@@ -38,7 +38,8 @@ export default function EntityContextMenu() {
 		<Menu key={`${x}-${y}-${entity.id}`} isOpen onClose={close} placement='bottom-start' strategy='fixed' isLazy>
 			<MenuButton as={Box} position='fixed' left={`${x}px`} top={`${y}px`} w='1px' h='1px' pointerEvents='none' aria-hidden />
 			<Portal>
-				<MenuList bg='#1c1c1cf5' color='#fff' borderColor='#FFFFFF1A' minW='220px' zIndex={30}>
+				<MenuList bg='#1c1c1c99'
+					backdropFilter='blur(24px) saturate(1.3)' color='#fff' borderColor='#FFFFFF1A' minW='220px' zIndex={30}>
 					<MenuItem {...item} icon={<MdOpenInNew fontSize='20px' />} onClick={openIt}>
 						Open {entity.type === 'ARTIST' ? 'artist' : entity.type === 'ALBUM' ? 'album' : 'playlist'}
 					</MenuItem>

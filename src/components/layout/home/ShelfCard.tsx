@@ -87,7 +87,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 				<Center
 					position='absolute'
 					inset={0}
-					bg={isNowPlaying ? 'transparent' : '#00000066'}
+					bg={isNowPlaying ? 'transparent' : '#000000A6'}
 					opacity={isNowPlaying || busy ? 1 : 0}
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}

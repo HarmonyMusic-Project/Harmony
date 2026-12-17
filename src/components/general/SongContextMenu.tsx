@@ -61,7 +61,8 @@ export default function SongContextMenu() {
 			<MenuButton as={Box} position='fixed' left={`${x}px`} top={`${y}px`} w='1px' h='1px' pointerEvents='none' aria-hidden />
 			<Portal>
 				<MenuList
-					bg='#1c1c1cf5'
+					bg='#1c1c1c99'
+					backdropFilter='blur(24px) saturate(1.3)'
 					color='#fff'
 					borderColor='#FFFFFF1A'
 					minW='220px'

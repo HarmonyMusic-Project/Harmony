@@ -69,7 +69,7 @@ export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfIte
 				<Center
 					position='absolute'
 					inset={0}
-					bg={isNowPlaying ? 'transparent' : '#00000080'}
+					bg={isNowPlaying ? 'transparent' : '#000000B3'}
 					opacity={isNowPlaying || busy ? 1 : 0}
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}

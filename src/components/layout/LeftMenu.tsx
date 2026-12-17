@@ -325,11 +325,11 @@ const QueueRow = memo(function QueueRow({
 			borderRadius='10px'
 		>
 			{arrived ? (
-				<ContentItem item={media} onRemove={onRemove} />
+				<ContentItem item={media} onRemove={onRemove} plainLinks />
 			) : (
 				// One after another, but only so far: row 100 shouldn't turn up two seconds late.
 				<SlideFade in delay={Math.min(index, 12) * 0.02}>
-					<ContentItem item={media} onRemove={onRemove} />
+					<ContentItem item={media} onRemove={onRemove} plainLinks />
 				</SlideFade>
 			)}
 		</Box>

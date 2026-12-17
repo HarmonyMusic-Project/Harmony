@@ -24,8 +24,17 @@ import SoundWave, { coverTreatment } from './SoundWave';
 // Lists hold many rows, so a row follows only what it shows about the player, not every change to it.
 export default memo(function ContentItem({
 	item,
-	onRemove
-}: Readonly<{ item: SearchResult; /** Shows a button inside the row that takes it out of its list (Up Next). */ onRemove?: () => void }>) {
+	onRemove,
+	plainLinks = false
+}: Readonly<{
+	item: SearchResult;
+	/** Shows a button inside the row that takes it out of its list (Up Next). */
+	onRemove?: () => void;
+	/** Artist and album names are only text, not links (the queue: they are reached from the song's menu). */
+	plainLinks?: boolean;
+}>) {
+	// A function, not a component: a component made here would be a new one on every render.
+	const name = (id: string, text: string) => (plainLinks ? text : <EntityLink id={id}>{text}</EntityLink>);
 	const [isHovering, setIsHovering] = useState(false);
 	const isMobile = useBreakpointValue({ base: true, md: false });
 	const store = useStore();
@@ -62,11 +71,11 @@ export default memo(function ContentItem({
 		case ContentType.Song:
 			specificDetails = (
 				<Text fontSize='sm'>
-					<EntityLink id={item.artist.id ?? ''}>{item.artist.name}</EntityLink>
+					{name(item.artist.id ?? '', item.artist.name)}
 					{item.album?.name && (
 						<>
 							{' - '}
-							<EntityLink id={item.album.id}>{item.album.name}</EntityLink>
+							{name(item.album.id, item.album.name)}
 						</>
 					)}
 				</Text>
@@ -75,7 +84,7 @@ export default memo(function ContentItem({
 		case ContentType.Video:
 			specificDetails = (
 				<Text fontSize='sm'>
-					<EntityLink id={item.artist.id ?? ''}>{item.artist.name}</EntityLink>
+					{name(item.artist.id ?? '', item.artist.name)}
 					{item.duration > 0 && ` - ${formatDuration(item.duration)}`}
 				</Text>
 			);
@@ -83,7 +92,7 @@ export default memo(function ContentItem({
 		case ContentType.Album:
 			specificDetails = (
 				<Text fontSize='sm'>
-					<EntityLink id={item.artist.id ?? ''}>{item.artist.name}</EntityLink> - {item.year}
+					{name(item.artist.id ?? '', item.artist.name)} - {item.year}
 				</Text>
 			);
 			break;
@@ -236,7 +245,7 @@ export default memo(function ContentItem({
 							height='60px'
 							borderRadius={item.type === ContentType.Artist ? '50%' : '5px'}
 							// On the current song the blurred cover is the dimming; on any other a plain dim, with no blur.
-							bg={isCurrentMedia ? undefined : item.type !== ContentType.Artist ? '#00000050' : '#FFFFFF20'}
+							bg={isCurrentMedia ? undefined : item.type !== ContentType.Artist ? '#000000A6' : '#FFFFFF20'}
 							position='absolute'
 						>
 							{(item.type === ContentType.Song || item.type === ContentType.Video) &&
