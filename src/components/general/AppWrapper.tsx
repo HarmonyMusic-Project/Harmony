@@ -14,7 +14,6 @@ import { useAccountSync } from '../../hooks/useAccountSync';
 import IndexLoadingScreen from '../screens/LoadingScreen';
 import AppFlow from './AppFlow';
 import Backdrop, { type Palette } from './Backdrop';
-import { CoverFilters } from './content/BlurredCover';
 import EntityContextMenu from './EntityContextMenu';
 import SongContextMenu from './SongContextMenu';
 
@@ -88,7 +87,6 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 		<AppFlow>
 			{({ isModalOpen }: { isModalOpen: boolean }) => (
 				<Box h='100%' w='100%'>
-					<CoverFilters />
 					<SongContextMenu />
 					<EntityContextMenu />
 					<Fade in style={{ zIndex: -1, height: '100%' }}>

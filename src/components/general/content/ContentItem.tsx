@@ -19,8 +19,7 @@ import { useEntityMenu } from '../../../hooks/useEntityMenu';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { EntityLink } from '../../pages/EntityLinks';
 import { isHostAtom, socket } from '../AppFlow';
-import BlurredCover from './BlurredCover';
-import SoundWave, { coverBox } from './SoundWave';
+import SoundWave, { coverTreatment } from './SoundWave';
 
 // Lists hold many rows, so a row follows only what it shows about the player, not every change to it.
 export default memo(function ContentItem({
@@ -198,7 +197,7 @@ export default memo(function ContentItem({
 					w='60px'
 					h='60px'
 					borderRadius={item.type === ContentType.Artist ? '50%' : '5px'}
-					sx={coverBox}
+					sx={coverTreatment(isCurrentMedia)}
 				>
 					{item.thumbnail && (
 						<Image
@@ -220,7 +219,6 @@ export default memo(function ContentItem({
 							unoptimized
 						/>
 					)}
-					{item.thumbnail && <BlurredCover src={getImageUrl(sizedImage(item.thumbnail, 120))} on={!!(showWave || (showButton && item.type !== ContentType.Artist))} />}
 				</Box>
 				{showWave && (
 					<Center position='absolute' w='60px' h='60px'>
@@ -237,7 +235,8 @@ export default memo(function ContentItem({
 							width='60px'
 							height='60px'
 							borderRadius={item.type === ContentType.Artist ? '50%' : '5px'}
-							bg={item.type !== ContentType.Artist ? undefined : '#FFFFFF20'}
+							// On the current song the blurred cover is the dimming; on any other a plain dim, with no blur.
+							bg={isCurrentMedia ? undefined : item.type !== ContentType.Artist ? '#00000050' : '#FFFFFF20'}
 							position='absolute'
 						>
 							{(item.type === ContentType.Song || item.type === ContentType.Video) &&

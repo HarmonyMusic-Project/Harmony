@@ -8,8 +8,22 @@ import { readLevels } from '../../../util/audioLevels';
 
 const bounce = keyframes`from { transform: scaleY(0.35); } to { transform: scaleY(0.85); }`;
 
-/** The box around a cover that gets a blurred copy over it (see BlurredCover). */
-export const coverBox = { overflow: 'hidden', isolation: 'isolate' } as const;
+/**
+ * For the box around the cover of the current song: the picture itself is blurred and dimmed (a layer laid over it
+ * never matched its rounded edges and left a light rim), and scaled up so the blur's soft border is cut off. It eases in
+ * and out. The transition has to be there before the filter changes, so it is always set and only the values change;
+ * the image's own fade-in sets one inline, so this has to win and carry its opacity along.
+ */
+export const coverTreatment = (on: boolean) =>
+	({
+		overflow: 'hidden',
+		isolation: 'isolate',
+		'& img': {
+			transition: 'opacity 0.35s, filter 0.3s ease, transform 0.3s ease !important',
+			filter: on ? 'blur(1.5px) brightness(0.55)' : 'blur(0px) brightness(1)',
+			transform: on ? 'scale(1.15)' : 'scale(1)'
+		}
+	}) as const;
 
 const fadeIn = keyframes`from { opacity: 0; } to { opacity: 1; }`;
 

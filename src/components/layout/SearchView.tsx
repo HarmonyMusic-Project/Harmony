@@ -14,8 +14,7 @@ import QueueAddButton from '../general/content/QueueAddButton';
 import { type SearchFilter, type SearchItem, type SearchPage, api, getImageUrl, sizedImage } from '../../util/api';
 import { trackToMedia } from '../../util/trackToMedia';
 import Image from '../general/FadeImage';
-import BlurredCover from '../general/content/BlurredCover';
-import SoundWave, { coverBox } from '../general/content/SoundWave';
+import SoundWave, { coverTreatment } from '../general/content/SoundWave';
 import Skeleton from '../general/Skeleton';
 import { LinkedText } from '../pages/EntityLinks';
 import { hiddenScrollbar } from './home/ShelfCard';
@@ -76,7 +75,7 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 		>
 			<Box
 				position='relative'
-				sx={coverBox}
+				sx={coverTreatment(isNowPlaying)}
 				w='56px'
 				h='56px'
 				flexShrink={0}
@@ -96,7 +95,6 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 						unoptimized
 					/>
 				)}
-				{item.thumbnail && <BlurredCover src={getImageUrl(sizedImage(item.thumbnail, 120))} on={isNowPlaying} />}
 				{(playable || busy) && (
 					<Center
 						position='absolute'
@@ -162,7 +160,7 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 			>
 				<Box
 					position='relative'
-					sx={coverBox}
+					sx={coverTreatment(isNowPlaying)}
 					w={{ base: '88px', md: '112px' }}
 					h={{ base: '88px', md: '112px' }}
 					flexShrink={0}
@@ -181,7 +179,6 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 							unoptimized
 						/>
 					)}
-					{item.thumbnail && <BlurredCover src={getImageUrl(item.thumbnail)} on={isNowPlaying} />}
 					{isNowPlaying && (
 						<Center position='absolute' inset={0}>
 							<SoundWave height={28} />
