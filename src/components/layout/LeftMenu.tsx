@@ -49,14 +49,17 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 	return null;
 }
 
-type Drag = { id: string; dy: number; over: number };
+/** `over` is the row nearest the pointer; `append` is the pointer being above the second list's first row. */
+type Drag = { id: string; dy: number; over: number; append: boolean };
+type Drop = { id: string; over: number; append: boolean };
 
 /**
- * Dragging a queue row by its grip to another place. Done with plain pointer events (so it works with a finger as well
- * as a mouse): the row follows the pointer, a bar shows where it will land, and the list scrolls near its edges.
- * Dropping it hands the new order to `onDrop`; nothing changes (or is sent to the room) before that.
+ * Dragging rows to other places, in one list or from the second list (from `boundary` on) up into the first. Done with
+ * plain pointer events (so it works with a finger as well as a mouse): the row follows the pointer, a bar shows where it
+ * will land, and the list scrolls near its edges. Letting go hands where it landed to `onDrop`; nothing changes (or is
+ * sent to the room) before that.
  */
-function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
+function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Number.POSITIVE_INFINITY) {
 	const rows = useRef(new Map<string, HTMLElement>());
 	const [drag, setDrag] = useState<Drag | null>(null);
 	const idsRef = useRef(ids);
@@ -67,6 +70,7 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 		startScroll: number;
 		y: number;
 		over: number;
+		append: boolean;
 		scroller: HTMLElement | null;
 		frame: number;
 	} | null>(null);
@@ -77,19 +81,33 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 		const dy = s.y - s.startY + ((s.scroller?.scrollTop ?? 0) - s.startScroll);
 		let over = idsRef.current.indexOf(s.id);
 		let nearest = Number.POSITIVE_INFINITY;
-		idsRef.current.forEach((id, i) => {
+		const naturalBox = (id: string) => {
 			const box = rows.current.get(id)?.getBoundingClientRect();
-			if (!box) return;
 			// The row being dragged is moved by the drag itself; where it would sit is without that.
-			const shift = id === s.id ? dy : 0;
-			const gap = Math.abs(s.y - ((box.top + box.bottom) / 2 - shift));
+			return box ? { top: box.top - (id === s.id ? dy : 0), bottom: box.bottom - (id === s.id ? dy : 0) } : null;
+		};
+		idsRef.current.forEach((id, i) => {
+			const box = naturalBox(id);
+			if (!box) return;
+			const gap = Math.abs(s.y - (box.top + box.bottom) / 2);
 			if (gap < nearest) {
 				nearest = gap;
 				over = i;
 			}
 		});
+		// From the second list, below the middle of the first list's last row and above the second's first means the end of
+		// the first (the gap and the "Up Next" heading between them).
+		const fromSecond = idsRef.current.indexOf(s.id) >= boundary;
+		const lastOfFirst = naturalBox(idsRef.current[boundary - 1] ?? '');
+		const firstOfSecond = naturalBox(idsRef.current[boundary] ?? '');
+		s.append =
+			fromSecond &&
+			!!lastOfFirst &&
+			!!firstOfSecond &&
+			s.y > (lastOfFirst.top + lastOfFirst.bottom) / 2 &&
+			s.y < firstOfSecond.top;
 		s.over = over;
-		setDrag({ id: s.id, dy, over });
+		setDrag({ id: s.id, dy, over, append: s.append });
 	};
 
 	const tick = () => {
@@ -112,11 +130,7 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 		cancelAnimationFrame(s.frame);
 		session.current = null;
 		setDrag(null);
-		const from = idsRef.current.indexOf(s.id);
-		if (!save || s.over === from) return;
-		const next = idsRef.current.filter((id) => id !== s.id);
-		next.splice(s.over, 0, s.id);
-		onDrop(next);
+		if (save) onDrop({ id: s.id, over: s.over, append: s.append });
 	};
 
 	useEffect(
@@ -146,6 +160,7 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 			startScroll: scroller?.scrollTop ?? 0,
 			y,
 			over: idsRef.current.indexOf(id),
+			append: false,
 			scroller,
 			frame: 0
 		};
@@ -237,12 +252,16 @@ function useRowDrag(ids: string[], onDrop: (ids: string[]) => void) {
 	return { drag, grip, register };
 }
 
-/** One row of the queue as the host sees it: a grip to drag it by, then the song. */
+type Marker = 'top' | 'bottom' | null;
+
+/** One row of a list the host can rearrange: drag it anywhere, and a bar shows where it would land. */
 const QueueRow = memo(function QueueRow({
 	media,
 	index,
-	drag,
-	from,
+	dragging,
+	dy,
+	anyDrag,
+	marker,
 	grip,
 	register,
 	playingRow,
@@ -250,18 +269,16 @@ const QueueRow = memo(function QueueRow({
 }: Readonly<{
 	media: Media;
 	index: number;
-	drag: Drag | null;
-	from: number;
+	dragging: boolean;
+	dy: number;
+	anyDrag: boolean;
+	marker: Marker;
 	grip: React.HTMLAttributes<HTMLElement>;
 	register: (el: HTMLElement | null) => void;
 	playingRow?: React.RefObject<HTMLDivElement> | undefined;
-	/** Shows a button that takes the row out of the list. */
-	onRemove?: () => void;
+	/** Shows a button inside the row that takes it out of its list. */
+	onRemove?: (() => void) | undefined;
 }>) {
-	const dragging = drag?.id === media.id;
-	// A bar on the side of this row the dragged song would land on.
-	const marker = drag && !dragging && drag.over === index ? (drag.over > from ? 'bottom' : 'top') : null;
-
 	return (
 		<Box
 			{...grip}
@@ -271,12 +288,12 @@ const QueueRow = memo(function QueueRow({
 			}}
 			position='relative'
 			zIndex={dragging ? 5 : undefined}
-			cursor={drag ? 'grabbing' : undefined}
+			cursor={anyDrag ? 'grabbing' : undefined}
 			userSelect='none'
 			// Picked up: solid, so the rows under it don't show through, and a shadow small enough for the panel not to cut off.
 			style={
 				dragging
-					? { transform: `translateY(${drag?.dy ?? 0}px)`, boxShadow: '0 2px 10px #000000B0', background: '#232323' }
+					? { transform: `translateY(${dy}px)`, boxShadow: '0 2px 10px #000000B0', background: '#232323' }
 					: undefined
 			}
 			borderRadius='10px'
@@ -302,11 +319,13 @@ const QueueRow = memo(function QueueRow({
 	);
 });
 
-const Playlist = memo(function Playlist() {
+/** The queue, and Up Next under it. The host can reorder either, and drag a song from Up Next into the queue. */
+const QueueLists = memo(function QueueLists() {
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	const [currentMedia] = useAtom(currentMediaAtom);
+	const [upNext, setUpNext] = useAtom(upNextAtom);
 	const isHost = useAtomValue(isHostAtom);
-	const { setOrder } = useQueueActions();
+	const { setOrder, addMedia } = useQueueActions();
 	// A long queue takes a while to draw: the click and the player are shown first, the rows right after.
 	const queue = Object.values(useDeferredValue(currentPlaylist));
 	const [isWhole, setIsWhole] = useState(false);
@@ -316,77 +335,120 @@ const Playlist = memo(function Playlist() {
 	// Only once it is in the list: a song can start a moment before its row exists.
 	const playingId = songs.some((media) => media.id === currentMedia?.id) ? currentMedia?.id : undefined;
 	const playingRow = useFollowPlaying(playingId);
-	const { drag, grip, register } = useRowDrag(
-		songs.map((media) => media.id),
-		setOrder
-	);
-	const canReorder = isHost && isWhole && songs.length > 1;
-	const from = drag ? songs.findIndex((media) => media.id === drag.id) : -1;
 
-	// Scrolling and the fade at the edges belong to the panel around this list.
+	const queueIds = songs.map((media) => media.id);
+	const upNextIds = upNext.map((media) => media.id);
+	const ids = [...queueIds, ...upNextIds];
+	const inQueue = queueIds.length;
+	const canDrag = isHost && isWhole;
+
+	const putUpNext = (order: string[]) =>
+		setUpNext((previous) => {
+			const byId = new Map(previous.map((media) => [media.id, media] as const));
+			return [...order.flatMap((id) => byId.get(id) ?? []), ...previous.filter((media) => !order.includes(media.id))];
+		});
+
+	const onDrop = ({ id, over, append }: Drop) => {
+		const from = ids.indexOf(id);
+		if (from < 0) return;
+
+		if (from < inQueue) {
+			// Within the queue; let go over Up Next and it goes to the end.
+			const to = Math.min(over, inQueue - 1);
+			if (to === from) return;
+			const next = queueIds.filter((queued) => queued !== id);
+			next.splice(to, 0, id);
+			setOrder(next);
+			return;
+		}
+
+		const media = upNext[from - inQueue];
+		if (!media) return;
+		if (append || over < inQueue) {
+			// From Up Next into the queue, at the row it was let go over (or the end).
+			const at = append ? inQueue : over;
+			addMedia([media]);
+			const next = [...queueIds];
+			next.splice(at, 0, id);
+			setOrder(next);
+			setUpNext((previous) => previous.filter((entry) => entry.id !== id));
+			return;
+		}
+
+		// Within Up Next.
+		const to = over - inQueue;
+		if (to === from - inQueue) return;
+		const next = upNextIds.filter((entry) => entry !== id);
+		next.splice(to, 0, id);
+		putUpNext(next);
+	};
+
+	const { drag, grip, register } = useRowDrag(ids, onDrop, inQueue);
+
+	/** The side of row `index` the dragged song would land on. */
+	const markerOf = (index: number): Marker => {
+		if (!drag || ids[index] === drag.id) return null;
+		const from = ids.indexOf(drag.id);
+		const fromQueue = from < inQueue;
+		// From Up Next to the end of the queue, or from the queue to the end (over Up Next).
+		if (drag.append || (fromQueue && drag.over >= inQueue)) return index === inQueue - 1 ? 'bottom' : null;
+		if (drag.over !== index) return null;
+		if (!fromQueue && index < inQueue) return 'top';
+		return drag.over > from ? 'bottom' : 'top';
+	};
+	const row = (media: Media, index: number, local: number, remove?: () => void) => (
+		<QueueRow
+			key={media.id}
+			media={media}
+			index={local}
+			dragging={drag?.id === media.id}
+			dy={drag?.dy ?? 0}
+			anyDrag={!!drag}
+			marker={markerOf(index)}
+			grip={grip(media.id)}
+			register={register(media.id)}
+			playingRow={media.id === playingId ? playingRow : undefined}
+			onRemove={remove}
+		/>
+	);
+
+	// Scrolling and the fade at the edges belong to the panel around the lists.
 	return (
-		<Flex w='100%' direction='column' gap='20px'>
-			{songs.map((media, i) =>
-				canReorder ? (
-					<QueueRow
-						key={media.id}
-						media={media}
-						index={i}
-						drag={drag}
-						from={from}
-						grip={grip(media.id)}
-						register={register(media.id)}
-						playingRow={media.id === playingId ? playingRow : undefined}
-					/>
-				) : (
-					<Box key={media.id + i} ref={media.id === playingId ? playingRow : undefined}>
-						{/* One after another, but only so far: row 100 shouldn't turn up two seconds late. */}
-						<SlideFade in delay={Math.min(i, 12) * 0.02}>
-							<ContentItem item={media} />
-						</SlideFade>
-					</Box>
-				)
-			)}
-		</Flex>
-	);
-});
-
-const UpNext = memo(function UpNext() {
-	const [upNext, setUpNext] = useAtom(upNextAtom);
-	// What comes after the queue: the host's player carries on with the first of these, so they can be put in order.
-	const { drag, grip, register } = useRowDrag(
-		upNext.map((media) => media.id),
-		(ids) =>
-			setUpNext((previous) => {
-				const byId = new Map(previous.map((media) => [media.id, media] as const));
-				const sorted = ids.flatMap((id) => byId.get(id) ?? []);
-				return [...sorted, ...previous.filter((media) => !ids.includes(media.id))];
-			})
-	);
-
-	if (upNext.length === 0) return null;
-	const from = drag ? upNext.findIndex((media) => media.id === drag.id) : -1;
-
-	return (
-		<Flex w='100%' direction='column' gap='10px' mt='20px'>
-			<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.600' px='10px'>
-				UP NEXT
-			</Text>
+		<>
 			<Flex w='100%' direction='column' gap='20px'>
-				{upNext.map((media, i) => (
-					<QueueRow
-						key={media.id}
-						media={media}
-						index={i}
-						drag={drag}
-						from={from}
-						grip={grip(media.id)}
-						register={register(media.id)}
-						onRemove={() => setUpNext((previous) => previous.filter((item) => item.id !== media.id))}
-					/>
-				))}
+				{songs.map((media, i) =>
+					canDrag ? (
+						row(media, i, i)
+					) : (
+						<Box key={media.id + i} ref={media.id === playingId ? playingRow : undefined}>
+							{/* One after another, but only so far: row 100 shouldn't turn up two seconds late. */}
+							<SlideFade in delay={Math.min(i, 12) * 0.02}>
+								<ContentItem item={media} />
+							</SlideFade>
+						</Box>
+					)
+				)}
 			</Flex>
-		</Flex>
+
+			{upNext.length > 0 && (
+				<Flex w='100%' direction='column' gap='10px' mt='20px'>
+					<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.600' px='10px'>
+						UP NEXT
+					</Text>
+					<Flex w='100%' direction='column' gap='20px'>
+						{upNext.map((media, i) =>
+							canDrag ? (
+								row(media, inQueue + i, i, () => setUpNext((previous) => previous.filter((entry) => entry.id !== media.id)))
+							) : (
+								<SlideFade in delay={Math.min(i, 12) * 0.02} key={media.id + i}>
+									<ContentItem item={media} />
+								</SlideFade>
+							)
+						)}
+					</Flex>
+				</Flex>
+			)}
+		</>
 	);
 });
 
@@ -945,8 +1007,7 @@ export default memo(function LeftMenu() {
 								style={playlistFade.style}
 							>
 								<Flex direction='column'>
-									<Playlist />
-									<UpNext />
+									<QueueLists />
 								</Flex>
 							</TabPanel>
 							<TabPanel h='100%' w='100%' pr='0' py='0'>
