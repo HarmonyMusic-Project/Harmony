@@ -20,7 +20,7 @@ import {
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom } from 'jotai';
 import Image from '../general/FadeImage';
-import { memo, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
 	MdClose,
 	MdDownload,
@@ -72,8 +72,21 @@ export default memo(function Controls() {
 		});
 	};
 
-	// Below 1280px the extra buttons crowd the bar, so they move into one menu.
-	const isRoomy = useBreakpointValue({ base: false, xl: true });
+	// When the bar itself (not the window: the side panel takes room too) is too narrow for the extra buttons, they
+	// move into one menu. The volume slider shrinks first, so they stay visible for as long as they fit.
+	const [barWidth, setBarWidth] = useState(0);
+	const observerRef = useRef<ResizeObserver | null>(null);
+	// A callback ref: the bar only exists while a song is loaded, and this follows it whenever it appears.
+	const barRef = useCallback((bar: HTMLDivElement | null) => {
+		observerRef.current?.disconnect();
+		observerRef.current = null;
+		if (!bar) return;
+		const observer = new ResizeObserver(([entry]) => entry && setBarWidth(Math.round(entry.contentRect.width)));
+		observer.observe(bar);
+		observerRef.current = observer;
+	}, []);
+	const isRoomy = barWidth >= 860;
+	const volumeWidth = barWidth >= 1040 ? '200px' : '110px';
 	const isPhone = useBreakpointValue({ base: true, sm: false });
 	const isTight = useBreakpointValue({ base: false, sm: true, md: false });
 
@@ -190,6 +203,7 @@ export default memo(function Controls() {
 						)}
 						<MediaPlayer />
 						<Flex
+							ref={barRef}
 							w='100%'
 							bg='#FFFFFF10'
 							borderRadius='10px'
@@ -326,7 +340,7 @@ export default memo(function Controls() {
 									<Flex gap='10px' alignItems='center' position='relative' flexShrink={0}>
 										{isRoomy ? (
 											<>
-												<Flex w='200px' gap='20px'>
+												<Flex w={volumeWidth} gap='20px' flexShrink={0}>
 													{volumeSlider}
 													<IconButton icon={volumeIcon} onClick={toggleMute} aria-label='Volume' />
 												</Flex>
