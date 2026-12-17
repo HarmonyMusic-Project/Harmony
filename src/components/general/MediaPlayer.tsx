@@ -304,6 +304,35 @@ export default memo(function MediaPlayer() {
 		};
 	}, [isHost]);
 
+	// With the screen off a phone may hold back React's renders, so the audio element is told what to do by its own
+	// events: a new song starts by itself once it can, and the system's media controls always know the state.
+	const warmedRef = useRef<string | null>(null);
+	const warmNext = useCallback(
+		(seconds: number) => {
+			const media = store.get(currentMediaAtom);
+			const audio = playerRef.current as HTMLMediaElement | null;
+			if (!media || !audio || !(audio.duration > 0) || audio.duration - seconds > 20) return;
+			const queue = Object.keys(store.get(currentPlaylistAtom));
+			const nextId = queue[queue.indexOf(media.id) + 1];
+			if (!nextId || warmedRef.current === nextId) return;
+			warmedRef.current = nextId;
+			// Lets the server work out the next song's stream now, so it starts at once when this one ends.
+			const probe = new Audio();
+			probe.preload = 'metadata';
+			probe.src = api.getStreamURL(nextId);
+			setTimeout(() => {
+				probe.removeAttribute('src');
+				probe.load();
+			}, 8000);
+		},
+		[store]
+	);
+
+	useEffect(() => {
+		if (!('mediaSession' in navigator)) return;
+		navigator.mediaSession.playbackState = mediaControls?.isPlaying ? 'playing' : 'paused';
+	}, [mediaControls?.isPlaying]);
+
 	const currentPlaylistIdArray = [...Object.keys(currentPlaylist)];
 	const currentMediaIndex = currentMedia && currentPlaylistIdArray.indexOf(currentMedia.id);
 
