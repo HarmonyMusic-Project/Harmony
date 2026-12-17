@@ -35,7 +35,7 @@ import {
 	MdVolumeOff,
 	MdVolumeUp
 } from 'react-icons/md';
-import { api, getImageUrl } from 'src/util/api';
+import { api, getImageUrl } from '../../util/api';
 import { EntityLink } from '../pages/EntityLinks';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
