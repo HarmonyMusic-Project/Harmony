@@ -91,7 +91,8 @@ export default function SongContextMenu() {
 							</MenuItem>
 						</>
 					)}
-					<MenuDivider borderColor='#FFFFFF1A' />
+					{/* Only between two groups: a guest on a queued song has nothing above it. */}
+					{(isHost || !queued) && <MenuDivider borderColor='#FFFFFF1A' />}
 					{media.artist.id && (
 						<MenuItem {...item} icon={<MdPerson fontSize='20px' />} onClick={() => openArtist(media.artist.id as string)}>
 							Go to artist
