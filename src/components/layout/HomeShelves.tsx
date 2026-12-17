@@ -2,7 +2,10 @@
 
 import { PAGE_GAP } from '../general/PageTransition';
 import { Box, Button, Center, Flex, Heading, Text } from '@chakra-ui/react';
+import { useAtomValue } from 'jotai';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { accountAtom } from '../../atoms/AccountAtom';
+import { accountBridge } from '../../util/account';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { type Home, type Shelf, api } from '../../util/api';
 import { hiddenScrollbar } from './home/ShelfCard';
@@ -13,7 +16,8 @@ const STALE_AFTER_MS = 5 * 60 * 1000;
 
 // Survives HomeShelves unmounting (opening an album, searching), so coming back is instant
 // instead of re-showing skeletons; stale data is refreshed in the background.
-const memory: { home: Home | null; chip: string | null; at: number } = { home: null, chip: null, at: 0 };
+// `key` says whose feed it is: the account's own is never shown to a signed-out visitor, nor the other way round.
+const memory: { home: Home | null; chip: string | null; at: number; key: 'in' | 'out' } = { home: null, chip: null, at: 0, key: 'out' };
 
 // The last feed is also kept between launches, so opening the app shows it at once while a fresh one loads.
 const STORAGE_KEY = 'harmony-home';
@@ -47,6 +51,10 @@ function Greeting() {
 }
 
 export default function HomeShelves() {
+	const account = useAtomValue(accountAtom);
+	// In the desktop app the feed waits to hear whether there is an account, so it isn't fetched twice.
+	const waiting = account.status === 'unknown' && !!accountBridge();
+	const key = account.status === 'in' ? 'in' : 'out';
 	const [home, setHome] = useState<Home | null>(memory.home);
 	const [activeChip, setActiveChip] = useState<string | null>(memory.chip);
 	const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(memory.home ? 'ready' : 'loading');
@@ -74,7 +82,8 @@ export default function HomeShelves() {
 		Object.assign(memory, { home: next, chip: params, at: Date.now() });
 		setHome(next);
 		setStatus('ready');
-		if (!params) {
+		// The account's feed isn't kept between launches: it is personal, and a different account may open the app.
+		if (!params && memory.key === 'out') {
 			try {
 				localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
 			} catch {
@@ -84,9 +93,16 @@ export default function HomeShelves() {
 	}, []);
 
 	useEffect(() => {
+		if (waiting) return;
+		if (memory.key !== key) {
+			// Signed in or out since the feed was fetched.
+			Object.assign(memory, { home: null, chip: null, at: 0, key });
+			setHome(null);
+			setActiveChip(null);
+		}
 		if (!memory.home) {
 			// Read after mount: the statically built page can't know what this visitor saw last time.
-			const stored = storedHome();
+			const stored = key === 'in' ? null : storedHome();
 			if (stored) {
 				Object.assign(memory, { home: stored, chip: null, at: 0 });
 				setHome(stored);
@@ -94,7 +110,7 @@ export default function HomeShelves() {
 			}
 			load(null, !!stored);
 		} else if (Date.now() - memory.at > STALE_AFTER_MS) load(memory.chip, true);
-	}, [load]);
+	}, [load, key, waiting]);
 
 	const loadMore = useCallback(async () => {
 		const continuation = home?.continuation;

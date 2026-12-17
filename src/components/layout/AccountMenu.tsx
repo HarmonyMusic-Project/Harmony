@@ -1,0 +1,119 @@
+import {
+	Avatar,
+	Button,
+	Flex,
+	Heading,
+	IconButton,
+	Popover,
+	PopoverBody,
+	PopoverContent,
+	PopoverTrigger,
+	Portal,
+	Text
+} from '@chakra-ui/react';
+import { useAtomValue } from 'jotai';
+import { useState } from 'react';
+import { MdAccountCircle, MdLibraryMusic, MdLogout } from 'react-icons/md';
+import { accountAtom } from '../../atoms/AccountAtom';
+import { useAccountActions } from '../../hooks/useAccountSync';
+import { useNav } from '../../hooks/useNav';
+import { accountBridge } from '../../util/account';
+import { floatingSurface } from '../../util/surface';
+
+const primary = { bg: 'white', color: 'black', borderRadius: 'full', _hover: { bg: '#E5E5E5' }, _active: { bg: '#D5D5D5' } };
+const secondary = { variant: 'outline', borderRadius: 'full' } as const;
+
+/**
+ * Sign in with Google, in the desktop app only: a browser can't hold the account's session. Signed in, the Home and
+ * the Library are the person's own.
+ */
+export default function AccountMenu() {
+	const account = useAtomValue(accountAtom);
+	const { signIn, signOut } = useAccountActions();
+	const { openLibrary } = useNav();
+	const [busy, setBusy] = useState(false);
+
+	// A browser, a version of the app from before accounts, or a computer the app can't sign in on.
+	if (!accountBridge() || (account.status !== 'in' && !account.canSignIn)) return null;
+
+	const signedIn = account.status === 'in';
+	const run = async (action: () => Promise<unknown>) => {
+		setBusy(true);
+		try {
+			await action();
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	return (
+		<Popover placement='bottom-end'>
+			{({ onClose }) => (
+				<>
+					<PopoverTrigger>
+						{signedIn && account.info?.photo ? (
+							<Button px='8px' aria-label='Account'>
+								<Avatar size='sm' src={account.info.photo} name={account.info.name} />
+							</Button>
+						) : (
+							<IconButton icon={<MdAccountCircle size={22} />} aria-label='Account' />
+						)}
+					</PopoverTrigger>
+					<Portal>
+						<PopoverContent {...floatingSurface} w='300px'>
+							<PopoverBody display='flex' flexDirection='column' gap='12px' p='14px'>
+								{signedIn ? (
+									<>
+										<Flex align='center' gap='10px' p='8px' borderRadius='10px' bg='#FFFFFF10'>
+											<Avatar size='sm' src={account.info?.photo} name={account.info?.name} />
+											<Flex direction='column' minW={0}>
+												<Text fontSize='sm' fontWeight={600} noOfLines={1}>
+													{account.info?.name ?? 'Signed in'}
+												</Text>
+												{account.info?.handle && (
+													<Text fontSize='xs' opacity={0.65} noOfLines={1}>
+														{account.info.handle}
+													</Text>
+												)}
+											</Flex>
+										</Flex>
+										<Button
+											size='sm'
+											{...primary}
+											leftIcon={<MdLibraryMusic size={18} />}
+											onClick={() => {
+												openLibrary();
+												onClose();
+											}}
+										>
+											Library
+										</Button>
+										<Button size='sm' {...secondary} leftIcon={<MdLogout />} isLoading={busy} onClick={() => run(signOut)}>
+											Sign out
+										</Button>
+									</>
+								) : (
+									<>
+										<Heading size='sm'>Your account</Heading>
+										<Text fontSize='sm' opacity={0.65}>
+											{account.status === 'lapsed'
+												? 'Your Google session ended. Sign in again to get your own Home and Library back.'
+												: 'Sign in with Google to get your own Home and Library.'}
+										</Text>
+										<Button size='sm' {...primary} isLoading={busy} onClick={() => run(signIn)}>
+											Sign in with Google
+										</Button>
+										<Text fontSize='xs' opacity={0.5}>
+											You sign in on Google's own page. The session stays on this computer. This isn't an official YouTube feature, so
+											Google could ask you to confirm it's you, or restrict the account: a separate one is the safest choice.
+										</Text>
+									</>
+								)}
+							</PopoverBody>
+						</PopoverContent>
+					</Portal>
+				</>
+			)}
+		</Popover>
+	);
+}

@@ -31,6 +31,7 @@ export function useNav() {
 			openArtist: (id: string) => open('artist', id),
 			openAlbum: (id: string) => open('album', id),
 			openPlaylist: (id: string) => open('playlist', id),
+			openLibrary: () => open('library', 'main'),
 			back: () => {
 				setVideoMode(false);
 				// When the previous history entry is one of ours, go back through the browser so the URL and

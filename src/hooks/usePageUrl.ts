@@ -5,7 +5,7 @@ import type { PageKind, PageRef } from '../types/pages';
 
 // Pages live in the query string (/?artist=…) rather than in the path, so the app still works as a
 // static export, and the room hash (#…) is left untouched.
-const KINDS: PageKind[] = ['artist', 'album', 'playlist'];
+const KINDS: PageKind[] = ['artist', 'album', 'playlist', 'library'];
 
 const stackFromUrl = (): PageRef[] => {
 	const params = new URLSearchParams(window.location.search);

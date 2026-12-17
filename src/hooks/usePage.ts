@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ArtistPageData, CollectionPageData, PageRef } from '../types/pages';
+import type { ArtistPageData, CollectionPageData, PageKind, PageRef } from '../types/pages';
 import { api } from '../util/api';
 
 type PageData = ArtistPageData | CollectionPageData;
@@ -11,7 +11,8 @@ const cache = new Map<string, { data: PageData; at: number }>();
 const STALE_AFTER_MS = 5 * 60 * 1000;
 
 const keyOf = (ref: PageRef) => `${ref.kind}:${ref.id}`;
-const fetchPage = (ref: PageRef) => api.content.page[ref.kind](ref.id) as Promise<PageData | null>;
+// The library has no data of its own to fetch: it loads itself.
+const fetchPage = (ref: PageRef) => api.content.page[ref.kind as Exclude<PageKind, 'library'>](ref.id) as Promise<PageData | null>;
 
 export function usePage(ref: PageRef): State & { retry: () => void } {
 	const key = keyOf(ref);

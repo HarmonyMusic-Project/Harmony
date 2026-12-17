@@ -22,6 +22,7 @@ import { useNav } from '../../hooks/useNav';
 import { defaultMediaControls, isSidePanelClosedAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import FullLogoIcon from '../icons/FullLogoIcon';
 import LogoIcon from '../icons/LogoIcon';
+import AccountMenu from './AccountMenu';
 import SessionMenu from './SessionMenu';
 
 export default function Navbar({ searchInput, setSearchInput }: any) {
@@ -88,6 +89,7 @@ export default function Navbar({ searchInput, setSearchInput }: any) {
 					</InputGroup>
 
 					<SessionMenu />
+					<AccountMenu />
 
 					{(Object.keys(currentPlaylist).length > 0 || currentMedia) && isSidePanelClosed && (
 						<IconButton
