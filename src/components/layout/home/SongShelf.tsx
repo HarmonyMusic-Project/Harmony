@@ -41,7 +41,7 @@ export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfIte
 			aria-busy={busy}
 			scrollSnapAlign='start'
 			outline='none'
-			transition='background 0.15s'
+			transition='background 0.2s'
 			_hover={{ bg: '#FFFFFF14' }}
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			onClick={run}
@@ -73,7 +73,7 @@ export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfIte
 					opacity={isNowPlaying || busy ? 1 : 0}
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}
-					transition='opacity 0.15s'
+					transition='opacity 0.2s'
 				>
 					{busy ? <Spinner size='sm' /> : isNowPlaying ? <SoundWave height={16} /> : <MdPlayArrow fontSize='26px' />}
 				</Center>

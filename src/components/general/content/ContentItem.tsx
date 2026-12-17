@@ -176,8 +176,10 @@ export default memo(function ContentItem({
 		<Flex
 			as={motion.div}
 			bg='#FFFFFF10'
+			// One duration (0.2s) for everything that appears or changes when a row is pointed at.
 			whileHover={{
-				backgroundColor: '#FFFFFF20'
+				backgroundColor: '#FFFFFF20',
+				transition: { duration: 0.2 }
 			}}
 			borderRadius='10px'
 			zIndex={2}
@@ -239,8 +241,8 @@ export default memo(function ContentItem({
 						<Center
 							as={motion.div}
 							initial={{ opacity: 0 }}
-							animate={{ opacity: 1 }}
-							exit={{ opacity: 0 }}
+							animate={{ opacity: 1, transition: { duration: 0.2 } }}
+							exit={{ opacity: 0, transition: { duration: 0.2 } }}
 							width='60px'
 							height='60px'
 							borderRadius={item.type === ContentType.Artist ? '50%' : '5px'}
@@ -281,6 +283,7 @@ export default memo(function ContentItem({
 				<Spacer />
 				<Fade
 					in={(isHovering || isMobile) && (item.type === ContentType.Song || item.type === ContentType.Video)}
+					transition={{ enter: { duration: 0.2 }, exit: { duration: 0.2 } }}
 				>
 					{isHost ? (
 						<IconButton
@@ -334,7 +337,7 @@ export default memo(function ContentItem({
 				</Fade>
 				{onRemove && (
 					// Like the add button beside it: only while the pointer is on the row (always on touch screens).
-					<Fade in={isHovering || isMobile}>
+					<Fade in={isHovering || isMobile} transition={{ enter: { duration: 0.2 }, exit: { duration: 0.2 } }}>
 						<IconButton
 							size='sm'
 							ml='8px'

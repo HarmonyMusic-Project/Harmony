@@ -48,7 +48,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 			scrollSnapAlign='start'
 			borderRadius='12px'
 			outline='none'
-			transition='background 0.15s'
+			transition='background 0.2s'
 			_hover={{ bg: '#FFFFFF14' }}
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			onClick={run}
@@ -91,7 +91,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 					opacity={isNowPlaying || busy ? 1 : 0}
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}
-					transition='opacity 0.15s'
+					transition='opacity 0.2s'
 				>
 					{busy ? <Spinner /> : isNowPlaying ? <SoundWave height={28} /> : <MdPlayArrow fontSize='44px' />}
 				</Center>
