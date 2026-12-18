@@ -17,19 +17,26 @@ import {
 } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { saveToPlaylistAtom } from '../../atoms/SaveToPlaylistAtom';
+import { useSongRating } from '../../hooks/useSongRating';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
 	MdClose,
 	MdDownload,
+	MdFavorite,
+	MdFavoriteBorder,
 	MdMoreVert,
 	MdMultipleStop,
 	MdOndemandVideo,
 	MdPause,
 	MdPlayArrow,
+	MdPlaylistAdd,
 	MdRepeat,
 	MdRepeatOn,
 	MdSkipNext,
 	MdSkipPrevious,
+	MdThumbDown,
+	MdThumbDownOffAlt,
 	MdVolumeOff,
 	MdVolumeUp
 } from 'react-icons/md';
@@ -58,6 +65,9 @@ export default memo(function Controls() {
 	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
 	const openSongMenu = useSongMenu();
 	const setAutomix = useSetAtom(automixAtom);
+	// The account's like of this song, and saving it to a playlist: only offered where there is an account to do it as.
+	const like = useSongRating(currentMedia?.id);
+	const setSaving = useSetAtom(saveToPlaylistAtom);
 	// What is on: the host's own choice, or, in a session, the host's. Only the host changes it.
 	const automix = useAtomValue(automixOnAtom);
 	// Decided on the device: an iPhone can't fade (its pages can't set the volume), so it isn't offered there.
@@ -167,6 +177,37 @@ export default memo(function Controls() {
 						>
 							{isHost ? (automix ? 'Turn off Automix' : 'Turn on Automix') : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
 						</MenuItem>
+					)}
+					{like.available && currentMedia && (
+						<>
+							<MenuItem
+								bg='transparent'
+								_hover={{ bg: '#FFFFFF14' }}
+								_focus={{ bg: '#FFFFFF14' }}
+								icon={like.rating === 'LIKE' ? <MdFavorite fontSize='20px' /> : <MdFavoriteBorder fontSize='20px' />}
+								onClick={() => void like.toggleLike()}
+							>
+								{like.rating === 'LIKE' ? 'Remove from Liked songs' : 'Add to Liked songs'}
+							</MenuItem>
+							<MenuItem
+								bg='transparent'
+								_hover={{ bg: '#FFFFFF14' }}
+								_focus={{ bg: '#FFFFFF14' }}
+								icon={like.rating === 'DISLIKE' ? <MdThumbDown fontSize='20px' /> : <MdThumbDownOffAlt fontSize='20px' />}
+								onClick={() => void like.toggleDislike()}
+							>
+								{like.rating === 'DISLIKE' ? 'Remove dislike' : 'Dislike'}
+							</MenuItem>
+							<MenuItem
+								bg='transparent'
+								_hover={{ bg: '#FFFFFF14' }}
+								_focus={{ bg: '#FFFFFF14' }}
+								icon={<MdPlaylistAdd fontSize='20px' />}
+								onClick={() => setSaving([currentMedia])}
+							>
+								Save to playlist
+							</MenuItem>
+						</>
 					)}
 					<MenuItem
 						bg='transparent'
@@ -318,6 +359,29 @@ export default memo(function Controls() {
 													{volumeSlider}
 													<IconButton icon={volumeIcon} onClick={toggleMute} aria-label='Volume' />
 												</Flex>
+												{like.available && currentMedia && (
+													<>
+														<IconButton
+															icon={like.rating === 'LIKE' ? <MdFavorite fontSize='22px' /> : <MdFavoriteBorder fontSize='22px' />}
+															aria-label={like.rating === 'LIKE' ? 'Remove from Liked songs' : 'Add to Liked songs'}
+															aria-pressed={like.rating === 'LIKE'}
+															bg={like.rating === 'LIKE' ? 'whiteAlpha.400' : undefined}
+															onClick={() => void like.toggleLike()}
+														/>
+														<IconButton
+															icon={like.rating === 'DISLIKE' ? <MdThumbDown fontSize='22px' /> : <MdThumbDownOffAlt fontSize='22px' />}
+															aria-label={like.rating === 'DISLIKE' ? 'Remove dislike' : 'Dislike'}
+															aria-pressed={like.rating === 'DISLIKE'}
+															bg={like.rating === 'DISLIKE' ? 'whiteAlpha.400' : undefined}
+															onClick={() => void like.toggleDislike()}
+														/>
+														<IconButton
+															icon={<MdPlaylistAdd fontSize='24px' />}
+															aria-label='Save to playlist'
+															onClick={() => setSaving([currentMedia])}
+														/>
+													</>
+												)}
 												<IconButton
 													icon={<MdOndemandVideo fontSize='24px' />}
 													aria-label={videoMode ? 'Hide video' : 'Show video'}

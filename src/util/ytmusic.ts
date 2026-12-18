@@ -3,7 +3,7 @@
 // this window, and so a change in YouTube's format is a fix to the website, not to the desktop app.
 
 import type { Home, Shelf, ShelfItem } from './api';
-import type { CollectionPageData, Link, PageTrack } from '../types/pages';
+import type { CollectionPageData, HistorySection, Link, PageTrack, PlaylistOption, Rating } from '../types/pages';
 
 type Thumb = { url: string };
 
@@ -211,7 +211,8 @@ export function parseTrack(entry: any): PageTrack | null {
 		plays,
 		duration: toSeconds(text(it.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text)),
 		thumbnail: lastThumb(thumbsOf(it.thumbnail), 120) || null,
-		explicit: !!it.badges?.some((b: any) => b.musicInlineBadgeRenderer?.icon?.iconType === 'MUSIC_EXPLICIT_BADGE')
+		explicit: !!it.badges?.some((b: any) => b.musicInlineBadgeRenderer?.icon?.iconType === 'MUSIC_EXPLICIT_BADGE'),
+		setVideoId: it.playlistItemData?.playlistSetVideoId || undefined
 	};
 }
 
@@ -222,8 +223,13 @@ export function parseCollection(json: any, kind: 'ALBUM' | 'PLAYLIST', id: strin
 	const two = json?.contents?.twoColumnBrowseResultsRenderer;
 	const primary: any[] = two?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents ?? [];
 	const secondary: any[] = two?.secondaryContents?.sectionListRenderer?.contents ?? [];
-	const header = primary.find((c) => c.musicResponsiveHeaderRenderer)?.musicResponsiveHeaderRenderer;
+	// The account's own playlists wrap their header in an editable one, which also says who can see the playlist.
+	const wrapped = primary.find((c) => c.musicResponsiveHeaderRenderer ?? c.musicEditablePlaylistDetailHeaderRenderer);
+	const editableHeader = wrapped?.musicEditablePlaylistDetailHeaderRenderer;
+	const header = editableHeader?.header?.musicResponsiveHeaderRenderer ?? wrapped?.musicResponsiveHeaderRenderer;
 	if (!header) return null;
+	const privacy = editableHeader?.editHeader?.musicPlaylistEditHeaderRenderer?.privacy;
+	const library = libraryState(header);
 
 	const shelf = secondary.find((c) => c.musicShelfRenderer ?? c.musicPlaylistShelfRenderer);
 	const list = shelf?.musicShelfRenderer ?? shelf?.musicPlaylistShelfRenderer;
@@ -251,7 +257,12 @@ export function parseCollection(json: any, kind: 'ALBUM' | 'PLAYLIST', id: strin
 			viewsText: counts.find((c) => /\bviews?\b/i.test(c)),
 			description: text(header.description?.musicDescriptionShelfRenderer?.description),
 			tracks: parseTracks(list?.contents),
-			shelves: parseShelves(secondary)
+			shelves: parseShelves(secondary),
+			...(editableHeader && kind === 'PLAYLIST'
+				? { editable: true, privacy: privacy === 'PUBLIC' || privacy === 'UNLISTED' || privacy === 'PRIVATE' ? privacy : undefined }
+				: {}),
+			// An own playlist has no save button; an album or someone else's playlist has.
+			...(library ? { saved: library.saved, saveId: library.saveId } : {})
 		},
 		continuation: list?.continuations?.[0]?.nextContinuationData?.continuation
 	};
@@ -260,6 +271,88 @@ export function parseCollection(json: any, kind: 'ALBUM' | 'PLAYLIST', id: strin
 export function parseCollectionContinuation(json: any): { tracks: PageTrack[]; continuation?: string } {
 	const more = json?.continuationContents?.musicPlaylistShelfContinuation ?? json?.continuationContents?.musicShelfContinuation;
 	return { tracks: parseTracks(more?.contents), continuation: more?.continuations?.[0]?.nextContinuationData?.continuation };
+}
+
+// ─── What the account does with a song, a playlist or an artist ────────────────────────────────
+
+/** The first thing anywhere in `json` that `pick` returns something for. */
+function findIn<T>(json: any, pick: (node: any) => T | undefined, depth = 0): T | undefined {
+	if (!json || typeof json !== 'object' || depth > 40) return undefined;
+	const found = pick(json);
+	if (found !== undefined) return found;
+	for (const value of Array.isArray(json) ? json : Object.values(json)) {
+		const inner = findIn(value, pick, depth + 1);
+		if (inner !== undefined) return inner;
+	}
+	return undefined;
+}
+
+/**
+ * Whether an album or playlist is in the library, from the header's save button: it is if pressing the button would take the
+ * like off. Also the id that saving goes by. Nothing when the header has no such button (an own playlist, or a signed-out page).
+ */
+export function libraryState(header: any): { saved: boolean; saveId: string } | undefined {
+	return findIn(header?.buttons, (node) => {
+		const toggle = node?.toggleButtonRenderer;
+		if (!toggle) return undefined;
+		const off = toggle.defaultServiceEndpoint?.likeEndpoint;
+		const on = toggle.toggledServiceEndpoint?.likeEndpoint;
+		if (!off || !on) return undefined;
+		const saveId: string | undefined = off.target?.playlistId ?? on.target?.playlistId;
+		if (!saveId) return undefined;
+		const press = toggle.isToggled ? on : off;
+		return { saved: press.status === 'INDIFFERENT', saveId };
+	});
+}
+
+/** The like button's state, from the answer to `next` for a song. */
+export function parseRating(json: any): Rating {
+	const status = findIn(json?.playerOverlays, (node) => node?.likeButtonRenderer?.likeStatus as string | undefined);
+	return status === 'LIKE' || status === 'DISLIKE' ? status : 'INDIFFERENT';
+}
+
+/** The account's own playlists, as offered for adding the songs asked about. */
+export function parsePlaylistOptions(json: any): PlaylistOption[] {
+	const playlists: any[] = json?.contents?.[0]?.addToPlaylistRenderer?.playlists ?? [];
+	return playlists
+		.map((p) => p.playlistAddToOptionRenderer)
+		.filter((o) => o?.playlistId)
+		.map((o) => ({
+			id: o.playlistId as string,
+			title: (o.title?.simpleText as string | undefined) ?? text(o.title),
+			contains: o.containsSelectedVideos === 'ALL'
+		}));
+}
+
+/** Whether YouTube made a change to a playlist: a refusal, such as a full playlist, still answers 200. */
+export const playlistEditSucceeded = (json: any): boolean => json?.status === 'STATUS_SUCCEEDED';
+
+/** The new playlist's id, from the answer to creating one. */
+export const createdPlaylistId = (json: any): string | undefined =>
+	typeof json?.playlistId === 'string' ? json.playlistId : undefined;
+
+/** Whether the account is subscribed to an artist, and the channel that subscribing goes by, from the artist's page. */
+export function parseSubscription(json: any): { subscribed: boolean; channelId: string } | undefined {
+	return findIn(json?.header, (node) => {
+		const button = node?.subscribeButtonRenderer;
+		if (!button || typeof button.channelId !== 'string') return undefined;
+		return { subscribed: !!button.subscribed, channelId: button.channelId as string };
+	});
+}
+
+/** The account's history: its plays in groups by when, and where the rest is. */
+export function parseHistory(json: any): { sections: HistorySection[]; continuation?: string } {
+	const list =
+		json?.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer ??
+		json?.continuationContents?.sectionListContinuation;
+	const sections: HistorySection[] = [];
+	for (const entry of list?.contents ?? []) {
+		const shelf = entry.musicShelfRenderer;
+		if (!shelf) continue;
+		const tracks = parseTracks(shelf.contents);
+		if (tracks.length > 0) sections.push({ title: text(shelf.title) || 'Earlier', tracks });
+	}
+	return { sections, continuation: list?.continuations?.[0]?.nextContinuationData?.continuation };
 }
 
 // ─── The account itself ────────────────────────────────────────────────────────────────────────

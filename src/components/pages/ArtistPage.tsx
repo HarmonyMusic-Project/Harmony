@@ -16,6 +16,7 @@ import { trackToMedia } from '../../util/trackToMedia';
 import ShelfSection from '../layout/home/ShelfSection';
 import { BackButton, Expandable, Section } from './PageParts';
 import TrackTable from './TrackTable';
+import SubscribeButton from './SubscribeButton';
 
 export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>) {
 	const setPageImage = useSetAtom(pageImageAtom);
@@ -115,6 +116,7 @@ export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>)
 						>
 							Radio
 						</Button>
+						<SubscribeButton artistId={data.id} />
 					</Flex>
 				</Flex>
 			</Box>

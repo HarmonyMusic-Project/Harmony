@@ -11,6 +11,7 @@ import { mixFromSecondsAtom, mixTransitionAtom } from '../../atoms/MixTransition
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import type { Media } from '../../types/content/Media';
+import { canActAsAccount, reportPlay } from '../../util/account';
 import { api } from '../../util/api';
 import {
 	MIX_SECONDS,
@@ -702,7 +703,8 @@ export default memo(function MediaPlayer() {
 			return;
 		}
 		const seed = currentMedia ?? Object.values(currentPlaylist)[0];
-		if (hasSuggestion || !seed) return;
+		// In a shared session the host's suggestions are the ones that count; a guest receives them rather than fetching its own.
+		if (hasSuggestion || !seed || !store.get(isHostAtom)) return;
 
 		let cancelled = false;
 		api.content.getUpNext(seed.id).then((results) => {
@@ -739,6 +741,18 @@ export default memo(function MediaPlayer() {
 			window.removeEventListener('harmony-seek', handleHarmonySeek);
 		};
 	}, []);
+
+	// A song heard for a few seconds is added to the account's history, as YouTube Music's own player does. Once for each song.
+	const reportedRef = useRef<string | null>(null);
+	const heard = useCallback(
+		(seconds: number) => {
+			const id = store.get(currentMediaAtom)?.id;
+			if (!id || seconds < 10 || reportedRef.current === id || !canActAsAccount()) return;
+			reportedRef.current = id;
+			void reportPlay(id);
+		},
+		[store]
+	);
 
 	// The latest seek asked for: an earlier one's second look is dropped if a newer one has been made.
 	const lastSeek = useRef(0);
@@ -916,7 +930,10 @@ export default memo(function MediaPlayer() {
 								? eOrState.playedSeconds
 								: undefined;
 					if (typeof seconds === 'number') {
-						if (mine()) setCurrentSeconds(seconds);
+						if (mine()) {
+							setCurrentSeconds(seconds);
+							heard(seconds);
+						}
 						// The bar shows the song going while it is mixed away: its time goes to the slider.
 						else if (shownMixRef.current?.deck === index) setMixFromSeconds(seconds);
 					}
