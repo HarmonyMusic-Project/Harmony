@@ -124,8 +124,11 @@ const easeInOut = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
  * palette. A change that arrives in the middle of another just carries on from there, so there is never a moment
  * with less than a whole background on screen. No browser blur is involved, which some draw very slowly.
  */
-export default memo(function Backdrop({ palette }: Readonly<{ palette: Palette }>) {
+export default memo(function Backdrop({ palette, fadeMs }: Readonly<{ palette: Palette; fadeMs?: number }>) {
 	const canvas = useRef<HTMLCanvasElement>(null);
+	// How long a change of colours takes: its own, unless the caller says (a transition that sets the pace).
+	const fade = useRef(FADE_MS);
+	fade.current = fadeMs ?? FADE_MS;
 	const shown = useRef<Colors | null>(null);
 
 	useEffect(() => {
@@ -140,12 +143,13 @@ export default memo(function Backdrop({ palette }: Readonly<{ palette: Palette }
 			return;
 		}
 
+		const duration = fade.current;
 		let frame = 0;
 		let start: number | undefined;
 		let drawn = 0;
 		const step = (now: number) => {
 			start ??= now;
-			const t = Math.min(1, (now - start) / FADE_MS);
+			const t = Math.min(1, (now - start) / duration);
 			shown.current = mix(from, to, easeInOut(t));
 			// Colours drifting this slowly look the same at 30 frames a second, at a fraction of the work.
 			if (now - drawn >= 30 || t === 1) {

@@ -22,3 +22,9 @@ export const mixFromSecondsAtom = atom(0);
  * included.
  */
 export const mixSettledAtom = atom(false);
+
+/**
+ * How long the player bar's transition takes (ms) while one is showing, null otherwise. The app's background glides to the
+ * coming song's colours over this long, starting with the transition, so the two finish together.
+ */
+export const mixTintAtom = atom<number | null>(null);

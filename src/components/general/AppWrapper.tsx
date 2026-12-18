@@ -6,11 +6,12 @@ import ColorThief from 'colorthief';
 import { useAtom } from 'jotai';
 import { useEffect, useState } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
+import { loadingAtom } from '../../atoms/LoadingAtom';
+import { mixSettledAtom, mixTintAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
 import { pageImageAtom } from '../../atoms/PageImageAtom';
 import { videoThumbnailAtom } from '../../atoms/VideoThumbnailAtom';
-import { getImageProxyURL } from '../../util/api';
-import { loadingAtom } from '../../atoms/LoadingAtom';
 import { useAccountSync } from '../../hooks/useAccountSync';
+import { getImageProxyURL } from '../../util/api';
 import IndexLoadingScreen from '../screens/LoadingScreen';
 import AppFlow from './AppFlow';
 import Backdrop, { type Palette } from './Backdrop';
@@ -26,8 +27,14 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 	const [currentMedia] = useAtom(currentMediaAtom);
 	const [pageImage] = useAtom(pageImageAtom);
 	const [videoThumbnail] = useAtom(videoThumbnailAtom);
+	// Through a mix the background glides to the coming song's colours over the length of the player bar's transition,
+	// starting with it, so the two finish together (it would otherwise change the moment the song does, ahead of the cover).
+	const [mix] = useAtom(mixTransitionAtom);
+	const [tint] = useAtom(mixTintAtom);
+	const [settled] = useAtom(mixSettledAtom);
+	const tintMedia = mix && mix.to.id === currentMedia?.id && tint === null && !settled ? mix.from : currentMedia;
 	// An open artist / album / playlist page tints the background with its own image; otherwise the playing song does.
-	const tintSource = videoThumbnail ?? pageImage ?? currentMedia?.thumbnail ?? null;
+	const tintSource = videoThumbnail ?? pageImage ?? tintMedia?.thumbnail ?? null;
 	const [palette, setPalette] = useState<Palette>(DEFAULT_PALETTE);
 	useAccountSync();
 
@@ -100,7 +107,7 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 								overflow: 'hidden'
 							}}
 						>
-							<Backdrop palette={palette} />
+							<Backdrop palette={palette} fadeMs={tint ?? undefined} />
 						</div>
 
 						<Box
@@ -118,7 +125,11 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 								) : (
 									// A CSS animation rather than a scripted one: the app renders its first screen during these
 									// 300ms, which made a scripted zoom stutter, while this one runs on the GPU regardless.
-									<Box h='100%' w='100%' animation={`${popIn} 0.3s cubic-bezier(0, 0, 0.2, 1) backwards`}>
+									<Box
+										h='100%'
+										w='100%'
+										animation={`${popIn} 0.3s cubic-bezier(0, 0, 0.2, 1) backwards`}
+									>
 										{children}
 									</Box>
 								)}
