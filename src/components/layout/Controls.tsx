@@ -1,7 +1,6 @@
 import {
 	Box,
 	Flex,
-	Heading,
 	IconButton,
 	Menu,
 	MenuButton,
@@ -14,17 +13,16 @@ import {
 	SliderTrack,
 	Spacer,
 	Spinner,
-	Text,
 	useBreakpointValue
 } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom } from 'jotai';
-import Image from '../general/FadeImage';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
 	MdClose,
 	MdDownload,
 	MdMoreVert,
+	MdMultipleStop,
 	MdOndemandVideo,
 	MdPause,
 	MdPlayArrow,
@@ -36,8 +34,9 @@ import {
 	MdVolumeUp
 } from 'react-icons/md';
 import { useSongMenu } from '../../hooks/useSongMenu';
-import { api, getImageUrl } from '../../util/api';
-import { EntityLink } from '../pages/EntityLinks';
+import { api } from '../../util/api';
+import { canFade } from '../../util/automix';
+import { automixAtom } from '../../atoms/AutomixAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
@@ -46,6 +45,7 @@ import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { isHostAtom } from '../general/AppFlow';
 import MediaPlayer from '../general/MediaPlayer';
+import NowPlaying from './NowPlaying';
 import FullLogoIcon from '../icons/FullLogoIcon';
 
 export default memo(function Controls() {
@@ -56,7 +56,10 @@ export default memo(function Controls() {
 	const [isHost] = useAtom(isHostAtom);
 	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
 	const openSongMenu = useSongMenu();
-	const ref = useRef<HTMLImageElement>(null);
+	const [automix, setAutomix] = useAtom(automixAtom);
+	// Decided on the device: an iPhone can't fade (its pages can't set the volume), so it isn't offered there.
+	const [canAutomix, setCanAutomix] = useState(false);
+	useEffect(() => setCanAutomix(canFade()), []);
 
 	const currentPlaylistIdArray = [...Object.keys(currentPlaylist)];
 
@@ -150,6 +153,17 @@ export default memo(function Controls() {
 					>
 						{videoMode ? 'Hide video' : 'Show video'}
 					</MenuItem>
+					{canAutomix && (
+						<MenuItem
+							bg='transparent'
+							_hover={{ bg: '#FFFFFF14' }}
+							_focus={{ bg: '#FFFFFF14' }}
+							icon={<MdMultipleStop fontSize='20px' />}
+							onClick={() => setAutomix((on) => !on)}
+						>
+							{automix ? 'Turn off Automix' : 'Turn on Automix'}
+						</MenuItem>
+					)}
 					<MenuItem
 						bg='transparent'
 						_hover={{ bg: '#FFFFFF14' }}
@@ -217,59 +231,12 @@ export default memo(function Controls() {
 							backdropFilter='blur(5px)'
 							direction={['column', 'row']}
 						>
-							<AnimatePresence mode='wait'>
-								<Flex
-									w={discordActivityStatus.isOverlay ? '100%' : undefined}
-									key={currentMedia.id}
-									onContextMenu={(e: React.MouseEvent) => openSongMenu(e, currentMedia)}
-									maxW={discordActivityStatus.isOverlay ? undefined : { base: '100%', md: '36%', xl: '32%' }}
-									flex={{ base: undefined, sm: 1, md: 'initial' }}
-									minW={0}
-									as={motion.div}
-									gap='12px'
-									alignItems='center'
-									initial={{ y: -10, opacity: 0 }}
-									animate={{ y: 0, opacity: 1 }}
-									exit={{ y: 10, opacity: 0 }}
-								>
-									<Image
-										ref={ref}
-										width={60}
-										height={60}
-										src={getImageUrl(currentMedia.thumbnail ?? '')}
-										alt=' '
-										objectFit='cover'
-										// A little smaller where the row is tight, to leave the title room.
-										style={{
-											borderRadius: '5px',
-											width: isTight ? '48px' : '60px',
-											height: isTight ? '48px' : '60px',
-											objectFit: 'cover',
-											flexShrink: 0
-										}}
-										referrerPolicy='no-referrer'
-										unoptimized
-									/>
-									<Flex gap='4px' direction='column' minW={0}>
-										<Heading
-											size={discordActivityStatus.isOverlay ? 'xs' : isTight ? 'sm' : 'md'}
-											noOfLines={isTight ? 1 : 2}
-										>
-											{currentMedia.name}
-										</Heading>
-										<Text fontSize={discordActivityStatus.isOverlay || isTight ? 'sm' : undefined} noOfLines={1}>
-											{currentMedia.album && (
-												<>
-													<EntityLink id={currentMedia.album.id}>{currentMedia.album.name}</EntityLink>
-													{' - '}
-												</>
-											)}
-											<EntityLink id={currentMedia.artist.id ?? ''}>{currentMedia.artist.name}</EntityLink>
-										</Text>
-									</Flex>
-									{discordActivityStatus.isOverlay && <Spacer />}
-								</Flex>
-							</AnimatePresence>
+							<NowPlaying
+								media={currentMedia}
+								isOverlay={discordActivityStatus.isOverlay}
+								isTight={!!isTight}
+								onContextMenu={(e: React.MouseEvent) => openSongMenu(e, currentMedia)}
+							/>
 							{!discordActivityStatus.isOverlay && (
 								<Flex
 									gap={{ base: '10px', sm: '6px', md: '10px' }}
@@ -354,6 +321,15 @@ export default memo(function Controls() {
 													bg={videoMode ? 'whiteAlpha.400' : undefined}
 													onClick={() => setVideoMode((on) => !on)}
 												/>
+												{canAutomix && (
+													<IconButton
+														icon={<MdMultipleStop fontSize='24px' />}
+														aria-label={automix ? 'Turn off Automix' : 'Turn on Automix'}
+														aria-pressed={automix}
+														bg={automix ? 'whiteAlpha.400' : undefined}
+														onClick={() => setAutomix((on) => !on)}
+													/>
+												)}
 												{loopButton}
 												<IconButton icon={<MdDownload fontSize='24px' />} aria-label='Download' onClick={download} />
 												{closeButton}
