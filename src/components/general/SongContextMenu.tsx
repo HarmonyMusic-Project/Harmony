@@ -52,6 +52,8 @@ export default function SongContextMenu() {
 	const queued = index >= 0;
 	const isCurrent = currentId === media.id;
 	const inUpNext = upNext.some((item) => item.id === media.id);
+	// Whether the menu has anything above its account and link groups: a guest on a queued song has not.
+	const hasAbove = isHost || !queued;
 	const close = () => setOpen(null);
 	const togglePlaying = () =>
 		setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }));
@@ -125,7 +127,8 @@ export default function SongContextMenu() {
 					{/* What the account does with it: only where there is an account to do it as. */}
 					{like.available && (
 						<>
-							<MenuDivider borderColor='#FFFFFF1A' />
+							{/* Only below something: a guest on a queued song has nothing above, and a divider first would be an empty header. */}
+							{hasAbove && <MenuDivider borderColor='#FFFFFF1A' />}
 							<MenuItem
 								{...item}
 								icon={like.rating === 'LIKE' ? <MdFavorite fontSize='20px' /> : <MdFavoriteBorder fontSize='20px' />}
@@ -144,7 +147,7 @@ export default function SongContextMenu() {
 						</>
 					)}
 					{/* Only between two groups: a guest on a queued song has nothing above it. */}
-					{(isHost || !queued) && <MenuDivider borderColor='#FFFFFF1A' />}
+					{(hasAbove || like.available) && <MenuDivider borderColor='#FFFFFF1A' />}
 					{media.artist.id && (
 						<MenuItem {...item} icon={<MdPerson fontSize='20px' />} onClick={() => openArtist(media.artist.id as string)}>
 							Go to artist
