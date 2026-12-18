@@ -16,7 +16,7 @@ import {
 	useBreakpointValue
 } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
 	MdClose,
@@ -37,6 +37,7 @@ import { useSongMenu } from '../../hooks/useSongMenu';
 import { api } from '../../util/api';
 import { canFade } from '../../util/automix';
 import { automixAtom } from '../../atoms/AutomixAtom';
+import { automixOnAtom } from '../../atoms/AutomixOnAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
@@ -56,7 +57,9 @@ export default memo(function Controls() {
 	const [isHost] = useAtom(isHostAtom);
 	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
 	const openSongMenu = useSongMenu();
-	const [automix, setAutomix] = useAtom(automixAtom);
+	const setAutomix = useSetAtom(automixAtom);
+	// What is on: the host's own choice, or, in a session, the host's. Only the host changes it.
+	const automix = useAtomValue(automixOnAtom);
 	// Decided on the device: an iPhone can't fade (its pages can't set the volume), so it isn't offered there.
 	const [canAutomix, setCanAutomix] = useState(false);
 	useEffect(() => setCanAutomix(canFade()), []);
@@ -159,9 +162,10 @@ export default memo(function Controls() {
 							_hover={{ bg: '#FFFFFF14' }}
 							_focus={{ bg: '#FFFFFF14' }}
 							icon={<MdMultipleStop fontSize='20px' />}
-							onClick={() => setAutomix((on) => !on)}
+							isDisabled={!isHost}
+							onClick={() => setAutomix(!automix)}
 						>
-							{automix ? 'Turn off Automix' : 'Turn on Automix'}
+							{isHost ? (automix ? 'Turn off Automix' : 'Turn on Automix') : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
 						</MenuItem>
 					)}
 					<MenuItem
@@ -324,10 +328,12 @@ export default memo(function Controls() {
 												{canAutomix && (
 													<IconButton
 														icon={<MdMultipleStop fontSize='24px' />}
-														aria-label={automix ? 'Turn off Automix' : 'Turn on Automix'}
+														aria-label={isHost ? (automix ? 'Turn off Automix' : 'Turn on Automix') : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
+														title={isHost ? undefined : 'Only the host can change Automix'}
+														isDisabled={!isHost}
 														aria-pressed={automix}
 														bg={automix ? 'whiteAlpha.400' : undefined}
-														onClick={() => setAutomix((on) => !on)}
+														onClick={() => setAutomix(!automix)}
 													/>
 												)}
 												{loopButton}

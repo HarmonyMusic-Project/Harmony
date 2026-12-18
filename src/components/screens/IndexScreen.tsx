@@ -3,6 +3,8 @@
 import { Box, Center, Flex, Heading, Spacer } from '@chakra-ui/react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { selectAtom } from 'jotai/utils';
+import { automixOnAtom } from '../../atoms/AutomixOnAtom';
+import { canFade } from '../../util/automix';
 import { motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { currentPageAtom } from '../../atoms/PageAtom';
@@ -46,6 +48,10 @@ export default function IndexScreen() {
 	const debouncedSearchInput = searchInput ? settledSearchInput : '';
 	const [isHost] = useAtom(isHostAtom);
 	const [showControls, setShowControls] = useState(true);
+	const automixOn = useAtomValue(automixOnAtom);
+	const [canMix, setCanMix] = useState(false);
+	useEffect(() => setCanMix(canFade()), []);
+	const mixes = automixOn && canMix;
 	const prevMediaIdRef = useRef<string | null>(null);
 	const hadMediaRef = useRef(false);
 	const isLg = useIsWide();
@@ -99,13 +105,19 @@ export default function IndexScreen() {
 	}, [debouncedSearchInput]);
 
 	useEffect(() => {
+		// A listener's player is made anew for each song the host plays, except where Automix is on: it holds the next song
+		// ready and mixes it in, which a player made anew could not.
+		if (mixes) {
+			prevMediaIdRef.current = currentMediaId;
+			return;
+		}
 		if (!isHost && currentMediaId && prevMediaIdRef.current && prevMediaIdRef.current !== currentMediaId) {
 			setShowControls(false);
 			const timeout = setTimeout(() => setShowControls(true), 100);
 			return () => clearTimeout(timeout);
 		}
 		prevMediaIdRef.current = currentMediaId;
-	}, [currentMediaId, isHost]);
+	}, [currentMediaId, isHost, mixes]);
 
 	const isPageShown = isLg || (!hasMedia && Object.keys(currentPlaylist).length === 0) || isSidePanelClosed;
 

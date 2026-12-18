@@ -10,26 +10,22 @@ import { EntityLink } from '../pages/EntityLinks';
 
 const spring = { type: 'spring', stiffness: 260, damping: 28 } as const;
 
-/** What a cover looks like at each point of a mix: the song going is dimmed and greyed, the one coming brightened. */
+/**
+ * What a cover looks like: the song going, in a mix, is dimmed and greyed as it goes. The song that is playing is never
+ * dimmed: an effect that takes seconds to wear off would leave it dark long after it had begun.
+ */
 const looks = {
 	solo: { opacity: 1, filter: 'grayscale(0)' },
-	out: { opacity: 0.4, filter: 'grayscale(0.9)' },
-	inStart: { opacity: 0.35, filter: 'grayscale(0.4)' },
-	in: { opacity: 1, filter: 'grayscale(0)' }
+	out: { opacity: 0.4, filter: 'grayscale(0.9)' }
 };
 
-function Cover({
-	media,
-	size,
-	role,
-	seconds
-}: { media: Media; size: number; role: 'solo' | 'out' | 'in'; seconds: number }) {
+function Cover({ media, size, role, seconds }: { media: Media; size: number; role: 'solo' | 'out'; seconds: number }) {
 	return (
 		<motion.div
-			// The mix's own pace: slow and even, over the whole of the overlap. Off it, a quick settle.
-			initial={role === 'in' ? looks.inStart : looks.solo}
+			// The mix's own pace: slow and even, over the whole of the overlap. Off it, a quick return to normal.
+			initial={looks.solo}
 			animate={looks[role]}
-			transition={role === 'solo' ? { duration: 0.35 } : { duration: seconds, ease: 'easeInOut' }}
+			transition={role === 'solo' ? { duration: 0.2 } : { duration: seconds, ease: 'easeInOut' }}
 			style={{ width: size, height: size, borderRadius: 5, flexShrink: 0 }}
 		>
 			<Image
@@ -78,10 +74,11 @@ export default function NowPlaying({
 	}, [holding]);
 
 	const outgoing = mixing ? mix.from : holding;
-	const covers: { media: Media; role: 'solo' | 'out' | 'in' }[] = outgoing
+	// For the moment before it is known to be a mix, the song that was playing is only kept where it is, unchanged.
+	const covers: { media: Media; role: 'solo' | 'out' }[] = outgoing
 		? [
-				{ media: outgoing, role: 'out' },
-				{ media, role: 'in' }
+				{ media: outgoing, role: mixing ? 'out' : 'solo' },
+				{ media, role: 'solo' }
 			]
 		: [{ media, role: 'solo' }];
 
