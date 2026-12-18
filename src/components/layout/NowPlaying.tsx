@@ -173,6 +173,10 @@ export default function NowPlaying({
 
 	return (
 		<Flex
+			// Where the whole group sits can change when the name does (on a phone it is centred, and a longer or shorter name moves
+			// it): that move is animated, position only, rather than a jump.
+			as={motion.div}
+			{...({ layout: 'position' } as object)}
 			w={isOverlay ? '100%' : undefined}
 			onContextMenu={onContextMenu}
 			maxW={isOverlay ? undefined : { base: '100%', md: '36%', xl: '32%' }}
