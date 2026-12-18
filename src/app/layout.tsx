@@ -61,6 +61,8 @@ export default function RootLayout({
 		>
 			<head>
 				<title>Harmony</title>
+				<link rel='icon' href='/favicon.ico?v=2' sizes='any' />
+				<link rel='apple-touch-icon' href='/icon.png?v=2' />
 				{/* The page shrinks to what is left when the on-screen keyboard opens, instead of being covered by it. */}
 				<meta name='viewport' content='interactive-widget=resizes-content' />
 				<style>
