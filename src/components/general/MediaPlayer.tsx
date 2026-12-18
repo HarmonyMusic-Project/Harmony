@@ -423,39 +423,51 @@ export default memo(function MediaPlayer() {
 
 		const remaining = element.duration - element.currentTime;
 		// This song has no copy of its own to be read from (it started streaming), so it is fetched once more, early.
-		if (remaining <= 100 && !analysisOf(media.id) && studiedRef.current !== media.id) {
+		if (remaining <= 150 && !analysisOf(media.id) && studiedRef.current !== media.id) {
 			studiedRef.current = media.id;
 			void study(media.id);
 		}
-		if (remaining > 45) return;
+		// Early enough for a slow first fetch of the next song (the server may have to prepare it) to be done in time.
+		if (remaining > 90) return;
 
 		const next = nextAfter(media.id);
 		if (!next) return;
 		arm(next.id);
 
-		const armed = armedRef.current;
-		if (!armed || armed.id !== next.id || !store.get(isHostAtom) || triggeredRef.current === media.id) return;
+		if (!store.get(isHostAtom) || triggeredRef.current === media.id) return;
+		const analysis = analysisOf(media.id);
 		// Waits for this song to have been read, if there is time to.
-		if (!analysisOf(media.id) && studiedRef.current === media.id && remaining > seconds + 8) return;
+		if (!analysis && studiedRef.current === media.id && remaining > seconds + 8) return;
 
-		const mix = planMix(analysisOf(media.id), analysisOf(next.id), seconds, element.duration);
+		// The next song never waits for the end of the file: where this one's sound ends, the silence after it is not played.
+		let moment = analysis ? analysis.lastAudible - 0.05 : Number.POSITIVE_INFINITY;
+		let exact = false;
+		const armed = armedRef.current;
+		if (armed && armed.id === next.id) {
+			const mix = planMix(analysis, analysisOf(next.id), seconds, element.duration);
+			if (mix.startAt - (mix.kind === 'beat' ? 0.04 : 0) < moment) moment = mix.startAt - (mix.kind === 'beat' ? 0.04 : 0);
+			// A beatmatched mix begins on a bar line to within a few milliseconds, which the player's four-a-second
+			// updates are too coarse to catch.
+			exact = mix.kind === 'beat';
+		}
+		if (!Number.isFinite(moment)) return;
+
 		const trigger = () => {
 			clearInterval(watchRef.current);
 			watchRef.current = undefined;
 			triggeredRef.current = media.id;
 			commandRef.current('next');
 		};
-		if (mix.kind === 'fade') {
-			if (element.currentTime >= mix.startAt) trigger();
-		} else if (element.currentTime >= mix.startAt - 1.2 && !watchRef.current) {
-			// A beatmatched mix begins on a bar line to within a few milliseconds, which the player's four-a-second
-			// updates are too coarse to catch: this watches the position closely for the last moment.
+		if (element.currentTime >= moment) {
+			trigger();
+		} else if ((exact || moment - element.currentTime < 1.2) && element.currentTime >= moment - 1.2 && !watchRef.current) {
+			// The last moment is watched closely: the position it is watched for is the one that would otherwise be missed.
 			watchRef.current = setInterval(() => {
 				const playing = playerRef.current as HTMLMediaElement | null;
 				if (!playing || playing.paused || store.get(currentMediaAtom)?.id !== media.id) {
 					clearInterval(watchRef.current);
 					watchRef.current = undefined;
-				} else if (playing.currentTime >= mix.startAt - 0.04) {
+				} else if (playing.currentTime >= moment) {
 					trigger();
 				}
 			}, 8);
