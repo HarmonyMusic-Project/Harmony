@@ -7,6 +7,7 @@ import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { mediaControlsAtom } from '../../atoms/MediaControlAtom';
+import { mixFromSecondsAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
 import formatDuration from '../../util/formatDuration';
 import { isHostAtom, socket } from '../general/AppFlow';
 
@@ -16,6 +17,8 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 	const [currentSeconds] = useAtom(currentSecondsAtom);
 	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
 	const [isHost] = useAtom(isHostAtom);
+	const [mix] = useAtom(mixTransitionAtom);
+	const [mixFromSeconds] = useAtom(mixFromSecondsAtom);
 	const isDragging = useRef(false);
 	const [sliderValue, setSliderValue] = useState(0);
 	const [useSliderValue, setUseSliderValue] = useState(false);
@@ -27,24 +30,30 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 		};
 	}, []);
 
+	// While one song is mixed into the next the slider stays with the one going, until the mix is over.
+	const mixing = !!mix && mix.to.id === currentMedia?.id;
+	const shown = mixing ? mix.from : currentMedia;
+	const shownSeconds = mixing ? mixFromSeconds : currentSeconds;
+
 	return (
-		currentMedia && (
+		currentMedia &&
+		shown && (
 			<Center mt={discordActivityStatus.isOverlay ? '0px' : '5px'} mb='5px' h='16px'>
 				<Box w='100%'>
 					<AnimatePresence mode='wait'>
 						<Flex w='100%' gap='12px'>
-							<Text>{formatDuration(currentSeconds) ?? '00:00'}</Text>
+							<Text>{formatDuration(shownSeconds) ?? '00:00'}</Text>
 							{!mediaControls?.isLoading ? (
 								<Slider
 									key='slider'
 									as={motion.div}
-									isReadOnly={!isHost || mediaControls?.isLoading}
+									isReadOnly={!isHost || mediaControls?.isLoading || mixing}
 									isDisabled={isDisabled}
 									value={
 										isDragging.current || useSliderValue
 											? sliderValue
-											: currentMedia.duration > 0
-											? (currentSeconds / currentMedia.duration) * 100
+											: shown.duration > 0
+											? (shownSeconds / shown.duration) * 100
 											: 0
 									}
 									aria-label='track'
@@ -105,7 +114,7 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 									/>
 								</motion.div>
 							)}
-							<Text>{formatDuration(currentMedia.duration) ?? '--:--'}</Text>
+							<Text>{formatDuration(shown.duration) ?? '--:--'}</Text>
 						</Flex>
 					</AnimatePresence>
 				</Box>
