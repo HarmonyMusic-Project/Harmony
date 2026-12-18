@@ -12,6 +12,7 @@
 
 import { api } from './api';
 import { type Analysis, type Key, analyse } from './automixDsp';
+import { mixLive } from './mixLive';
 import { MixOutput, bassFor } from './mixOutput';
 
 export type { Analysis };
@@ -525,6 +526,8 @@ export function crossfade(
 	};
 	const step = () => {
 		const progress = clamp((performance.now() - started) / (seconds * 1000), 0, 1);
+		mixLive.progress = progress;
+		mixLive.gone = 1 - Math.cos((progress * Math.PI) / 2);
 		const held = 1 - (1 - trims.out) * clamp(progress / 0.4, 0, 1);
 		output.set(
 			level() * held * Math.cos((progress * Math.PI) / 2),
@@ -632,12 +635,15 @@ export function beatMix(
 	const step = () => {
 		const time = outgoing.currentTime;
 		const progress = clamp((time - mix.startAt) / mix.overlap, 0, 1);
+		mixLive.progress = progress;
+		mixLive.gone = 1 - Math.cos((progress * Math.PI) / 2);
 		const volume = level();
 		if (mix.drop) {
 			// A mix on a drop: the outgoing song is at full until the drop, then gone; the next one is there from the start of
 			// its build. The bass is swapped on the drop itself, so its low end lands clean.
 			const since = time - mix.drop.at;
 			const gone = since <= 0 ? 1 : Math.cos(clamp(since / mix.drop.tail, 0, 1) * (Math.PI / 2));
+			mixLive.gone = 1 - gone;
 			const held = 1 - (1 - trims.out) * clamp(since / 0.3, 0, 1);
 			const swap = clamp((since + 0.05) / 0.15, 0, 1);
 			const eased = swap * swap * (3 - 2 * swap);

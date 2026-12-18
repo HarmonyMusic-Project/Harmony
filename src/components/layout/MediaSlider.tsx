@@ -20,6 +20,9 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 	const [mix] = useAtom(mixTransitionAtom);
 	const [mixFromSeconds] = useAtom(mixFromSecondsAtom);
 	const isDragging = useRef(false);
+	// The last value the slider said it was moved to, kept here because the value it reports when let go of can be the one from
+	// before: a quick click is over before the page has drawn the new value, and the seek would go back to where it was.
+	const chosen = useRef<number | null>(null);
 	const [sliderValue, setSliderValue] = useState(0);
 	const [useSliderValue, setUseSliderValue] = useState(false);
 	const seekTimeout = useRef<NodeJS.Timeout | null>(null);
@@ -53,19 +56,23 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 										isDragging.current || useSliderValue
 											? sliderValue
 											: shown.duration > 0
-											? (shownSeconds / shown.duration) * 100
-											: 0
+												? (shownSeconds / shown.duration) * 100
+												: 0
 									}
 									aria-label='track'
 									colorScheme='gray'
 									onChange={(v) => {
 										if (!isHost) return;
+										chosen.current = v;
 										setSliderValue(v);
 									}}
 									onChangeStart={() => {
 										isDragging.current = true;
 									}}
-									onChangeEnd={(v) => {
+									onChangeEnd={(released) => {
+										const v = chosen.current ?? released;
+										chosen.current = null;
+										setSliderValue(v);
 										const currentSecondsValue = (v / 100) * currentMedia.duration;
 										seekTo(currentSecondsValue);
 

@@ -7,6 +7,7 @@ import type { Media } from '../../types/content/Media';
 import { getImageUrl } from '../../util/api';
 import Image from '../general/FadeImage';
 import { EntityLink } from '../pages/EntityLinks';
+import CoverBridge from './CoverBridge';
 
 const spring = { type: 'spring', stiffness: 260, damping: 28 } as const;
 
@@ -19,25 +20,62 @@ const looks = {
 	out: { opacity: 0.4, filter: 'grayscale(0.9)' }
 };
 
-function Cover({ media, size, role, seconds }: { media: Media; size: number; role: 'solo' | 'out'; seconds: number }) {
+/**
+ * How long, after a mix, the bar keeps the two places as they were, while the bridge finishes what it is doing (the last
+ * pieces landing) instead of being cut off. The going cover has by then dissolved into the coming one, which then glides to
+ * where the one song's cover sits.
+ */
+const FINALE_MS = 1400;
+/** The same when the bridge has already finished (the coming cover is whole): there is nothing to wait for. */
+const FINALE_QUICK_MS = 850;
+const FINALE_QUICK_GLIDE_AFTER = 0.05;
+/** How long into that the coming cover starts to glide left, once the last pieces are landing. */
+const FINALE_GLIDE_AFTER = 0.65;
+
+function CoverImage({ media, size }: { media: Media; size: number }) {
+	return (
+		<Image
+			width={60}
+			height={60}
+			src={getImageUrl(media.thumbnail ?? '')}
+			alt=' '
+			objectFit='cover'
+			style={{ borderRadius: '5px', width: size, height: size, objectFit: 'cover', flexShrink: 0 }}
+			referrerPolicy='no-referrer'
+			unoptimized
+		/>
+	);
+}
+
+function Cover({
+	media,
+	size,
+	role,
+	seconds,
+	hidden
+}: {
+	media: Media;
+	size: number;
+	role: 'solo' | 'out';
+	seconds: number;
+	/** This copy of the cover is not shown: the mix's bridge is drawing it itself (breaking it up, or building it). */
+	hidden: boolean;
+}) {
 	return (
 		<motion.div
 			// The mix's own pace: slow and even, over the whole of the overlap. Off it, a quick return to normal.
-			initial={looks.solo}
-			animate={looks[role]}
-			transition={role === 'solo' ? { duration: 0.2 } : { duration: seconds, ease: 'easeInOut' }}
+			initial={hidden ? { ...looks.solo, opacity: 0 } : looks.solo}
+			animate={hidden ? { ...looks[role], opacity: 0 } : looks[role]}
+			transition={
+				hidden
+					? { duration: role === 'solo' ? 0 : 0.1 }
+					: role === 'solo'
+						? { duration: 0.2 }
+						: { duration: seconds, ease: 'easeInOut' }
+			}
 			style={{ width: size, height: size, borderRadius: 5, flexShrink: 0 }}
 		>
-			<Image
-				width={60}
-				height={60}
-				src={getImageUrl(media.thumbnail ?? '')}
-				alt=' '
-				objectFit='cover'
-				style={{ borderRadius: '5px', width: size, height: size, objectFit: 'cover', flexShrink: 0 }}
-				referrerPolicy='no-referrer'
-				unoptimized
-			/>
+			<CoverImage media={media} size={size} />
 		</motion.div>
 	);
 }
@@ -57,9 +95,21 @@ export default function NowPlaying({
 	isTight: boolean;
 	onContextMenu: (event: MouseEvent) => void;
 }) {
-	const mix = useAtomValue(mixTransitionAtom);
+	const playing = useAtomValue(mixTransitionAtom);
+	// The bar's own part of a mix is over as soon as the bridge has done (it is capped in length), though the audio goes on.
+	const [visualDone, setVisualDone] = useState(false);
+	useEffect(() => {
+		if (!playing) setVisualDone(false);
+	}, [playing]);
+	const mix = playing && !visualDone ? playing : null;
 	const mixing = !!mix && mix.to.id === media.id;
 	const size = isTight ? 48 : 60;
+	// The space between the two covers during a mix, for the pieces to cross.
+	const gapSize = isTight ? 32 : 44;
+	const [bridgeReady, setBridgeReady] = useState(false);
+	useEffect(() => {
+		if (!mixing) setBridgeReady(false);
+	}, [mixing]);
 
 	// The song changes a moment before the player says it is a mix (that is worked out right after). For that moment the
 	// song that was playing is kept where it is, so it doesn't leave and come back.
@@ -73,14 +123,47 @@ export default function NowPlaying({
 		return () => clearTimeout(timer);
 	}, [holding]);
 
+	// When a mix has just finished: the going cover has dissolved into the coming one, which stays where it is a moment.
+	const previousMix = useRef(mix);
+	// The last mix there was, for the bridge to finish with after the mix is over.
+	const lastMix = useRef(mix);
+	if (mix) lastMix.current = mix;
+	const finaleRef = useRef<{ from: Media; until: number; quick: boolean } | null>(null);
+	if (previousMix.current && !mix && previousMix.current.to.id === media.id) {
+		finaleRef.current = {
+			from: previousMix.current.from,
+			// If the bridge has done, the coming cover is whole already: it glides at once. If the mix ended first, the last
+			// pieces are still landing.
+			quick: visualDone,
+			until: Date.now() + (visualDone ? FINALE_QUICK_MS : FINALE_MS)
+		};
+	}
+	if (mix) finaleRef.current = null;
+	previousMix.current = mix;
+	const finale = finaleRef.current && Date.now() < finaleRef.current.until ? finaleRef.current : null;
+	useEffect(() => {
+		if (!finale) return;
+		const timer = setTimeout(() => redraw((n) => n + 1), Math.max(0, finale.until - Date.now()) + 20);
+		return () => clearTimeout(timer);
+	}, [finale]);
+
 	const outgoing = mixing ? mix.from : holding;
+	// Whose name is shown: the going song's through a mix (and for the moment before it is known to be one), else the song's.
+	const titled = outgoing ?? media;
+	// Through a mix the name only fades. An ordinary change of song keeps its own slide.
+	const still = mixing || !!finale;
 	// For the moment before it is known to be a mix, the song that was playing is only kept where it is, unchanged.
-	const covers: { media: Media; role: 'solo' | 'out' }[] = outgoing
+	// For that moment the new song's cover is not shown yet either: it comes in with the slide of a plain change of song, or,
+	// if it turns out to be a mix, is built by the bridge. (Showing it beside the old one for a moment would make the row
+	// jump as soon as the old one left.)
+	const covers: { media: Media; role: 'solo' | 'out' }[] = mixing
 		? [
-				{ media: outgoing, role: mixing ? 'out' : 'solo' },
+				{ media: mix.from, role: 'out' },
 				{ media, role: 'solo' }
 			]
-		: [{ media, role: 'solo' }];
+		: holding
+			? [{ media: holding, role: 'solo' }]
+			: [{ media, role: 'solo' }];
 
 	return (
 		<Flex
@@ -92,50 +175,108 @@ export default function NowPlaying({
 			gap='12px'
 			alignItems='center'
 		>
-			<Flex position='relative' gap='10px' alignItems='center' flexShrink={0}>
-				<AnimatePresence initial={false} mode='popLayout'>
-					{covers.map((cover) => (
+			<Flex
+				position='relative'
+				gap={finale ? '0px' : mixing ? `${gapSize}px` : '10px'}
+				// While spread for a mix the row keeps the width of one cover: the extra covers reach out over the name's place rather
+				// than pushing it along.
+				w={mixing || finale ? `${size}px` : undefined}
+				alignItems='center'
+				flexShrink={0}
+			>
+				{finale ? (
+					<>
+						{/* The place the going cover was: it has dissolved, and now closes up so the coming cover glides to the left. */}
 						<motion.div
-							key={cover.media.id}
-							layout
-							initial={{ opacity: 0, x: 28 }}
-							animate={{ opacity: 1, x: 0 }}
-							exit={{ opacity: 0, x: -28 }}
-							transition={spring}
-							style={{ display: 'flex' }}
+							initial={{ width: size + gapSize }}
+							animate={{ width: 0 }}
+							transition={{
+								delay: finale.quick ? FINALE_QUICK_GLIDE_AFTER : FINALE_GLIDE_AFTER,
+								duration: 0.45,
+								ease: [0.4, 0, 0.2, 1]
+							}}
+							style={{ height: size, flexShrink: 0 }}
+						/>
+						{/* The bridge is still building it from the pieces landing; its own picture comes in under it at the end. */}
+						<motion.div
+							initial={{ opacity: 0 }}
+							animate={{ opacity: 1 }}
+							transition={{ delay: finale.quick ? 0.3 : 0.85, duration: 0.3 }}
+							style={{ width: size, height: size, flexShrink: 0 }}
 						>
-							<Cover media={cover.media} size={size} role={cover.role} seconds={mix?.seconds ?? 8} />
+							<CoverImage media={media} size={size} />
 						</motion.div>
-					))}
-				</AnimatePresence>
+					</>
+				) : (
+					<AnimatePresence initial={false} mode='popLayout'>
+						{covers.map((cover) => (
+							<motion.div
+								key={cover.media.id}
+								layout
+								initial={{ opacity: 0, x: 28 }}
+								animate={{ opacity: 1, x: 0 }}
+								exit={{ opacity: 0, x: -28 }}
+								transition={spring}
+								style={{ display: 'flex' }}
+							>
+								<Cover
+									media={cover.media}
+									size={size}
+									role={cover.role}
+									seconds={mix?.seconds ?? 8}
+									hidden={cover.media.id === media.id ? mixing : mixing && bridgeReady}
+								/>
+							</motion.div>
+						))}
+					</AnimatePresence>
+				)}
+				{(mixing || finale) && lastMix.current && (
+					<CoverBridge
+						from={lastMix.current.from}
+						to={lastMix.current.to}
+						seconds={lastMix.current.seconds}
+						ending={!mixing}
+						width={size * 2 + gapSize}
+						onReady={() => setBridgeReady(true)}
+						onDone={() => setVisualDone(true)}
+					/>
+				)}
 			</Flex>
 
 			<AnimatePresence initial={false} mode='wait'>
-				{!outgoing && (
-					<Flex
-						key={media.id}
-						as={motion.div}
-						gap='4px'
-						direction='column'
-						minW={0}
-						initial={{ y: -10, opacity: 0 }}
-						animate={{ y: 0, opacity: 1 }}
-						exit={{ y: 10, opacity: 0 }}
-					>
+				<motion.div
+					key={titled.id}
+					// Through a mix the name stays in its place and only fades: out with the going song, and in again, once the
+					// coming cover is built, with the coming song. It never moves.
+					initial={still ? { opacity: 0 } : { y: -6, opacity: 0 }}
+					animate={mixing ? { y: 0, opacity: 0 } : { y: 0, opacity: 1 }}
+					transition={
+						mixing
+							? { duration: 0.4, ease: 'easeOut' }
+							: { delay: finale ? (finale.quick ? 0.4 : 0.7) : 0, duration: 0.25, ease: 'easeOut' }
+					}
+					exit={
+						still
+							? { opacity: 0, transition: { duration: 0.05 } }
+							: { y: 6, opacity: 0, transition: { duration: 0.15, ease: 'easeIn' } }
+					}
+					style={{ minWidth: 0 }}
+				>
+					<Flex gap='4px' direction='column' minW={0}>
 						<Heading size={isOverlay ? 'xs' : isTight ? 'sm' : 'md'} noOfLines={isTight ? 1 : 2}>
-							{media.name}
+							{titled.name}
 						</Heading>
 						<Text fontSize={isOverlay || isTight ? 'sm' : undefined} noOfLines={1}>
-							{media.album && (
+							{titled.album && (
 								<>
-									<EntityLink id={media.album.id}>{media.album.name}</EntityLink>
+									<EntityLink id={titled.album.id}>{titled.album.name}</EntityLink>
 									{' - '}
 								</>
 							)}
-							<EntityLink id={media.artist.id ?? ''}>{media.artist.name}</EntityLink>
+							<EntityLink id={titled.artist.id ?? ''}>{titled.artist.name}</EntityLink>
 						</Text>
 					</Flex>
-				)}
+				</motion.div>
 			</AnimatePresence>
 			{isOverlay && <Spacer />}
 		</Flex>
