@@ -740,14 +740,30 @@ export default memo(function MediaPlayer() {
 		};
 	}, []);
 
+	// The latest seek asked for: an earlier one's second look is dropped if a newer one has been made.
+	const lastSeek = useRef(0);
 	const seekTo = useCallback(
 		(to: number) => {
-			if (!playerRef.current) return;
-			if (typeof playerRef.current.seekTo === 'function') {
-				playerRef.current.seekTo(to, 'seconds');
-			} else if ('currentTime' in playerRef.current) {
-				playerRef.current.currentTime = to;
-			}
+			const mine = ++lastSeek.current;
+			const apply = () => {
+				if (!playerRef.current) return;
+				if (typeof playerRef.current.seekTo === 'function') {
+					playerRef.current.seekTo(to, 'seconds');
+				} else if ('currentTime' in playerRef.current) {
+					playerRef.current.currentTime = to;
+				}
+			};
+			apply();
+			// A seek made while the audio is still busy (loading, or just switched) can be dropped, and the song carries on from
+			// where it was. A moment later, if it isn't near where it was asked to go, it is asked once more.
+			setTimeout(() => {
+				const audio = playerRef.current as HTMLMediaElement | null;
+				if (mine !== lastSeek.current || !audio || mixingRef.current || !(audio.duration > 0)) return;
+				const wanted = Math.min(to, audio.duration);
+				const drift = audio.currentTime - wanted;
+				// Playing on from the place it was sent to puts it a little past it; being far from it either way is a dropped seek.
+				if (drift < -1.5 || drift > (audio.paused ? 1.5 : 4)) apply();
+			}, 350);
 		},
 		[playerRef]
 	);
