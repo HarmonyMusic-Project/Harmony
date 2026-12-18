@@ -12,6 +12,8 @@ export type PageTrack = {
 	duration: number;
 	thumbnail: string | null;
 	explicit: boolean;
+	/** The track's own place in an editable playlist: what removing or moving it names (not the song's id). */
+	setVideoId?: string;
 };
 
 export type ShelfItemKind = 'SONG' | 'VIDEO' | 'ALBUM' | 'PLAYLIST' | 'ARTIST';
@@ -49,7 +51,21 @@ export type CollectionPageData = PageBase & {
 	durationText?: string;
 	viewsText?: string;
 	tracks: PageTrack[];
+	/** One of the account's own playlists, which it can rename, reorder and delete. */
+	editable?: boolean;
+	privacy?: 'PUBLIC' | 'UNLISTED' | 'PRIVATE';
+	/** Whether the album or playlist is in the account's library, and the id that saving it goes by. */
+	saved?: boolean;
+	saveId?: string;
 };
+
+/** A past play in the account's history, in the group YouTube puts it in ("Today", "Yesterday", "This week"). */
+export type HistorySection = { title: string; tracks: PageTrack[] };
+
+/** One of the account's playlists, as offered when adding a song to one. */
+export type PlaylistOption = { id: string; title: string; contains: boolean };
+
+export type Rating = 'LIKE' | 'DISLIKE' | 'INDIFFERENT';
 
 export type PageKind = 'artist' | 'album' | 'playlist' | 'library';
 export type PageRef = { kind: PageKind; id: string };

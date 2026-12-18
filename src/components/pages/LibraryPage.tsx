@@ -10,12 +10,17 @@ import type { ShelfItem } from '../../util/api';
 import { type LibraryTab, accountLibrary } from '../../util/account';
 import { PAGE_GAP } from '../general/PageTransition';
 import { ShelfCard } from '../layout/home/ShelfCard';
+import HistoryList from './HistoryList';
 import { BackButton } from './PageParts';
 
-const TABS: { id: LibraryTab; title: string }[] = [
+/** The library's own lists, and the account's history beside them. */
+type TabId = LibraryTab | 'history';
+
+const TABS: { id: TabId; title: string }[] = [
 	{ id: 'playlists', title: 'Playlists' },
 	{ id: 'albums', title: 'Albums' },
-	{ id: 'artists', title: 'Artists' }
+	{ id: 'artists', title: 'Artists' },
+	{ id: 'history', title: 'History' }
 ];
 
 // What YouTube Music keeps under the account's likes, which its playlist list doesn't spell out.
@@ -30,7 +35,7 @@ const memory = new Map<LibraryTab, State>();
 export default function LibraryPage() {
 	const account = useAtomValue(accountAtom);
 	const { signIn } = useAccountActions();
-	const [tab, setTab] = useState<LibraryTab>('playlists');
+	const [tab, setTab] = useState<TabId>('playlists');
 	const [state, setState] = useState<State>(memory.get('playlists') ?? { items: [], status: 'loading' });
 	const [loadingMore, setLoadingMore] = useState(false);
 	const fade = useScrollFade<HTMLDivElement>({ axis: 'y', fade: 36 });
@@ -51,11 +56,11 @@ export default function LibraryPage() {
 	}, []);
 
 	useEffect(() => {
-		if (account.status === 'in') void load(tab);
+		if (account.status === 'in' && tab !== 'history') void load(tab);
 	}, [account.status, tab, load]);
 
 	const loadMore = async () => {
-		if (!state.continuation || loadingMore) return;
+		if (tab === 'history' || !state.continuation || loadingMore) return;
 		setLoadingMore(true);
 		const page = await accountLibrary(tab, state.continuation);
 		setLoadingMore(false);
@@ -92,6 +97,10 @@ export default function LibraryPage() {
 							</TabList>
 						</Tabs>
 
+						{tab === 'history' ? (
+							<HistoryList />
+						) : (
+							<>
 						{state.status === 'loading' && (
 							<Center py='80px'>
 								<Spinner size='xl' />
@@ -121,6 +130,8 @@ export default function LibraryPage() {
 									Show more
 								</Button>
 							</Center>
+						)}
+							</>
 						)}
 					</>
 				)}

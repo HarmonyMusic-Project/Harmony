@@ -19,6 +19,7 @@ import { io } from 'socket.io-client';
 import { automixAtom, automixSessionAtom } from '../../atoms/AutomixAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
+import { upNextAtom } from '../../atoms/UpNextAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { hostIDAtom } from '../../atoms/HostIDAtom';
@@ -169,8 +170,12 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 
 	const handleSyncPlaylist = (data: {
 		currentPlaylist: any;
+		upNext?: any[];
 	}) => {
 		setCurrentPlaylist(data.currentPlaylist);
+		// The suggestions for when the queue runs out are the host's: it is the host's player that plays them, so a guest shows
+		// (and prepares) those, not a list of its own that could differ.
+		if (Array.isArray(data.upNext)) store.set(upNextAtom, data.upNext);
 	};
 
 	const handleReady = (data: any) => {
@@ -197,7 +202,10 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 			setIsModalOpen(false);
 			setIsLoading(false);
 			emitState();
-			socket?.emit('syncPlaylist', { currentPlaylist: store.get(currentPlaylistAtom) });
+			socket?.emit('syncPlaylist', {
+				currentPlaylist: store.get(currentPlaylistAtom),
+				upNext: store.get(upNextAtom)
+			});
 			return;
 		}
 
@@ -321,7 +329,16 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		socket.on('newHost', handleNewHost);
 		socket.on('syncParticipants', handleSyncParticipants);
 		socket.on('syncMedia', handleSyncMedia);
-		socket.on('requestSyncMedia', ({ requesterId }: { requesterId: string }) => emitState(requesterId));
+		socket.on('requestSyncMedia', ({ requesterId }: { requesterId: string }) => {
+			emitState(requesterId);
+			// Someone joining is also told what comes up next. (The room hears it again, which changes nothing for the others.)
+			if (isHostRef.current) {
+				socket?.emit('syncPlaylist', {
+					currentPlaylist: store.get(currentPlaylistAtom),
+					upNext: store.get(upNextAtom)
+				});
+			}
+		});
 		socket.on('seekTo', handleSeekTo);
 		socket.on('syncPlaylist', handleSyncPlaylist);
 	}
@@ -410,13 +427,15 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		}
 	}, [currentMedia?.id, isPlaying, isLooping, isHost, automix]);
 
+	const upNext = useAtomValue(upNextAtom);
 	useEffect(() => {
 		if (isHostRef.current && socket) {
 			socket.emit('syncPlaylist', {
-				currentPlaylist
+				currentPlaylist,
+				upNext
 			});
 		}
-	}, [currentPlaylist, isHost]);
+	}, [currentPlaylist, upNext, isHost]);
 
 	// Players drift (buffering, a slow load), so the host keeps saying where it is while playing.
 	useEffect(() => {

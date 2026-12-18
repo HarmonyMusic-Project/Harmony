@@ -6,6 +6,8 @@ import {
 	MdArrowUpward,
 	MdContentCopy,
 	MdDownload,
+	MdFavorite,
+	MdFavoriteBorder,
 	MdPerson,
 	MdPause,
 	MdPlayArrow,
@@ -13,6 +15,8 @@ import {
 	MdPlaylistRemove,
 	MdSkipNext
 } from 'react-icons/md';
+import { saveToPlaylistAtom } from '../../atoms/SaveToPlaylistAtom';
+import { useSongRating } from '../../hooks/useSongRating';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { defaultMediaControls, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
@@ -37,9 +41,12 @@ export default function SongContextMenu() {
 	const { playNow, playNext, addMedia, removeMedia, moveMedia } = useQueueActions();
 	const { openArtist, openAlbum } = useNav();
 	const [upNext, setUpNext] = useAtom(upNextAtom);
+	const setSaving = useSetAtom(saveToPlaylistAtom);
+	// The account's like of this song, once the menu is open for one (nothing is asked while it is closed).
+	const like = useSongRating(open?.media.id);
 
 	if (!open) return null;
-	const { media, x, y } = open;
+	const { media, x, y, entry } = open;
 	const ids = Object.keys(queue);
 	const index = ids.indexOf(media.id);
 	const queued = index >= 0;
@@ -113,6 +120,27 @@ export default function SongContextMenu() {
 							<MenuItem {...item} icon={<MdArrowDownward fontSize='20px' />} isDisabled={index === ids.length - 1} closeOnSelect={false} onClick={() => moveMedia(media.id, 1)}>
 								Move down
 							</MenuItem>
+						</>
+					)}
+					{/* What the account does with it: only where there is an account to do it as. */}
+					{like.available && (
+						<>
+							<MenuDivider borderColor='#FFFFFF1A' />
+							<MenuItem
+								{...item}
+								icon={like.rating === 'LIKE' ? <MdFavorite fontSize='20px' /> : <MdFavoriteBorder fontSize='20px' />}
+								onClick={() => void like.toggleLike()}
+							>
+								{like.rating === 'LIKE' ? 'Remove from Liked songs' : 'Add to Liked songs'}
+							</MenuItem>
+							<MenuItem {...item} icon={<MdPlaylistAdd fontSize='20px' />} onClick={() => setSaving([media])}>
+								Save to playlist
+							</MenuItem>
+							{entry && (
+								<MenuItem {...item} icon={<MdPlaylistRemove fontSize='20px' />} onClick={entry.onRemove}>
+									Remove from this playlist
+								</MenuItem>
+							)}
 						</>
 					)}
 					{/* Only between two groups: a guest on a queued song has nothing above it. */}
