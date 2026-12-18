@@ -118,7 +118,9 @@ function loudness(samples: Float32Array, sampleRate: number) {
 	}
 	const sorted = Float32Array.from(db).sort();
 	const loud = sorted[Math.floor(sorted.length * 0.9)] ?? -20;
-	const quiet = Math.max(-60, loud - 42);
+	// Quiet enough to be silence to a listener (a song's last reverb, or the noise floor of an old recording, sits at -55):
+	// -50 dB or 36 dB under the song's body, whichever is higher, so what is heard as the end is where the song ends.
+	const quiet = Math.max(-50, loud - 36);
 	const soft = loud - 9;
 	const average = (from: number, to: number) => {
 		let sum = 0;
