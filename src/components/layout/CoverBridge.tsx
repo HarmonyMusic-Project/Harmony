@@ -1,4 +1,6 @@
+import { useSetAtom } from 'jotai';
 import { useEffect, useRef } from 'react';
+import { mixTintAtom } from '../../atoms/MixTransitionAtom';
 import type { Media } from '../../types/content/Media';
 import { getImageUrl } from '../../util/api';
 import { mixLive } from '../../util/mixLive';
@@ -85,6 +87,7 @@ export default function CoverBridge({
 	readyRef.current = onReady;
 	const doneRef = useRef(onDone);
 	doneRef.current = onDone;
+	const setTint = useSetAtom(mixTintAtom);
 	const endingRef = useRef(ending);
 	endingRef.current = ending;
 
@@ -117,6 +120,9 @@ export default function CoverBridge({
 		const flakes: Flake[] = [];
 		const startedAt = performance.now();
 		const total = Math.max(2, seconds) * 1000;
+		// The background glides to the coming song's colours over as long as this takes (a little more, for the settling at the
+		// end), starting now.
+		setTint(Math.round(Math.min(LONGEST * 1000, total) + 350));
 		let frame = 0;
 		let announced = false;
 		let finished = false;
@@ -354,8 +360,11 @@ export default function CoverBridge({
 		};
 
 		frame = requestAnimationFrame(draw);
-		return () => cancelAnimationFrame(frame);
-	}, [from, to, seconds]);
+		return () => {
+			cancelAnimationFrame(frame);
+			setTint(null);
+		};
+	}, [from, to, seconds, setTint]);
 
 	return (
 		<canvas
