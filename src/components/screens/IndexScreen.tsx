@@ -3,8 +3,6 @@
 import { Box, Center, Flex, Heading, Spacer } from '@chakra-ui/react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { selectAtom } from 'jotai/utils';
-import { automixOnAtom } from '../../atoms/AutomixOnAtom';
-import { canFade } from '../../util/automix';
 import { motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { currentPageAtom } from '../../atoms/PageAtom';
@@ -17,7 +15,6 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { useIsWide } from '../../hooks/useIsWide';
 import { useNav } from '../../hooks/useNav';
 import { usePageUrlSync } from '../../hooks/usePageUrl';
-import { isHostAtom } from '../general/AppFlow';
 import FullLogoIcon from '../icons/FullLogoIcon';
 import Controls from '../layout/Controls';
 import HomeShelves from '../layout/HomeShelves';
@@ -46,13 +43,6 @@ export default function IndexScreen() {
 	// Typing waits for a pause before searching; emptying the box (the X, or the logo) leaves the results at once,
 	// or they would flash up on the way to Home.
 	const debouncedSearchInput = searchInput ? settledSearchInput : '';
-	const [isHost] = useAtom(isHostAtom);
-	const [showControls, setShowControls] = useState(true);
-	const automixOn = useAtomValue(automixOnAtom);
-	const [canMix, setCanMix] = useState(false);
-	useEffect(() => setCanMix(canFade()), []);
-	const mixes = automixOn && canMix;
-	const prevMediaIdRef = useRef<string | null>(null);
 	const hadMediaRef = useRef(false);
 	const isLg = useIsWide();
 	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
@@ -104,21 +94,6 @@ export default function IndexScreen() {
 		if (debouncedSearchInput) clearPage();
 	}, [debouncedSearchInput]);
 
-	useEffect(() => {
-		// A listener's player is made anew for each song the host plays, except where Automix is on: it holds the next song
-		// ready and mixes it in, which a player made anew could not.
-		if (mixes) {
-			prevMediaIdRef.current = currentMediaId;
-			return;
-		}
-		if (!isHost && currentMediaId && prevMediaIdRef.current && prevMediaIdRef.current !== currentMediaId) {
-			setShowControls(false);
-			const timeout = setTimeout(() => setShowControls(true), 100);
-			return () => clearTimeout(timeout);
-		}
-		prevMediaIdRef.current = currentMediaId;
-	}, [currentMediaId, isHost, mixes]);
-
 	const isPageShown = isLg || (!hasMedia && Object.keys(currentPlaylist).length === 0) || isSidePanelClosed;
 
 	// Which view is showing, so moving between Home, search and pages animates (but typing more of a search doesn't).
@@ -166,7 +141,7 @@ export default function IndexScreen() {
 				</Flex>
 			)}
 			<Spacer />
-			{hasMedia && showControls ? (
+			{hasMedia ? (
 				<Controls />
 			) : (
 				discordActivityStatus.isOverlay && (
