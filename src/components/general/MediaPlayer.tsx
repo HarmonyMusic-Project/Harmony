@@ -2,7 +2,7 @@ import { Flex, useToast } from '@chakra-ui/react';
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactPlayer from 'react-player';
-import { automixAtom } from '../../atoms/AutomixAtom';
+import { automixOnAtom } from '../../atoms/AutomixOnAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
@@ -97,6 +97,8 @@ export default memo(function MediaPlayer() {
 		const audio = playerRef.current;
 		if (store.get(isHostAtom) || !audio || !(audio.readyState > 0)) return;
 		if (roomPlayback.mediaId !== store.get(currentMediaAtom)?.id) return;
+		// While the next song is being brought in, the player still holds the one going: it is not to be moved to the next one's place.
+		if (decksRef.current[activeRef.current]?.mediaId !== roomPlayback.mediaId) return;
 
 		// Small differences are left alone, and so is a seek that was only just made: chasing them would stutter.
 		const target = roomPosition();
@@ -415,7 +417,7 @@ export default memo(function MediaPlayer() {
 	/** Run as the song plays: reads it, makes the next one ready, and (for the host) starts that one when its moment comes. */
 	const automixTick = useCallback(() => {
 		const seconds = MIX_SECONDS;
-		if (!store.get(automixAtom) || !canFade() || discordRef.current) return;
+		if (!store.get(automixOnAtom) || !canFade() || discordRef.current) return;
 		const media = store.get(currentMediaAtom);
 		const element = playerRef.current as HTMLMediaElement | null;
 		if (!media || !element || element.paused || !(element.duration > 0) || mixRef.current) return;
@@ -475,7 +477,7 @@ export default memo(function MediaPlayer() {
 	}, [store, playerRef, nextAfter, arm]);
 
 	// Turned off by the listener: an overlap going on is finished, and nothing is kept ready for the next song.
-	const automix = useAtomValue(automixAtom);
+	const automix = useAtomValue(automixOnAtom);
 	useEffect(() => {
 		if (automix) return;
 		endMix(false);
@@ -507,7 +509,33 @@ export default memo(function MediaPlayer() {
 
 		// The next song is ready on the other deck: it comes in, and nothing needs loading.
 		const armed = armedRef.current;
-		if (armed?.id === currentMedia.id && store.get(automixAtom) && !discordActivityStatus.isActivity && canFade()) {
+		if (armed?.id === currentMedia.id && store.get(automixOnAtom) && !discordActivityStatus.isActivity && canFade()) {
+			// A listener of a session is told the next song by the host, a little before or after its own copy of the playing
+			// one gets to the moment of the mix (they are held together only to within a second). The mix is laid on the
+			// listener's own audio, so it waits for that moment, as long as it is near, instead of coming in early.
+			const heardNow = playerRef.current as HTMLMediaElement | null;
+			if (!store.get(isHostAtom) && heardNow && !heardNow.paused && !heardNow.ended) {
+				const outId = decksRef.current[activeRef.current]?.mediaId ?? '';
+				const mix = planMix(analysisOf(outId), analysisOf(currentMedia.id), MIX_SECONDS, heardNow.duration);
+				const wait = mix.kind === 'beat' ? mix.startAt - 0.04 - heardNow.currentTime : 0;
+				if (wait > 0.02 && wait <= 3) {
+					// The song going plays on while this waits.
+					patchControls({ isPlaying: true });
+					const began = performance.now();
+					const poll = setInterval(() => {
+						if (currentSetup !== setupCountRef.current) {
+							clearInterval(poll);
+							return;
+						}
+						const playing = playerRef.current as HTMLMediaElement | null;
+						const due = !playing || playing.paused || playing.ended || playing.currentTime >= mix.startAt - 0.04;
+						if (!due && performance.now() - began < 3500) return;
+						clearInterval(poll);
+						if (!startArmed(armed, currentMedia)) void setupRef.current(false);
+					}, 8);
+					return;
+				}
+			}
 			if (startArmed(armed, currentMedia)) return;
 		}
 
@@ -517,7 +545,7 @@ export default memo(function MediaPlayer() {
 		const leaving = leavingRef.current;
 		if (
 			onDemand &&
-			store.get(automixAtom) &&
+			store.get(automixOnAtom) &&
 			canFade() &&
 			!discordActivityStatus.isActivity &&
 			leaving &&

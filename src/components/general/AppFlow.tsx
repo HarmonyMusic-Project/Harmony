@@ -16,6 +16,7 @@ import { atom } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
 import { MdArrowForward } from 'react-icons/md';
 import { io } from 'socket.io-client';
+import { automixAtom, automixSessionAtom } from '../../atoms/AutomixAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
@@ -72,6 +73,7 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 	const [currentMedia] = useAtom(currentMediaAtom);
 	const isPlaying = useAtomValue(isPlayingAtom);
 	const isLooping = useAtomValue(isLoopingAtom);
+	const automix = useAtomValue(automixAtom);
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	// The playback time ticks several times a second and the root never renders it, so it is tracked in a ref
 	// (kept current through the store) instead of a subscription that would re-render the whole app.
@@ -107,7 +109,11 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		const controls = store.get(mediaControlsAtom);
 		socket?.emit('syncMedia', {
 			currentMedia: store.get(currentMediaAtom),
-			currentMediaControls: { isPlaying: !!controls?.isPlaying, isLooping: !!controls?.isLooping },
+			currentMediaControls: {
+				isPlaying: !!controls?.isPlaying,
+				isLooping: !!controls?.isLooping,
+				isAutomix: store.get(automixAtom)
+			},
 			currentSeconds: store.get(currentSecondsAtom),
 			requesterId
 		});
@@ -126,10 +132,15 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		currentMediaControls?: {
 			isPlaying: boolean;
 			isLooping: boolean;
+			isAutomix?: boolean;
 		};
 		currentSeconds: number;
 		requesterId?: string;
 	}) => {
+		// The host decides whether songs are mixed, for everyone in the session.
+		if (typeof data.currentMediaControls?.isAutomix === 'boolean') {
+			store.set(automixSessionAtom, data.currentMediaControls.isAutomix);
+		}
 		// Recorded first, so the player already knows the host's state when the new song reaches it.
 		setRoomPlayback({
 			mediaId: data.currentMedia?.id ?? null,
@@ -190,6 +201,9 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 			return;
 		}
 
+		if (typeof data.currentMediaControls?.isAutomix === 'boolean') {
+			store.set(automixSessionAtom, data.currentMediaControls.isAutomix);
+		}
 		setRoomPlayback({
 			mediaId: data.currentMedia?.id ?? null,
 			seconds: data.currentSeconds ?? 0,
@@ -388,12 +402,13 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 				currentMedia,
 				currentMediaControls: {
 					isPlaying,
-					isLooping
+					isLooping,
+					isAutomix: automix
 				},
 				currentSeconds: store.get(currentSecondsAtom)
 			});
 		}
-	}, [currentMedia?.id, isPlaying, isLooping, isHost]);
+	}, [currentMedia?.id, isPlaying, isLooping, isHost, automix]);
 
 	useEffect(() => {
 		if (isHostRef.current && socket) {
