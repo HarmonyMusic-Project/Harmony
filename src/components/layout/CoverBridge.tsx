@@ -16,6 +16,12 @@ function loadPicture(media: Media) {
 
 const ready = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0;
 
+/** The square of a picture the cover shows: its middle, as `object-fit: cover` crops it. A picture that isn't square is not squashed. */
+const squareOf = (img: HTMLImageElement) => {
+	const side = Math.min(img.naturalWidth, img.naturalHeight);
+	return { x: (img.naturalWidth - side) / 2, y: (img.naturalHeight - side) / 2, side };
+};
+
 /** The longest the dissolve and the rebuild take, however long the songs overlap (s). */
 const LONGEST = 6.5;
 
@@ -27,8 +33,6 @@ const LIFT = 0.06;
 /** How long the shine takes to cross the coming cover (ms), and how long after the last piece lands it ends. */
 const SHINE_MS = 700;
 const SHINE_AFTER_MS = 250;
-/** How long a tile of the coming cover takes to settle in, once its piece has landed (ms). */
-const SETTLE_MS = 180;
 
 type Box = { x: number; y: number; w: number; h: number };
 
@@ -176,17 +180,19 @@ export default function CoverBridge({
 				if (rounded) context.roundRect(b.x, b.y, b.w, b.h, 5);
 				else context.rect(b.x, b.y, b.w, b.h);
 				context.clip();
-				const newCut = newPicture.naturalWidth / TILES;
-				const newCutH = newPicture.naturalHeight / TILES;
+				const newSquare = squareOf(newPicture);
+				const newCut = newSquare.side / TILES;
+				const newCutH = newCut;
 				for (let j = 0; j < TILES; j++) {
 					for (let i = 0; i < TILES; i++) {
 						const at = built[j * TILES + i] ?? 0;
 						if (!at) continue;
-						context.globalAlpha = clamp((now - at) / SETTLE_MS);
+						// Whole at once: the piece that built it is already the same picture, so there is nothing to fade in.
+						context.globalAlpha = 1;
 						context.drawImage(
 							newPicture,
-							i * newCut,
-							j * newCutH,
+							newSquare.x + i * newCut,
+							newSquare.y + j * newCutH,
 							newCut,
 							newCutH,
 							b.x + i * newTile,
@@ -205,8 +211,9 @@ export default function CoverBridge({
 					context.roundRect(g.x, g.y, g.w, g.h, 5);
 					context.clip();
 				}
-				const cut = oldPicture.naturalWidth / TILES;
-				const cutH = oldPicture.naturalHeight / TILES;
+				const oldSquare = squareOf(oldPicture);
+				const cut = oldSquare.side / TILES;
+				const cutH = cut;
 				for (let j = 0; j < TILES; j++) {
 					for (let i = 0; i < TILES; i++) {
 						const index = j * TILES + i;
@@ -236,8 +243,8 @@ export default function CoverBridge({
 						context.globalAlpha = 0.9 * (1 - 0.35 * lifted);
 						context.drawImage(
 							oldPicture,
-							i * cut,
-							j * cutH,
+							oldSquare.x + i * cut,
+							oldSquare.y + j * cutH,
 							cut,
 							cutH,
 							g.x + i * tile + lifted * tile * 0.4 - (tw - tile) / 2,
@@ -279,13 +286,25 @@ export default function CoverBridge({
 					context.translate(x, y);
 					// It turns to face the way it lands only to be square on arrival.
 					context.rotate(f.spin * Math.sin(Math.PI * e));
-					context.globalAlpha = Math.min(1, k * 10) * (1 - turn);
-					context.drawImage(oldPicture, fi * cut, fj * cutH, cut, cutH, -side / 2, -side / 2, side, side);
+					// The old picture stays solid and the new one comes in over it: fading one out as the other fades in would let the
+					// piece go see-through half way.
+					context.globalAlpha = Math.min(1, k * 10);
+					context.drawImage(
+						oldPicture,
+						oldSquare.x + fi * cut,
+						oldSquare.y + fj * cutH,
+						cut,
+						cutH,
+						-side / 2,
+						-side / 2,
+						side,
+						side
+					);
 					context.globalAlpha = Math.min(1, k * 10) * turn;
 					context.drawImage(
 						newPicture,
-						ti * newCut,
-						tj * newCutH,
+						newSquare.x + ti * newCut,
+						newSquare.y + tj * newCutH,
 						newCut,
 						newCutH,
 						-side / 2,

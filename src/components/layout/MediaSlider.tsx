@@ -7,7 +7,7 @@ import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { mediaControlsAtom } from '../../atoms/MediaControlAtom';
-import { mixFromSecondsAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
+import { mixFromSecondsAtom, mixSettledAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
 import formatDuration from '../../util/formatDuration';
 import { isHostAtom, socket } from '../general/AppFlow';
 
@@ -19,6 +19,7 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 	const [isHost] = useAtom(isHostAtom);
 	const [mix] = useAtom(mixTransitionAtom);
 	const [mixFromSeconds] = useAtom(mixFromSecondsAtom);
+	const [settled] = useAtom(mixSettledAtom);
 	const isDragging = useRef(false);
 	// The last value the slider said it was moved to, kept here because the value it reports when let go of can be the one from
 	// before: a quick click is over before the page has drawn the new value, and the seek would go back to where it was.
@@ -33,8 +34,9 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 		};
 	}, []);
 
-	// While one song is mixed into the next the slider stays with the one going, until the mix is over.
-	const mixing = !!mix && mix.to.id === currentMedia?.id;
+	// While one song is mixed into the next the slider stays with the one going, until the player bar has finished showing
+	// the mix (as the cover and the name do), though the audio may go on a while.
+	const mixing = !!mix && mix.to.id === currentMedia?.id && !settled;
 	const shown = mixing ? mix.from : currentMedia;
 	const shownSeconds = mixing ? mixFromSeconds : currentSeconds;
 

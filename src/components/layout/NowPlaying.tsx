@@ -1,8 +1,8 @@
 import { Flex, Heading, Spacer, Text } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useAtomValue } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
-import { mixTransitionAtom } from '../../atoms/MixTransitionAtom';
+import { mixSettledAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
 import type { Media } from '../../types/content/Media';
 import { getImageUrl } from '../../util/api';
 import Image from '../general/FadeImage';
@@ -101,6 +101,12 @@ export default function NowPlaying({
 	useEffect(() => {
 		if (!playing) setVisualDone(false);
 	}, [playing]);
+	// The slider shows the coming song from the same moment as the cover and the name.
+	const setSettled = useSetAtom(mixSettledAtom);
+	useEffect(() => {
+		setSettled(visualDone);
+		return () => setSettled(false);
+	}, [visualDone, setSettled]);
 	const mix = playing && !visualDone ? playing : null;
 	const mixing = !!mix && mix.to.id === media.id;
 	const size = isTight ? 48 : 60;
@@ -212,7 +218,8 @@ export default function NowPlaying({
 						{covers.map((cover) => (
 							<motion.div
 								key={cover.media.id}
-								layout
+								// Position only: a layout animation that also scales would squash the picture while it moves.
+								layout='position'
 								initial={{ opacity: 0, x: 28 }}
 								animate={{ opacity: 1, x: 0 }}
 								exit={{ opacity: 0, x: -28 }}

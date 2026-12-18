@@ -15,3 +15,10 @@ export const mixTransitionAtom = atom<MixTransition | null>(null);
 
 /** Where the song going is, while the player bar shows it. The current song's own time stays in the usual atom. */
 export const mixFromSecondsAtom = atom(0);
+
+/**
+ * True once the player bar has finished showing the mix (the going cover has dissolved and the coming one is built), which
+ * is before the audio mix is over when the songs overlap for long: from then on the bar shows the coming song, the slider
+ * included.
+ */
+export const mixSettledAtom = atom(false);
