@@ -355,7 +355,7 @@ export default memo(function Controls() {
 										)}
 									</AnimatePresence>
 									{/* Above the centred button row, which spans the whole bar. */}
-									<Flex gap='10px' alignItems='center' position='relative' flexShrink={0}>
+									<Flex gap='5px' alignItems='center' position='relative' flexShrink={0}>
 										{isRoomy ? (
 											<>
 												<Flex w={volumeWidth} gap='20px' flexShrink={0}>
