@@ -112,6 +112,13 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 						>
 							<Backdrop palette={palette} fadeMs={tint ?? undefined} />
 							<ArtBackdrop src={tintSource} active={!!currentMedia && !!tintSource} fadeMs={tint ?? undefined} />
+							<div
+								style={{
+									position: 'absolute',
+									inset: 0,
+									background: 'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.65) 50%)'
+								}}
+							/>
 						</div>
 
 						<Box

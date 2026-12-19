@@ -4,7 +4,6 @@ import '@fontsource/hanken-grotesk';
 import { ChakraProvider, extendTheme } from '@chakra-ui/react';
 import { Provider as JotaiProvider } from 'jotai';
 import AppWrapper from '../components/general/AppWrapper';
-import ReactScan from '../components/general/ReactScan';
 import { floatingSurface } from '../util/surface';
 
 const config = {
@@ -71,7 +70,6 @@ export default function RootLayout({
 				</style>
 			</head>
 			<body style={{ width: '100%', height: '100%', overflowX: 'hidden' }}>
-				<ReactScan />
 				<JotaiProvider>
 					<ChakraProvider theme={theme}>
 						<AppWrapper>{children}</AppWrapper>
