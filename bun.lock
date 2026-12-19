@@ -14,10 +14,13 @@
         "@emotion/react": "^11.14.0",
         "@emotion/styled": "^11.14.1",
         "@fontsource/hanken-grotesk": "^5.2.8",
+        "@mediabunny/flac-encoder": "^1.66.8",
+        "@mediabunny/mp3-encoder": "^1.66.8",
         "bufferutil": "^4.1.0",
         "colorthief": "2.6.0",
         "framer-motion": "11.0.10",
         "jotai": "^2.16.1",
+        "mediabunny": "^1.66.8",
         "million": "2.6.4",
         "next": "15.4.8",
         "react": "18.3.1",
@@ -417,6 +420,10 @@
 
     "@lokesh.dhakar/quantize": ["@lokesh.dhakar/quantize@1.4.0", "", {}, "sha512-+//cqVWKis//t0YH62EDtwaFSPG/CDtYNg4CZmzNmG2d5W17Iu3fuDAdpQXCDHUDrrU9q0veze4A7tPZXlR/mg=="],
 
+    "@mediabunny/flac-encoder": ["@mediabunny/flac-encoder@1.66.8", "", { "peerDependencies": { "mediabunny": "^1.0.0" } }, "sha512-/z8J+KjOs+9tHAuHzIa0ZOjhOLSDqJwld3/mwJ30y89lRHKf+UKlqf6npNdmTftSu8Z9EfqByzceXUrrp+6vzw=="],
+
+    "@mediabunny/mp3-encoder": ["@mediabunny/mp3-encoder@1.66.8", "", { "peerDependencies": { "mediabunny": "^1.0.0" } }, "sha512-tXxbuLebApXCMSiimv+1L0Qvrm8bvoEmlfSIRzMGsMeUDLp6bSJZGhf/T0Jcdzm/Z3iXY+qtkiRgSusHCQCbaA=="],
+
     "@mux/mux-data-google-ima": ["@mux/mux-data-google-ima@0.2.8", "", { "dependencies": { "mux-embed": "5.9.0" } }, "sha512-0ZEkHdcZ6bS8QtcjFcoJeZxJTpX7qRIledf4q1trMWPznugvtajCjCM2kieK/pzkZj1JM6liDRFs1PJSfVUs2A=="],
 
     "@mux/mux-player": ["@mux/mux-player@3.10.0", "", { "dependencies": { "@mux/mux-video": "0.29.0", "@mux/playback-core": "0.32.0", "media-chrome": "~4.16.1", "player.style": "^0.3.0" } }, "sha512-p2+ZrBNtSInmlf26MaJofrGsYgZdiAc7r9Wk1tHfttKI0/U9aeTj5xufx28SsfzlNoU2qEkoHyiGQZgQKKdrnA=="],
@@ -608,6 +615,10 @@
     "@types/bun": ["@types/bun@1.3.5", "", { "dependencies": { "bun-types": "1.3.5" } }, "sha512-RnygCqNrd3srIPEWBd5LFeUYG7plCoH2Yw9WaZGyNmdTEei+gWaHqydbaIRkIkcbXwhBT94q78QljxN0Sk838w=="],
 
     "@types/colorthief": ["@types/colorthief@2.6.0", "", {}, "sha512-GZBHPzkgEsyZqO7a9rhqkcW2BJZW+UpRlIUorY8vfOk7BVFVZMuDvZRPyaExv7ML0DaeB/t78PUOTkGo/THDpQ=="],
+
+    "@types/dom-mediacapture-transform": ["@types/dom-mediacapture-transform@0.1.12", "", { "dependencies": { "@types/dom-webcodecs": "*" } }, "sha512-d7/QsLRwF864A5mgIM/YrfiglHoYn7zgCcAoJgW404r+2DwnNr7EBbLnCWpmOMgH8y0te73L1AV6H1bmauaWFw=="],
+
+    "@types/dom-webcodecs": ["@types/dom-webcodecs@0.1.13", "", {}, "sha512-O5hkiFIcjjszPIYyUSyvScyvrBoV3NOEEZx/pMlsu44TKzWNkLVBBxnxJz42in5n3QIolYOcBYFCPZZ0h8SkwQ=="],
 
     "@types/estree": ["@types/estree@1.0.11", "", {}, "sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg=="],
 
@@ -958,6 +969,8 @@
     "media-chrome": ["media-chrome@4.16.1", "", { "dependencies": { "ce-la-react": "^0.3.2" } }, "sha512-qtFlsy0lNDVCyVo//ZCAfRPKwgehfOYp6rThZzDUuZ5ypv41yqUfAxK+P9TOs+XSVWXATPTT2WRV0fbW0BH4vQ=="],
 
     "media-tracks": ["media-tracks@0.3.4", "", {}, "sha512-5SUElzGMYXA7bcyZBL1YzLTxH9Iyw1AeYNJxzByqbestrrtB0F3wfiWUr7aROpwodO4fwnxOt78Xjb3o3ONNQg=="],
+
+    "mediabunny": ["mediabunny@1.66.8", "", { "dependencies": { "@types/dom-mediacapture-transform": "^0.1.11", "@types/dom-webcodecs": "0.1.13" } }, "sha512-/1FZuI/nWLOxvDSNTyTh5dYaVenQvAzfBm3c+jkVCiaPeuR1rSoEKS5plM8l8cJxp2TLD3BhNNtYVp4lHkh4Og=="],
 
     "million": ["million@2.6.4", "", { "dependencies": { "@babel/core": "^7.21.0", "@babel/generator": "^7.22.7", "@babel/plugin-syntax-jsx": "^7.21.4", "@babel/plugin-syntax-typescript": "^7.21.4", "@babel/types": "^7.21.3", "kleur": "^4.1.5", "rollup": "^3.28.0", "unplugin": "^1.3.1" }, "bin": { "million": "packages/cli/dist/index.js" } }, "sha512-voUkdd/jHWrG+7NS+mX49Pat+POKdgGW78V7pYMSrTaOjUitR6ySEcAci8hn17Rsx1IMI3+5w41dkADM1J1ZEg=="],
 

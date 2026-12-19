@@ -17,6 +17,7 @@ import {
 } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { downloadAtom } from '../../atoms/DownloadAtom';
 import { saveToPlaylistAtom } from '../../atoms/SaveToPlaylistAtom';
 import { useSongRating } from '../../hooks/useSongRating';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
@@ -147,8 +148,11 @@ export default memo(function Controls() {
 		setMediaControls({ ...(mediaControls ?? defaultMediaControls), isLooping: !mediaControls?.isLooping });
 	const toggleMute = () =>
 		setMediaControls({ ...(mediaControls ?? defaultMediaControls), isMuted: !mediaControls?.isMuted });
+	const setDownloading = useSetAtom(downloadAtom);
 	const download = () => {
 		if (!currentMedia) return;
+		// In a Discord activity the file is handed to the browser outside it; elsewhere the user picks the format.
+		if (typeof window === 'undefined' || !window.discordSDK) return setDownloading(currentMedia);
 		const url = api.getDownloadURL(currentMedia.id, `${currentMedia.artist.name} - ${currentMedia.name}`);
 		if (typeof window !== 'undefined' && window.discordSDK) {
 			window.discordSDK.commands.openExternalLink({ url });

@@ -3,6 +3,7 @@
 
 import type { CollectionPageData, HistorySection, PageTrack, PlaylistOption, Rating } from '../types/pages';
 import type { Home, ShelfItem } from './api';
+import type { SessionCookie } from './cookieParser';
 import {
 	type AccountInfo,
 	answeredSignedIn,
@@ -47,6 +48,8 @@ type Bridge = {
 	status: () => Promise<{ signedIn: boolean; canSignIn?: boolean }>;
 	signIn: () => Promise<{ signedIn: boolean }>;
 	signOut: () => Promise<{ signedIn: boolean }>;
+	/** Signs in with cookies the person pasted. Missing in a version of the app from before they were accepted. */
+	signInWithCookies?: (cookies: SessionCookie[]) => Promise<{ signedIn: boolean; reason?: string }>;
 	ask: (call: Call) => Promise<Answer>;
 	/** What this version of the app can be asked besides the feeds. Missing in an older one. */
 	features?: string[];
@@ -68,6 +71,9 @@ export const setAccountSignedIn = (value: boolean) => {
  * that knows them. An older app answers them as refused, so they are not shown to it at all.
  */
 export const canActAsAccount = () => signedIn && !!accountBridge()?.features?.includes('rate');
+
+/** Whether this version of the app can sign in with pasted cookies. */
+export const canSignInWithCookies = () => !!accountBridge()?.signInWithCookies && !!accountBridge()?.features?.includes('cookies');
 
 /** Sent when Google ends the session by itself, so the app can say so. */
 export const SESSION_LAPSED = 'harmony-account-lapsed';

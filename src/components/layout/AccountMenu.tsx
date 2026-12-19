@@ -19,8 +19,9 @@ import { accountAtom } from '../../atoms/AccountAtom';
 import { useAccountActions } from '../../hooks/useAccountSync';
 import { useCloseOnOutsideClick } from '../../hooks/useCloseOnOutsideClick';
 import { useNav } from '../../hooks/useNav';
-import { accountBridge } from '../../util/account';
+import { accountBridge, canSignInWithCookies } from '../../util/account';
 import { menuSurface } from '../../util/surface';
+import CookieLoginModal from './CookieLoginModal';
 
 const primary = { bg: 'white', color: 'black', borderRadius: 'full', _hover: { bg: '#E5E5E5' }, _active: { bg: '#D5D5D5' } };
 const secondary = { variant: 'outline', borderRadius: 'full' } as const;
@@ -35,13 +36,14 @@ export default function AccountMenu() {
 	const { openLibrary } = useNav();
 	const [busy, setBusy] = useState(false);
 	const { isOpen, onOpen, onClose } = useDisclosure();
+	const cookies = useDisclosure();
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const contentRef = useRef<HTMLElement>(null);
 	// Pressing anywhere else closes it, whatever the page under the press does with it.
 	useCloseOnOutsideClick(isOpen, onClose, [triggerRef, contentRef]);
 
 	// A browser, a version of the app from before accounts, or a computer the app can't sign in on.
-	if (!accountBridge() || (account.status !== 'in' && !account.canSignIn)) return null;
+	if (!accountBridge() || (account.status !== 'in' && !account.canSignIn && !canSignInWithCookies())) return null;
 
 	const signedIn = account.status === 'in';
 	const run = async (action: () => Promise<unknown>) => {
@@ -54,6 +56,7 @@ export default function AccountMenu() {
 	};
 
 	return (
+		<>
 		<Popover placement='bottom-end' isOpen={isOpen} onOpen={onOpen} onClose={onClose}>
 			{() => (
 				<>
@@ -107,9 +110,27 @@ export default function AccountMenu() {
 												? 'Your Google session ended. Sign in again to get your own Home and Library back.'
 												: 'Sign in with Google to get your own Home and Library.'}
 										</Text>
-										<Button size='sm' {...primary} isLoading={busy} onClick={() => run(signIn)}>
-											Sign in with Google
-										</Button>
+										{account.canSignIn && (
+											<Button size='sm' {...primary} isLoading={busy} onClick={() => run(signIn)}>
+												Sign in with Google
+											</Button>
+										)}
+										{canSignInWithCookies() && (
+											<Button
+												size='xs'
+												variant='link'
+												fontWeight={400}
+												opacity={0.6}
+												_hover={{ opacity: 1, textDecoration: 'none' }}
+												alignSelf='center'
+												onClick={() => {
+													onClose();
+													cookies.onOpen();
+												}}
+											>
+												{account.canSignIn ? 'Use cookies instead' : 'Sign in with cookies'}
+											</Button>
+										)}
 										<Text fontSize='xs' opacity={0.5}>
 											You sign in on Google's own page. The session stays on this computer. This isn't an official YouTube feature, so
 											Google could ask you to confirm it's you, or restrict the account: a separate one is the safest choice.
@@ -122,5 +143,7 @@ export default function AccountMenu() {
 				</>
 			)}
 		</Popover>
+		<CookieLoginModal isOpen={cookies.isOpen} onClose={cookies.onClose} />
+		</>
 	);
 }
