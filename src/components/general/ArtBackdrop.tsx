@@ -303,7 +303,7 @@ export default memo(function ArtBackdrop({
 				opacity: shown ? 1 : 0,
 				transition: 'opacity 0.8s ease',
 				// Drawn small, so this blur works on few pixels' worth of detail; the scale hides the soft edge it leaves.
-				filter: 'blur(34px)',
+				filter: 'blur(46px)',
 				transform: 'scale(1.25)'
 			}}
 		/>
