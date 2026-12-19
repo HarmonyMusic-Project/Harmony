@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "bun next build",
+    "doctor": "react-doctor . --no-supply-chain --no-telemetry",
     "dev": "bun next dev",
     "lint": "bun run lint:biome && bun run lint:tsc",
     "lint:biome": "bun biome check --write .",
@@ -46,6 +47,8 @@
     "@types/colorthief": "^2.6.0",
     "@types/react": "18.3.3",
     "@types/react-dom": "18.3.0",
+    "react-doctor": "^0.9.23",
+    "react-scan": "0.4.3",
     "typescript": "5.5.3"
   },
   "trustedDependencies": [

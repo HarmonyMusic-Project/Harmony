@@ -1,4 +1,4 @@
-import { type CSSProperties, useCallback, useEffect, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 
 type Options = { axis?: 'x' | 'y'; fade?: number };
 
@@ -18,6 +18,8 @@ const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
 export function useScrollFade<T extends HTMLElement = HTMLDivElement>({ axis = 'x', fade = 44 }: Options = {}) {
 	const [el, setEl] = useState<T | null>(null);
 	const [edges, setEdges] = useState({ start: true, end: false });
+	// What the two variables were last set to.
+	const written = useRef({ start: '', end: '' });
 
 	const measure = useCallback(() => {
 		if (!el) return;
@@ -26,9 +28,19 @@ export function useScrollFade<T extends HTMLElement = HTMLDivElement>({ axis = '
 				? [el.scrollLeft, el.clientWidth, el.scrollWidth]
 				: [el.scrollTop, el.clientHeight, el.scrollHeight];
 
-		// Fade size at each edge = how far you've scrolled from it, capped at the full fade.
-		el.style.setProperty('--sf-start', `${clamp(pos, fade)}px`);
-		el.style.setProperty('--sf-end', `${clamp(total - size - pos, fade)}px`);
+		// Fade size at each edge = how far you've scrolled from it, capped at the full fade. Away from both edges it is the
+		// same value frame after frame, so nothing is written: a custom property set on a scroller makes the browser
+		// work out the styles of everything inside it again, on every scroll event.
+		const start = `${clamp(pos, fade)}px`;
+		const end = `${clamp(total - size - pos, fade)}px`;
+		if (written.current.start !== start) {
+			el.style.setProperty('--sf-start', start);
+			written.current.start = start;
+		}
+		if (written.current.end !== end) {
+			el.style.setProperty('--sf-end', end);
+			written.current.end = end;
+		}
 
 		// Coarse start/end flags (for e.g. hiding scroll arrows) only re-render when they flip.
 		const next = { start: pos <= 4, end: pos + size >= total - 4 };
@@ -38,6 +50,7 @@ export function useScrollFade<T extends HTMLElement = HTMLDivElement>({ axis = '
 	useEffect(() => {
 		if (!el) return;
 
+		written.current = { start: '', end: '' };
 		measure();
 
 		// Re-measure when the container is resized or its content changes (lists fill in after loading). Those
@@ -66,7 +79,8 @@ export function useScrollFade<T extends HTMLElement = HTMLDivElement>({ axis = '
 	// shorthand is updated on re-render alongside longhands. Gradients mask by alpha by default.
 	const dir = axis === 'x' ? 'to right' : 'to bottom';
 	const gradient = `linear-gradient(${dir}, transparent 0, #000000 var(--sf-start, 0px), #000000 calc(100% - var(--sf-end, ${fade}px)), transparent 100%)`;
-	const style: CSSProperties = { maskImage: gradient, WebkitMaskImage: gradient };
+	// The variables start at their rest values, so the fade is right on the first frame, before they are measured.
+	const style = { maskImage: gradient, WebkitMaskImage: gradient, '--sf-start': '0px', '--sf-end': `${fade}px` } as CSSProperties;
 
 	const scrollBy = (direction: 1 | -1) =>
 		el?.scrollBy(

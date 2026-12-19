@@ -1,4 +1,5 @@
-import { SimpleGrid, SlideFade } from '@chakra-ui/react';
+import { SimpleGrid } from '@chakra-ui/react';
+import Arrive from '../general/Arrive';
 import type { Media } from '../../types/content/Media';
 import MediaCard from '../general/content/MediaCard';
 
@@ -19,7 +20,7 @@ export default function Feed({ items }: { items: Media[] }) {
 			zIndex={1}
 		>
 			{items.map((item, i) => (
-				<SlideFade in delay={i * 0.02} key={item.id}>
+				<Arrive key={item.id} delay={i * 0.02}>
 					<MediaCard
 						id={item.id}
 						type={item.type as any}
@@ -30,7 +31,7 @@ export default function Feed({ items }: { items: Media[] }) {
 						duration={item.duration}
 						videoId={'videoId' in item ? item.videoId : item.id}
 					/>
-				</SlideFade>
+				</Arrive>
 			))}
 		</SimpleGrid>
 	);

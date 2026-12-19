@@ -274,10 +274,10 @@ export default function NowPlaying({
 							? { opacity: 0, transition: { duration: 0.05 } }
 							: { y: 6, opacity: 0, transition: { duration: 0.15, ease: 'easeIn' } }
 					}
-					style={{ minWidth: 0 }}
+					style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: '12px' }}
 				>
 					<Flex gap='4px' direction='column' minW={0}>
-						<Heading size={isOverlay ? 'xs' : isTight ? 'sm' : 'md'} noOfLines={isTight ? 1 : 2}>
+						<Heading size={isOverlay ? 'xs' : isTight ? 'sm' : 'md'} noOfLines={1}>
 							{titled.name}
 						</Heading>
 						<Text fontSize={isOverlay || isTight ? 'sm' : undefined} noOfLines={1}>
@@ -290,9 +290,10 @@ export default function NowPlaying({
 							<EntityLink id={titled.artist.id ?? ''}>{titled.artist.name}</EntityLink>
 						</Text>
 					</Flex>
+					{/* Like and dislike come and go with the name. */}
+					{actions}
 				</motion.div>
 			</AnimatePresence>
-			{actions}
 			{isOverlay && <Spacer />}
 		</Flex>
 	);

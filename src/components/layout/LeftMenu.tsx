@@ -4,7 +4,6 @@ import {
 	CloseButton,
 	Fade,
 	Flex,
-	SlideFade,
 	Skeleton,
 	Spacer,
 	Tab,
@@ -34,6 +33,7 @@ import { type Related as RelatedData, type Word, api } from '../../util/api';
 import { withMusicGaps } from '../../util/lyricGaps';
 import SungWords from './SungWords';
 import { isHostAtom } from '../general/AppFlow';
+import Arrive from '../general/Arrive';
 import ContentItem from '../general/content/ContentItem';
 import LogoIcon from '../icons/LogoIcon';
 import ContentList from './ContentList';
@@ -329,9 +329,9 @@ const QueueRow = memo(function QueueRow({
 				<ContentItem item={media} onRemove={onRemove} plainLinks />
 			) : (
 				// One after another, but only so far: row 100 shouldn't turn up two seconds late.
-				<SlideFade in delay={Math.min(index, 12) * 0.02}>
+				<Arrive delay={Math.min(index, 12) * 0.02}>
 					<ContentItem item={media} onRemove={onRemove} plainLinks />
-				</SlideFade>
+				</Arrive>
 			)}
 		</Box>
 	);
@@ -644,7 +644,7 @@ const LyricLine = memo(function LyricLine({
 
 	return (
 		// Arrives like the queue's rows, the lines around the one being sung first.
-		<SlideFade in delay={delay}>
+		<Arrive delay={delay}>
 		<motion.div
 			ref={ref}
 			initial={{ opacity: 0, y: 0 }}
@@ -709,7 +709,7 @@ const LyricLine = memo(function LyricLine({
 				)}
 			</Box>
 		</motion.div>
-		</SlideFade>
+		</Arrive>
 	);
 });
 
@@ -1063,9 +1063,9 @@ const Related = memo(function Related({ songId }: Readonly<{ songId: string }>) 
 							</Text>
 							{shelf.items.map((item) => (
 								// The same one-after-another arrival as the queue's rows.
-								<SlideFade in key={`${item.type}-${item.id}`} delay={Math.min(arrival++, 12) * 0.02}>
+								<Arrive key={`${item.type}-${item.id}`} delay={Math.min(arrival++, 12) * 0.02}>
 									<RelatedRow item={item} />
-								</SlideFade>
+								</Arrive>
 							))}
 						</Flex>
 					))}
