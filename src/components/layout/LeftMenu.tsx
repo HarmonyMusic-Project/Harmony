@@ -621,8 +621,11 @@ const LyricLine = memo(function LyricLine({
 	isHost,
 	sweepX,
 	setRef,
-	onSeek
+	onSeek,
+	delay
 }: Readonly<{
+	/** Seconds before this line arrives, so the ones near the line being sung come first. */
+	delay: number;
 	index: number;
 	text: string;
 	words?: Word[] | undefined;
@@ -640,6 +643,8 @@ const LyricLine = memo(function LyricLine({
 	const ref = useCallback((element: HTMLDivElement | null) => setRef(index, element), [index, setRef]);
 
 	return (
+		// Arrives like the queue's rows, the lines around the one being sung first.
+		<SlideFade in delay={delay}>
 		<motion.div
 			ref={ref}
 			initial={{ opacity: 0, y: 0 }}
@@ -704,6 +709,7 @@ const LyricLine = memo(function LyricLine({
 				)}
 			</Box>
 		</motion.div>
+		</SlideFade>
 	);
 });
 
@@ -734,6 +740,8 @@ const SyncedLyrics = memo(function SyncedLyrics({
 	// Worked out from the first render: starting at the first line and finding the right one a beat later made the box
 	// slide from the top to it every time the tab was opened.
 	const [currentLineIndex, setCurrentLineIndex] = useState(() => lineAt(lyrics, currentSeconds));
+	// Where it was opened: the lines arrive outwards from there, and stay as they were while the song plays.
+	const [openedAt] = useState(() => Math.max(0, currentLineIndex));
 	const containerRef = useRef<HTMLDivElement>(null);
 	const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 	const [isHost] = useAtom(isHostAtom);
@@ -889,6 +897,7 @@ const SyncedLyrics = memo(function SyncedLyrics({
 					sweepX={sweepX}
 					setRef={setLineRef}
 					onSeek={handleLyricClick}
+					delay={Math.min(Math.abs(index - openedAt), 10) * 0.025}
 				/>
 			))}
 		</Flex>
