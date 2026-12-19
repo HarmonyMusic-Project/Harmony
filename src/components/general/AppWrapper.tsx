@@ -21,6 +21,7 @@ import Backdrop, { type Palette } from './Backdrop';
 import EntityContextMenu from './EntityContextMenu';
 import ButtonTooltips from './ButtonTooltips';
 import Hotkeys from './Hotkeys';
+import DownloadModal from './DownloadModal';
 import SaveToPlaylistModal from './SaveToPlaylistModal';
 import SongContextMenu from './SongContextMenu';
 
@@ -110,6 +111,7 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 					<SongContextMenu />
 					<EntityContextMenu />
 					<SaveToPlaylistModal />
+					<DownloadModal />
 					<ButtonTooltips />
 					<Hotkeys />
 					<Fade in style={{ zIndex: -1, height: '100%' }}>

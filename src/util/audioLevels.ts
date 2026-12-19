@@ -16,6 +16,7 @@ let bins: Uint8Array;
 // A finer one for the visualizer, which wants many more bins than the four ranges above (about 21 Hz a bin).
 let fine: AnalyserNode | null = null;
 let fineBins: Uint8Array;
+let fineDb: Float32Array;
 let waveBins: Uint8Array;
 // Each range's recent quietest and loudest, so every bar uses its whole height whatever the song's mix.
 const floors = BANDS.map(() => 1);
@@ -55,6 +56,7 @@ export function listenTo(element: unknown) {
 			fine.fftSize = 2048;
 			fine.smoothingTimeConstant = 0.55;
 			fineBins = new Uint8Array(fine.frequencyBinCount);
+			fineDb = new Float32Array(fine.frequencyBinCount);
 			waveBins = new Uint8Array(fine.fftSize);
 		}
 		source = context.createMediaStreamSource(stream);
@@ -93,6 +95,19 @@ export function readSpectrum(): Uint8Array | null {
 	fine.getByteFrequencyData(fineBins);
 	return fineBins;
 }
+
+/**
+ * The whole spectrum in decibels per bin (about -100 for nothing, 0 for full scale), from low to high, or null when the
+ * song can't be heard here. Unlike the byte one it doesn't stop at -30 dB, where a loud song fills every bin.
+ */
+export function readSpectrumDb(): Float32Array | null {
+	if (!fine || !source || context?.state !== 'running') return null;
+	fine.getFloatFrequencyData(fineDb);
+	return fineDb;
+}
+
+/** How many hertz each bin of the spectrum is. */
+export const binHz = () => (context ? context.sampleRate / (fine?.fftSize ?? 2048) : 21.5);
 
 /** The shape of the sound right now, 0 to 255 around 128 for silence (the last 2048 samples), or null when it can't be heard here. */
 export function readWaveform(): Uint8Array | null {

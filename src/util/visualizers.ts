@@ -2,7 +2,8 @@
 // has to say how to draw it. Where the browser doesn't let the page hear the audio, the analysis is made up from the clock,
 // so every look still moves.
 
-import { readSpectrum, readWaveform } from './audioLevels';
+import { binHz, readSpectrumDb, readWaveform } from './audioLevels';
+import { BlissPoint } from './blissPoint';
 
 /** How many pitch bands the analysis has, low to high. */
 export const BANDS = 64;
@@ -140,24 +141,24 @@ export class Analyser {
 	private average = 0;
 	private cooldown = 0;
 	private target = new Float32Array(BANDS);
-	// Each band's recent loudest, falling slowly, so every pitch range uses its whole height whatever the song's mix.
-	private ceiling = new Float32Array(BANDS).fill(0.3);
+	// Keeps the levels at the height they look best at, whatever the song's loudness and mix (see `blissPoint.ts`).
+	private bliss: BlissPoint | null = null;
+	private decibels = new Float32Array(BANDS);
 
 	step(t: number, dt: number, playing: boolean, reduced: boolean, sensitivity = 1) {
-		const spectrum = playing ? readSpectrum() : null;
+		const spectrum = playing ? readSpectrumDb() : null;
 		let heard = false;
 		if (spectrum) {
+			const hz = binHz();
+			this.bliss ??= new BlissPoint(RANGES.map(([from, to]) => ((from + to) / 2) * hz));
 			for (let i = 0; i < BANDS; i++) {
 				const [from, to] = RANGES[i]!;
-				let peak = 0;
-				for (let bin = from; bin < to; bin++) peak = Math.max(peak, spectrum[bin] ?? 0);
-				// The highs are quieter in music; lifted a little, so the right side isn't always flat.
-				const raw = Math.min(1, (peak / 255) * sensitivity);
-				this.ceiling[i] = Math.max(raw, this.ceiling[i]! * 0.9993, 0.18);
-				// Partly measured against its own range's usual loudness, partly plain, so a quiet passage still looks quiet.
-				this.target[i] = clamp((0.65 * (raw / this.ceiling[i]!) + 0.35 * raw) ** 1.4);
-				if (peak > 0) heard = true;
+				let peak = -Infinity;
+				for (let bin = from; bin < to; bin++) peak = Math.max(peak, spectrum[bin] ?? -Infinity);
+				this.decibels[i] = peak;
 			}
+			// The sensitivity is in decibels here: twice as sensitive is 6 dB more.
+			heard = this.bliss.process(this.decibels, this.target, Math.min(4, dt * 60), 20 * Math.log10(Math.max(0.1, sensitivity)));
 		}
 		if (!heard) {
 			for (let i = 0; i < BANDS; i++) {

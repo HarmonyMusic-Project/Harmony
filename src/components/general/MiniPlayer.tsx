@@ -28,15 +28,19 @@ button:not(:disabled):hover{background:#ffffff1f}
 .mini-cover img{position:absolute;inset:0;margin:auto;height:100%;max-width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;box-shadow:0 10px 40px #0008}
 .mini-name{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mini-artist{font-size:14px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mini-seek{display:flex;align-items:center;gap:10px;font-size:12px;font-variant-numeric:tabular-nums;opacity:.9}
-.mini-seek input{flex:1;accent-color:#fff;height:16px;margin:0}
-.mini-buttons{display:flex;justify-content:center;align-items:center;gap:14px}
-.mini-buttons button{width:44px;height:44px}
-.mini-buttons .main{width:56px;height:56px;background:#ffffff26}
-.mini-controls{display:flex;justify-content:center;align-items:center;gap:14px;padding:12px 28px;margin:-12px -28px}
-.mini-group{display:flex;align-items:center;gap:14px;width:186px;justify-content:center}
-.mini-group input{flex:1;min-width:0;accent-color:#fff;height:16px;margin:0}
-.mini-controls>button{width:44px;height:44px}
+.mini-seek{display:grid;grid-template-columns:40px 1fr 40px;align-items:center;gap:10px;font-size:12px;font-variant-numeric:tabular-nums;opacity:.9}
+.mini-seek span:last-child{text-align:right}
+.mini-seek input,.mini-vol input{width:100%;min-width:0;accent-color:#fff;height:16px;margin:0}
+.mini-controls{position:relative;display:grid;grid-template-columns:40px 1fr 40px;align-items:center;gap:10px;height:76px;padding:10px 0;margin:-10px 0}
+.mini-playback{grid-column:2;display:flex;justify-content:center;align-items:center;gap:14px;transition:opacity .18s ease}
+.mini-playback button{width:44px;height:44px}
+.mini-playback .main{width:56px;height:56px;background:#ffffff26}
+.mini-vol{position:absolute;left:0;top:50%;height:40px;margin-top:-20px;width:40px;display:flex;align-items:center;gap:10px;border-radius:20px;overflow:hidden;z-index:1;transition:width .22s cubic-bezier(.2,.8,.2,1),background-color .18s ease}
+.mini-vol button{flex:none;width:40px;height:40px}
+.mini-vol input{flex:1;opacity:0;pointer-events:none;transition:opacity .18s ease;margin-right:14px}
+.mini-controls.open .mini-vol{width:100%;background:#ffffff1a}
+.mini-controls.open .mini-vol input{opacity:1;pointer-events:auto}
+.mini-controls.open .mini-playback{opacity:0;pointer-events:none}
 `;
 
 const iconStyle: CSSProperties = { display: 'block' };
@@ -132,8 +136,8 @@ function Content({ win }: Readonly<{ win: Window }>) {
 				/>
 				<span>{formatDuration(duration) ?? '--:--'}</span>
 			</div>
-			<div className='mini-buttons'>
-				<div className='mini-controls' onMouseLeave={() => setShowVolume(false)}>
+			<div className={`mini-controls${showVolume ? ' open' : ''}`} onMouseLeave={() => setShowVolume(false)}>
+				<div className='mini-vol'>
 					<button
 						type='button'
 						aria-label={muted ? 'Unmute' : 'Mute'}
@@ -143,36 +147,32 @@ function Content({ win }: Readonly<{ win: Window }>) {
 					>
 						{silent ? <MdVolumeOff size={24} style={iconStyle} /> : <MdVolumeUp size={24} style={iconStyle} />}
 					</button>
-					<div className='mini-group'>
-						{showVolume ? (
-							<input
-								type='range'
-								min={0}
-								max={100}
-								value={muted ? 0 : Math.round(volume * 100)}
-								aria-label='Volume'
-								onChange={(event) => setVolume(Number(event.target.value))}
-							/>
-						) : (
-							<>
-								<button type='button' aria-label='Previous' disabled={!isHost || !hasPrevious} onClick={() => command('previous')}>
-									<MdSkipPrevious size={28} style={iconStyle} />
-								</button>
-								<button
-									type='button'
-									className='main'
-									aria-label={playing ? 'Pause' : 'Play'}
-									disabled={!isHost || busy}
-									onClick={() => setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }))}
-								>
-									{playing || busy ? <MdPause size={32} style={iconStyle} /> : <MdPlayArrow size={32} style={iconStyle} />}
-								</button>
-								<button type='button' aria-label='Next' disabled={!isHost || !hasNext} onClick={() => command('next')}>
-									<MdSkipNext size={28} style={iconStyle} />
-								</button>
-							</>
-						)}
-					</div>
+					<input
+						type='range'
+						min={0}
+						max={100}
+						value={muted ? 0 : Math.round(volume * 100)}
+						aria-label='Volume'
+						tabIndex={showVolume ? 0 : -1}
+						onChange={(event) => setVolume(Number(event.target.value))}
+					/>
+				</div>
+				<div className='mini-playback'>
+					<button type='button' aria-label='Previous' disabled={!isHost || !hasPrevious} onClick={() => command('previous')}>
+						<MdSkipPrevious size={28} style={iconStyle} />
+					</button>
+					<button
+						type='button'
+						className='main'
+						aria-label={playing ? 'Pause' : 'Play'}
+						disabled={!isHost || busy}
+						onClick={() => setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }))}
+					>
+						{playing || busy ? <MdPause size={32} style={iconStyle} /> : <MdPlayArrow size={32} style={iconStyle} />}
+					</button>
+					<button type='button' aria-label='Next' disabled={!isHost || !hasNext} onClick={() => command('next')}>
+						<MdSkipNext size={28} style={iconStyle} />
+					</button>
 				</div>
 			</div>
 			{/* Keeps the window's own title in step with the song. */}

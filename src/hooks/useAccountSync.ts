@@ -3,6 +3,7 @@ import { useAtom } from 'jotai';
 import { useCallback, useEffect } from 'react';
 import { accountAtom } from '../atoms/AccountAtom';
 import { SESSION_LAPSED, accountBridge, accountInfo, setAccountSignedIn } from '../util/account';
+import type { SessionCookie } from '../util/cookieParser';
 
 /**
  * Keeps what the page knows about the desktop app's Google account in step with it: who is signed in at the start, and
@@ -64,11 +65,27 @@ export function useAccountActions() {
 		return true;
 	}, [setAccount]);
 
+	/** Signs in with pasted cookies, once the app has checked them with YouTube Music. Says why when it did not work. */
+	const signInWithCookies = useCallback(
+		async (cookies: SessionCookie[]): Promise<{ ok: true } | { ok: false; reason: 'invalid' | 'failed' }> => {
+			const bridge = accountBridge();
+			if (!bridge?.signInWithCookies) return { ok: false, reason: 'failed' };
+			const answer = await bridge.signInWithCookies(cookies).catch(() => null);
+			// A refusal keeps the old session, so `signedIn` alone can't be trusted: a reason means it was not taken.
+			if (!answer?.signedIn || answer.reason) return { ok: false, reason: answer?.reason === 'invalid' ? 'invalid' : 'failed' };
+			setAccountSignedIn(true);
+			const info = await accountInfo();
+			setAccount((previous) => ({ ...previous, status: 'in', info }));
+			return { ok: true };
+		},
+		[setAccount]
+	);
+
 	const signOut = useCallback(async () => {
 		await accountBridge()?.signOut();
 		setAccountSignedIn(false);
 		setAccount((previous) => ({ ...previous, status: 'out', info: null }));
 	}, [setAccount]);
 
-	return { signIn, signOut };
+	return { signIn, signInWithCookies, signOut };
 }

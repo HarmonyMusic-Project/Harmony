@@ -15,6 +15,7 @@ import {
 	MdPlaylistRemove,
 	MdSkipNext
 } from 'react-icons/md';
+import { downloadAtom } from '../../atoms/DownloadAtom';
 import { saveToPlaylistAtom } from '../../atoms/SaveToPlaylistAtom';
 import { useSongRating } from '../../hooks/useSongRating';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
@@ -43,6 +44,7 @@ export default function SongContextMenu() {
 	const { openArtist, openAlbum } = useNav();
 	const [upNext, setUpNext] = useAtom(upNextAtom);
 	const setSaving = useSetAtom(saveToPlaylistAtom);
+	const setDownloading = useSetAtom(downloadAtom);
 	// The account's like of this song, once the menu is open for one (nothing is asked while it is closed).
 	const like = useSongRating(open?.media.id);
 
@@ -60,6 +62,8 @@ export default function SongContextMenu() {
 		setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }));
 
 	const download = () => {
+		// In a Discord activity the file is handed to the browser outside it; elsewhere the user picks the format.
+		if (typeof window === 'undefined' || !window.discordSDK) return setDownloading(media);
 		const url = api.getDownloadURL(media.id, `${media.artist.name} - ${media.name}`);
 		if (typeof window !== 'undefined' && window.discordSDK) void window.discordSDK.commands.openExternalLink({ url });
 		else window.open(url);
