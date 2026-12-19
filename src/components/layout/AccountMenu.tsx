@@ -20,7 +20,7 @@ import { useAccountActions } from '../../hooks/useAccountSync';
 import { useCloseOnOutsideClick } from '../../hooks/useCloseOnOutsideClick';
 import { useNav } from '../../hooks/useNav';
 import { accountBridge } from '../../util/account';
-import { floatingSurface } from '../../util/surface';
+import { menuSurface } from '../../util/surface';
 
 const primary = { bg: 'white', color: 'black', borderRadius: 'full', _hover: { bg: '#E5E5E5' }, _active: { bg: '#D5D5D5' } };
 const secondary = { variant: 'outline', borderRadius: 'full' } as const;
@@ -67,7 +67,7 @@ export default function AccountMenu() {
 						)}
 					</PopoverTrigger>
 					<Portal>
-						<PopoverContent ref={contentRef} {...floatingSurface} w='300px'>
+						<PopoverContent ref={contentRef} {...menuSurface} w='300px'>
 							<PopoverBody display='flex' flexDirection='column' gap='12px' p='14px'>
 								{signedIn ? (
 									<>

@@ -7,6 +7,7 @@ import { useQueueActions } from '../../hooks/useQueueActions';
 import { copyText } from '../../util/sessionLink';
 import { entityTracks, entityUrl } from '../../util/entityTracks';
 import { isHostAtom } from './AppFlow';
+import { menuSurface } from '../../util/surface';
 
 const item = { bg: 'transparent', _hover: { bg: '#FFFFFF14' }, _focus: { bg: '#FFFFFF14' } } as const;
 
@@ -38,8 +39,7 @@ export default function EntityContextMenu() {
 		<Menu key={`${x}-${y}-${entity.id}`} isOpen onClose={close} placement='bottom-start' strategy='fixed' isLazy>
 			<MenuButton as={Box} position='fixed' left={`${x}px`} top={`${y}px`} w='1px' h='1px' pointerEvents='none' aria-hidden />
 			<Portal>
-				<MenuList className='keep-blur' bg='#1c1c1c99'
-					backdropFilter='blur(24px) saturate(1.3)' color='#fff' borderColor='#FFFFFF1A' minW='220px' zIndex={30}>
+				<MenuList {...menuSurface} minW='220px' zIndex={30}>
 					<MenuItem {...item} icon={<MdOpenInNew fontSize='20px' />} onClick={openIt}>
 						Open {entity.type === 'ARTIST' ? 'artist' : entity.type === 'ALBUM' ? 'album' : 'playlist'}
 					</MenuItem>

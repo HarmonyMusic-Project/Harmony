@@ -25,7 +25,7 @@ import { sessionAtom } from '../../atoms/SessionAtom';
 import { userIDAtom } from '../../atoms/UserIDAtom';
 import { useCloseOnOutsideClick } from '../../hooks/useCloseOnOutsideClick';
 import { copyText, parseSessionCode, sessionUrl } from '../../util/sessionLink';
-import { floatingSurface } from '../../util/surface';
+import { menuSurface } from '../../util/surface';
 import { isHostAtom, session, socket } from '../general/AppFlow';
 
 // The buttons of the artist and album pages: a white pill for the main action, an outlined one for the rest.
@@ -100,7 +100,7 @@ export default function SessionMenu() {
 				)}
 			</PopoverTrigger>
 			<Portal>
-				<PopoverContent ref={contentRef} {...floatingSurface} w='300px'>
+				<PopoverContent ref={contentRef} {...menuSurface} w='300px'>
 					<PopoverBody display='flex' flexDirection='column' gap='12px' p='14px'>
 						<Heading size='sm'>Listen together</Heading>
 

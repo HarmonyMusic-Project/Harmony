@@ -16,7 +16,7 @@ import { MdClose, MdHistory, MdSearch } from 'react-icons/md';
 import { useDebounce } from '../../hooks/useDebounce';
 import { api } from '../../util/api';
 import { forgetSearch, rememberSearch, useSearchHistory } from '../../util/searchHistory';
-import { floatingSurface } from '../../util/surface';
+import { menuSurface } from '../../util/surface';
 
 type Entry = { text: string; history: boolean };
 const SHOWN = 8;
@@ -135,9 +135,11 @@ export default function SearchBox({ value, onChange }: Readonly<{ value: string;
 			{open && place && (
 				<Portal>
 				<Box
-					{...floatingSurface}
-					// Small and cheap, so it keeps its blur where the page's other blurs are turned off (see the layout).
-					className='keep-blur'
+					// The menus' glass, with its blur kept where the page's other blurs are turned off (see the layout).
+					{...menuSurface}
+					borderWidth='1px'
+					borderRadius='md'
+					boxShadow='sm'
 					position='fixed'
 					top={`${place.top}px`}
 					left={`${place.left}px`}

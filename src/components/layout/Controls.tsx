@@ -43,7 +43,7 @@ import {
 import { useSongMenu } from '../../hooks/useSongMenu';
 import { api } from '../../util/api';
 import { canFade } from '../../util/automix';
-import { floatingSurface } from '../../util/surface';
+import { menuSurface } from '../../util/surface';
 import { automixAtom } from '../../atoms/AutomixAtom';
 import { automixOnAtom } from '../../atoms/AutomixOnAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
@@ -163,7 +163,7 @@ export default memo(function Controls() {
 		<Menu placement='top-end' isLazy>
 			<MenuButton as={IconButton} variant='ghost' icon={<MdMoreVert fontSize='24px' />} aria-label='More' flexShrink={0} />
 			<Portal>
-				<MenuList {...floatingSurface} minW='220px' zIndex={20}>
+				<MenuList {...menuSurface} minW='220px' zIndex={20}>
 					<Flex align='center' gap='14px' pl='12px' pr='22px' pt='4px' pb='8px'>
 						<IconButton size='sm' variant='ghost' icon={volumeIcon} aria-label='Mute' onClick={toggleMute} />
 						{volumeSlider}
