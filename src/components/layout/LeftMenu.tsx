@@ -642,7 +642,7 @@ const LyricLine = memo(function LyricLine({
 	return (
 		<motion.div
 			ref={ref}
-			initial={{ opacity: 0, y: 20 }}
+			initial={{ opacity: 0, y: 0 }}
 			animate={{
 				opacity: isActive ? 1 : isPast ? 0.8 : 0.5,
 				y: 0,
@@ -713,12 +713,27 @@ const LINE_LIFT = 80;
 const NO_LIFT_HEIGHT = 150;
 const LIFT_PER_PX = LINE_LIFT / (400 - NO_LIFT_HEIGHT);
 
+/** The line being sung at this time, or -1 before the first and in a gap after a line's end. */
+function lineAt(lyrics: SyncedLyric[], seconds: number) {
+	let index = -1;
+	for (let i = 0; i < lyrics.length; i++) {
+		const lyric = lyrics[i];
+		if (lyric && seconds >= lyric.timestamp) index = i;
+		else break;
+	}
+	const last = lyrics[index];
+	if (index >= 0 && last?.nextTimestamp && seconds >= last.nextTimestamp) return -1;
+	return index;
+}
+
 const SyncedLyrics = memo(function SyncedLyrics({
 	lyrics,
 	currentMedia
 }: Readonly<{ lyrics: SyncedLyric[]; currentMedia: any }>) {
 	const [currentSeconds] = useAtom(currentSecondsAtom);
-	const [currentLineIndex, setCurrentLineIndex] = useState(0);
+	// Worked out from the first render: starting at the first line and finding the right one a beat later made the box
+	// slide from the top to it every time the tab was opened.
+	const [currentLineIndex, setCurrentLineIndex] = useState(() => lineAt(lyrics, currentSeconds));
 	const containerRef = useRef<HTMLDivElement>(null);
 	const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 	const [isHost] = useAtom(isHostAtom);
@@ -737,29 +752,19 @@ const SyncedLyrics = memo(function SyncedLyrics({
 	useEffect(() => {
 		if (lyrics.length === 0) return;
 
-		let newIndex = -1;
-		for (let i = 0; i < lyrics.length; i++) {
-			const lyric = lyrics[i];
-			if (lyric && currentSeconds >= lyric.timestamp) {
-				newIndex = i;
-			} else {
-				break;
-			}
-		}
-
-		if (newIndex >= 0) {
-			const lastLyric = lyrics[newIndex];
-			if (lastLyric && lastLyric.nextTimestamp && currentSeconds >= lastLyric.nextTimestamp) {
-				newIndex = -1;
-			}
-		}
+		const newIndex = lineAt(lyrics, currentSeconds);
 
 		if (newIndex !== currentLineIndex) {
 			setCurrentLineIndex(newIndex);
 		}
 	}, [currentSeconds, lyrics, currentLineIndex]);
 
+	// The glide in progress, and whether the box has been put at its line yet: the first time it is set straight, so
+	// opening the tab (or loading the lyrics) shows the right place at once instead of sliding there from the top.
+	const glide = useRef(0);
+	const placed = useRef(false);
 	const smoothScrollTo = (container: HTMLDivElement, targetScrollTop: number) => {
+		cancelAnimationFrame(glide.current);
 		const startScrollTop = container.scrollTop;
 		const distance = targetScrollTop - startScrollTop;
 		const duration = 500;
@@ -775,11 +780,11 @@ const SyncedLyrics = memo(function SyncedLyrics({
 			container.scrollTop = startScrollTop + distance * easeOutQuart;
 
 			if (progress < 1) {
-				requestAnimationFrame(animateScroll);
+				glide.current = requestAnimationFrame(animateScroll);
 			}
 		};
 
-		requestAnimationFrame(animateScroll);
+		glide.current = requestAnimationFrame(animateScroll);
 	};
 
 	/**
@@ -797,7 +802,14 @@ const SyncedLyrics = memo(function SyncedLyrics({
 	useEffect(() => {
 		const container = containerRef.current;
 		const line = lineRefs.current[currentLineIndex];
-		if (container && line) smoothScrollTo(container, lineScrollTop(container, line));
+		// A hidden tab has no size to measure: it is placed when it is shown (below).
+		if (!container || !line || container.clientHeight === 0) return;
+		if (placed.current) {
+			smoothScrollTo(container, lineScrollTop(container, line));
+		} else {
+			container.scrollTop = lineScrollTop(container, line);
+			placed.current = true;
+		}
 	}, [currentLineIndex]);
 
 	// A resized window moves the middle, and the next line may be a while away.
@@ -810,7 +822,10 @@ const SyncedLyrics = memo(function SyncedLyrics({
 
 		const observer = new ResizeObserver(() => {
 			const line = lineRefs.current[lineIndexRef.current];
-			if (line) container.scrollTop = lineScrollTop(container, line);
+			if (!line || container.clientHeight === 0) return;
+			cancelAnimationFrame(glide.current);
+			container.scrollTop = lineScrollTop(container, line);
+			placed.current = true;
 		});
 		observer.observe(container);
 		return () => observer.disconnect();
@@ -989,6 +1004,8 @@ const Related = memo(function Related({ songId }: Readonly<{ songId: string }>) 
 		};
 	}, [songId]);
 
+	let arrival = 0;
+
 	return (
 		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' pr='10px' pb='24px' overflowY='auto'
 				// Pulling down past the top of this list scrolls nothing else, so it can't refresh the page mid-song.
@@ -1007,7 +1024,10 @@ const Related = memo(function Related({ songId }: Readonly<{ songId: string }>) 
 								{shelf.title}
 							</Text>
 							{shelf.items.map((item) => (
-								<RelatedRow key={`${item.type}-${item.id}`} item={item} />
+								// The same one-after-another arrival as the queue's rows.
+								<SlideFade in key={`${item.type}-${item.id}`} delay={Math.min(arrival++, 12) * 0.02}>
+									<RelatedRow item={item} />
+								</SlideFade>
 							))}
 						</Flex>
 					))}
@@ -1089,7 +1109,8 @@ export default memo(function LeftMenu() {
 							<TabPanel
 								h='100%'
 								w='100%'
-								pr='10px'
+								pl='0'
+								pr='0'
 								// Room to scroll the first and last songs clear of the panel's edges.
 								pt='12px'
 								pb='24px'
@@ -1116,7 +1137,7 @@ export default memo(function LeftMenu() {
 									<Text>Select a song to view lyrics.</Text>
 								)}
 							</TabPanel>
-							<TabPanel h='100%' w='100%' pr='0' py='0'>
+							<TabPanel h='100%' w='100%' pl='0' pr='0' py='0'>
 								{currentMedia ? (
 									<Related songId={currentMedia.id} />
 								) : (

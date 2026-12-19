@@ -189,10 +189,10 @@ export default memo(function ContentItem({
 			alignItems='center'
 			// No blur of its own: the panel behind already blurs, and dozens of these made scrolling heavy.
 			// Rows scrolled out of view aren't laid out or painted at all.
-			sx={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 80px', ...(plainLinks ? { transition: 'background-color 0.2s' } : {}) }}
+			sx={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 60px', ...(plainLinks ? { transition: 'background-color 0.2s' } : {}) }}
 			flexShrink={0}
 			// The queue's rows sit edge to edge, 72px each, like search results.
-			p={plainLinks ? '6px 10px' : '10px'}
+			p={plainLinks ? '6px' : '10px'}
 			gap={plainLinks ? '16px' : '20px'}
 			onMouseEnter={() => setIsHovering(true)}
 			onMouseLeave={() => setIsHovering(false)}
