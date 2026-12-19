@@ -22,7 +22,7 @@ uniform float t, fade;
 const float SWIRL = 4.2;
 const float ZOOM = 1.9;
 const float BLUR = 1.8;
-const float DARK = 0.9;
+const float DARK = 1.0;
 
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 
