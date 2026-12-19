@@ -14,6 +14,7 @@ import { useAccountSync } from '../../hooks/useAccountSync';
 import { getImageProxyURL } from '../../util/api';
 import IndexLoadingScreen from '../screens/LoadingScreen';
 import AppFlow from './AppFlow';
+import ArtBackdrop from './ArtBackdrop';
 import Backdrop, { type Palette } from './Backdrop';
 import EntityContextMenu from './EntityContextMenu';
 import SaveToPlaylistModal from './SaveToPlaylistModal';
@@ -110,12 +111,17 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 							}}
 						>
 							<Backdrop palette={palette} fadeMs={tint ?? undefined} />
+							<ArtBackdrop src={tintSource} active={!!currentMedia && !!tintSource} fadeMs={tint ?? undefined} />
 						</div>
 
 						<Box
 							h='100%'
 							w='100%'
 							style={{ background: '#00000010' }}
+							// Above the fixed background explicitly. Left to paint order, a background with its own filter and
+							// transform (the cover) could be drawn over the header in Firefox.
+							position='relative'
+							zIndex={1}
 							backgroundSize='cover'
 							backgroundRepeat='no-repeat'
 							backgroundPosition='center center'
