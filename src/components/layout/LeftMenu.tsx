@@ -5,8 +5,8 @@ import {
 	Fade,
 	Flex,
 	SlideFade,
+	Skeleton,
 	Spacer,
-	Spinner,
 	Tab,
 	TabIndicator,
 	TabList,
@@ -904,6 +904,43 @@ const SyncedLyrics = memo(function SyncedLyrics({
 	);
 });
 
+const SKELETON = { startColor: '#FFFFFF10', endColor: '#FFFFFF24' } as const;
+
+/** What the Lyrics tab shows while the lyrics load: lines of different lengths, where the sung ones will be. */
+function LyricsSkeleton() {
+	const widths = ['82%', '58%', '70%', '90%', '46%', '76%', '64%', '88%', '52%'];
+
+	return (
+		<Flex direction='column' gap='26px' w='100%' h='100%' pt='12px' pl='8px' pr='10px' overflow='hidden' aria-busy aria-label='Loading lyrics'>
+			{widths.map((width, i) => (
+				<Skeleton key={i} {...SKELETON} h='30px' w={width} borderRadius='8px' opacity={Math.max(0.35, 1 - i * 0.09)} />
+			))}
+		</Flex>
+	);
+}
+
+/** What the Related tab shows while it loads: two shelves of rows with a picture and two lines of text. */
+function RelatedSkeleton() {
+	return (
+		<Flex direction='column' gap='24px' w='100%' aria-busy aria-label='Loading related songs'>
+			{[0, 1].map((shelf) => (
+				<Flex key={shelf} direction='column' gap='4px'>
+					<Skeleton {...SKELETON} h='14px' w='120px' borderRadius='6px' mx='6px' mb='8px' />
+					{[0, 1, 2, 3, 4].map((row) => (
+						<Flex key={row} align='center' gap='12px' p='6px' opacity={Math.max(0.35, 1 - row * 0.15)}>
+							<Skeleton {...SKELETON} boxSize='52px' flexShrink={0} borderRadius='6px' />
+							<Flex direction='column' gap='8px' flex='1' minW={0}>
+								<Skeleton {...SKELETON} h='14px' w={`${70 - ((row * 11) % 30)}%`} borderRadius='6px' />
+								<Skeleton {...SKELETON} h='12px' w={`${48 - ((row * 7) % 20)}%`} borderRadius='6px' />
+							</Flex>
+						</Flex>
+					))}
+				</Flex>
+			))}
+		</Flex>
+	);
+}
+
 const Lyrics = memo(function Lyrics({
 	mediaId,
 	mediaName,
@@ -944,13 +981,7 @@ const Lyrics = memo(function Lyrics({
 		};
 	}, [mediaId, mediaName, mediaArtist, duration]);
 
-	if (isLoading) {
-		return (
-			<Center w='100%' h='100%'>
-				<Spinner size='xl' />
-			</Center>
-		);
-	}
+	if (isLoading) return <LyricsSkeleton />;
 
 	if (!lyricsRes?.lyrics) {
 		return (
@@ -1020,9 +1051,7 @@ const Related = memo(function Related({ songId }: Readonly<{ songId: string }>) 
 				// Pulling down past the top of this list scrolls nothing else, so it can't refresh the page mid-song.
 				overscrollBehavior='contain'>
 			{related === undefined ? (
-				<Center w='100%' h='100%'>
-					<Spinner size='xl' />
-				</Center>
+				<RelatedSkeleton />
 			) : !related || related.shelves.length === 0 ? (
 				<Text opacity={0.7}>YouTube Music has nothing related to this song.</Text>
 			) : (
