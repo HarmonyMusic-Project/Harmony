@@ -2,6 +2,7 @@ import { useSetAtom } from 'jotai';
 import { useCallback, useMemo } from 'react';
 import { pageStackAtom } from '../atoms/PageAtom';
 import { videoModeAtom } from '../atoms/VideoModeAtom';
+import { visualizerModeAtom } from '../atoms/VisualizerModeAtom';
 import type { PageKind } from '../types/pages';
 
 /**
@@ -11,7 +12,16 @@ import type { PageKind } from '../types/pages';
  */
 export function useNav() {
 	const setStack = useSetAtom(pageStackAtom);
-	const setVideoMode = useSetAtom(videoModeAtom);
+	const setVideoModeOnly = useSetAtom(videoModeAtom);
+	const setVisualizerMode = useSetAtom(visualizerModeAtom);
+	// Video and the visualizer both sit where the pages are, so going anywhere puts them away.
+	const setVideoMode = useCallback(
+		(on: boolean) => {
+			setVideoModeOnly(on);
+			setVisualizerMode(on);
+		},
+		[setVideoModeOnly, setVisualizerMode]
+	);
 
 	const open = useCallback(
 		(kind: PageKind, id: string) => {

@@ -26,6 +26,7 @@ import {
 	MdMoreVert,
 	MdMultipleStop,
 	MdOndemandVideo,
+	MdPictureInPictureAlt,
 	MdPause,
 	MdPlayArrow,
 	MdPlaylistAdd,
@@ -40,6 +41,7 @@ import {
 	MdVolumeOff,
 	MdVolumeUp
 } from 'react-icons/md';
+import { useMiniPlayer } from '../../hooks/useMiniPlayer';
 import { useSongMenu } from '../../hooks/useSongMenu';
 import { api } from '../../util/api';
 import { canFade } from '../../util/automix';
@@ -50,6 +52,7 @@ import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import { videoModeAtom } from '../../atoms/VideoModeAtom';
+import { visualizerModeAtom } from '../../atoms/VisualizerModeAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { isHostAtom } from '../general/AppFlow';
@@ -84,7 +87,18 @@ export default memo(function Controls() {
 	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
 	const [isHost] = useAtom(isHostAtom);
 	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
+	const setVisualizerMode = useSetAtom(visualizerModeAtom);
+	// Video and the visualizer both take the place of the pages, so only one is on at a time.
+	const toggleVideo = () => {
+		setVisualizerMode(false);
+		setVideoMode((on) => !on);
+	};
+	const toggleVisualizer = () => {
+		setVideoMode(false);
+		setVisualizerMode((on) => !on);
+	};
 	const openSongMenu = useSongMenu();
+	const mini = useMiniPlayer();
 	const setAutomix = useSetAtom(automixAtom);
 	// The account's like of this song, and saving it to a playlist: only offered where there is an account to do it as.
 	const like = useSongRating(currentMedia?.id);
@@ -183,10 +197,13 @@ export default memo(function Controls() {
 						_hover={{ bg: '#FFFFFF14' }}
 						_focus={{ bg: '#FFFFFF14' }}
 						icon={<MdOndemandVideo fontSize='20px' />}
-						onClick={() => setVideoMode((on) => !on)}
+						onClick={toggleVideo}
 					>
 						{videoMode ? 'Hide video' : 'Show video'}
 					</MenuItem>
+{mini.supported && (
+<MenuItem bg='transparent' _hover={{ bg: '#FFFFFF14' }} _focus={{ bg: '#FFFFFF14' }} icon={<MdPictureInPictureAlt fontSize='20px' />} onClick={() => void mini.toggle()}>{mini.isOpen ? 'Close miniplayer' : 'Open miniplayer'}</MenuItem>
+)}
 					{canAutomix && (
 						<MenuItem
 							bg='transparent'
@@ -328,6 +345,7 @@ export default memo(function Controls() {
 								isTight={!!isTight}
 								onContextMenu={(e: React.MouseEvent) => openSongMenu(e, currentMedia)}
 								actions={ratingButtons}
+								onOpenVisualizer={toggleVisualizer}
 							/>
 							{!discordActivityStatus.isOverlay && (
 								<Flex
@@ -422,8 +440,11 @@ export default memo(function Controls() {
 													aria-label={videoMode ? 'Hide video' : 'Show video'}
 													aria-pressed={videoMode}
 													bg={videoMode ? 'whiteAlpha.400' : undefined}
-													onClick={() => setVideoMode((on) => !on)}
+													onClick={toggleVideo}
 												/>
+{mini.supported && (
+<IconButton variant='ghost' icon={<MdPictureInPictureAlt fontSize='24px' />} aria-label={mini.isOpen ? 'Close miniplayer' : 'Open miniplayer'} aria-pressed={mini.isOpen} bg={mini.isOpen ? 'whiteAlpha.400' : undefined} onClick={() => void mini.toggle()} />
+)}
 												{canAutomix && (
 													<IconButton
 														variant='ghost'

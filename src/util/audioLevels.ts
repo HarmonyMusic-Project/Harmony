@@ -13,6 +13,10 @@ let context: AudioContext | null = null;
 let analyser: AnalyserNode | null = null;
 let source: MediaStreamAudioSourceNode | null = null;
 let bins: Uint8Array;
+// A finer one for the visualizer, which wants many more bins than the four ranges above (about 21 Hz a bin).
+let fine: AnalyserNode | null = null;
+let fineBins: Uint8Array;
+let waveBins: Uint8Array;
 // Each range's recent quietest and loudest, so every bar uses its whole height whatever the song's mix.
 const floors = BANDS.map(() => 1);
 const peaks = BANDS.map(() => 0);
@@ -46,8 +50,16 @@ export function listenTo(element: unknown) {
 			bins = new Uint8Array(analyser.frequencyBinCount);
 		}
 		source?.disconnect();
+		if (!fine) {
+			fine = context.createAnalyser();
+			fine.fftSize = 2048;
+			fine.smoothingTimeConstant = 0.55;
+			fineBins = new Uint8Array(fine.frequencyBinCount);
+			waveBins = new Uint8Array(fine.fftSize);
+		}
 		source = context.createMediaStreamSource(stream);
 		source.connect(analyser);
+		source.connect(fine);
 	} catch {
 		// Audio the page isn't allowed to read: the plain animation stays.
 		source?.disconnect();
@@ -73,4 +85,18 @@ export function readLevels(): number[] | null {
 	});
 
 	return heard > 0 ? levels : null;
+}
+
+/** The whole spectrum, 0 to 255 per bin from low to high (about 21 Hz a bin), or null when the song can't be heard here. */
+export function readSpectrum(): Uint8Array | null {
+	if (!fine || !source || context?.state !== 'running') return null;
+	fine.getByteFrequencyData(fineBins);
+	return fineBins;
+}
+
+/** The shape of the sound right now, 0 to 255 around 128 for silence (the last 2048 samples), or null when it can't be heard here. */
+export function readWaveform(): Uint8Array | null {
+	if (!fine || !source || context?.state !== 'running') return null;
+	fine.getByteTimeDomainData(waveBins);
+	return waveBins;
 }
