@@ -1,5 +1,5 @@
 import { Box, Center, Fade, Flex, Heading, IconButton, Spacer, Spinner, Text } from '@chakra-ui/react';
-import { useBreakpointValue } from '@chakra-ui/react';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { AnimatePresence, motion } from 'framer-motion';
 import { atom, useAtomValue, useStore } from 'jotai';
 import Image from '../FadeImage';
@@ -36,7 +36,7 @@ export default memo(function ContentItem({
 	// A function, not a component: a component made here would be a new one on every render.
 	const name = (id: string, text: string) => (plainLinks ? text : <EntityLink id={id}>{text}</EntityLink>);
 	const [isHovering, setIsHovering] = useState(false);
-	const isMobile = useBreakpointValue({ base: true, md: false });
+	const isMobile = useIsMobile();
 	const store = useStore();
 	// What this row's song is doing: null when it isn't the current one.
 	const playbackAtom = useMemo(
@@ -176,7 +176,8 @@ export default memo(function ContentItem({
 
 	return (
 		<Flex
-			as={motion.div}
+			// The queue's rows animate nothing, so they are plain boxes: framer's motion component costs something on each of a long list.
+			as={plainLinks ? 'div' : motion.div}
 			// The queue's rows have no box of their own, like Related: only the hover shows one.
 			// Plain CSS here: animating from transparent left the hover with no box at all.
 			{...(plainLinks

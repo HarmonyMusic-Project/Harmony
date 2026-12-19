@@ -1,5 +1,5 @@
 import { Card, CardBody, Center, Flex, Heading, IconButton, Spacer, Spinner, Text } from '@chakra-ui/react';
-import { useBreakpointValue } from '@chakra-ui/react';
+import { useIsMobile } from '../../../hooks/useIsMobile';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom } from 'jotai';
 import Image from '../FadeImage';
@@ -21,7 +21,7 @@ import { socket } from '../AppFlow';
 export default function MediaCard(media: Readonly<Media>) {
 	const [isHovering, setIsHovering] = useState(false);
 	const [isMounted, setIsMounted] = useState(false);
-	const isMobile = useBreakpointValue({ base: true, md: false });
+	const isMobile = useIsMobile();
 	const debouncedIsHovering = useDebounce(isHovering || (isMobile && isMounted), 100);
 	const [currentMedia, setCurrentMedia] = useAtom(currentMediaAtom);
 	const [currentPlaylist, setCurrentPlaylist] = useAtom(currentPlaylistAtom);

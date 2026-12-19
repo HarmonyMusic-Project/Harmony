@@ -3,13 +3,13 @@
 import { PAGE_GAP } from '../general/PageTransition';
 import { Box, Button, Center, Flex, Heading, Text } from '@chakra-ui/react';
 import { useAtomValue } from 'jotai';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { accountAtom } from '../../atoms/AccountAtom';
 import { accountBridge } from '../../util/account';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { type Home, type Shelf, api } from '../../util/api';
 import { hiddenScrollbar } from './home/ShelfCard';
-import ShelfSection from './home/ShelfSection';
+import ShelfSectionView from './home/ShelfSection';
 import { CardShelfSkeleton, ChipsSkeleton, SongShelfSkeleton } from '../pages/Skeletons';
 
 const STALE_AFTER_MS = 5 * 60 * 1000;
@@ -31,6 +31,10 @@ function storedHome(): Home | null {
 	}
 }
 
+
+// A shelf only draws again when its own data changes: loading more shelves, or the "loading" row at the bottom coming and going,
+// would otherwise draw every shelf on the page again, each time, while it is being scrolled.
+const ShelfSection = memo(ShelfSectionView);
 
 function Greeting() {
 	// Computed after mount: the server-rendered page has no idea of the visitor's date or timezone.
@@ -112,23 +116,33 @@ export default function HomeShelves() {
 		} else if (Date.now() - memory.at > STALE_AFTER_MS) load(memory.chip, true);
 	}, [load, key, waiting]);
 
+	// Kept in refs, so loading more doesn't hand the observer below a new function each time it starts and ends.
+	const homeRef = useRef(home);
+	homeRef.current = home;
+	const loadingMoreRef = useRef(false);
+
 	const loadMore = useCallback(async () => {
-		const continuation = home?.continuation;
-		if (!continuation || loadingMore) return;
+		const continuation = homeRef.current?.continuation;
+		if (!continuation || loadingMoreRef.current) return;
 
 		const id = requestId.current;
+		loadingMoreRef.current = true;
 		setLoadingMore(true);
-		const next = await api.content.getHome({ continuation });
-		if (id === requestId.current && next) {
-			setHome((prev) => {
-				if (!prev) return prev;
-				const merged = { ...prev, shelves: [...prev.shelves, ...next.shelves], continuation: next.continuation };
-				memory.home = merged;
-				return merged;
-			});
+		try {
+			const next = await api.content.getHome({ continuation });
+			if (id === requestId.current && next) {
+				setHome((prev) => {
+					if (!prev) return prev;
+					const merged = { ...prev, shelves: [...prev.shelves, ...next.shelves], continuation: next.continuation };
+					memory.home = merged;
+					return merged;
+				});
+			}
+		} finally {
+			loadingMoreRef.current = false;
+			setLoadingMore(false);
 		}
-		setLoadingMore(false);
-	}, [home?.continuation, loadingMore]);
+	}, []);
 
 	useEffect(() => {
 		const el = sentinel.current;
@@ -139,7 +153,8 @@ export default function HomeShelves() {
 		});
 		observer.observe(el);
 		return () => observer.disconnect();
-	}, [loadMore, status]);
+		// Watched again when more has arrived (a fresh look, so it goes on loading while the end is still close).
+	}, [loadMore, status, home?.continuation]);
 
 	return (
 		<Flex direction='column' w='100%' h='100%' minW={0} minH={0}>

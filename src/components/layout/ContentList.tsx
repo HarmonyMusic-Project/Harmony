@@ -1,4 +1,5 @@
-import { Flex, Heading, SlideFade } from '@chakra-ui/react';
+import { Flex, Heading } from '@chakra-ui/react';
+import Arrive from '../general/Arrive';
 import type { SearchResult } from '../../types/SearchResult';
 import { ContentType } from '../../types/content/ContentType';
 import ContentItem from '../general/content/ContentItem';
@@ -9,7 +10,7 @@ export default function ContentList({ items, hideHeadings }: { items: SearchResu
 	return (
 		<Flex direction='column' w='100%' h='fit-content' gap='0px'>
 			{entries.map(([type, results], i) => (
-				<SlideFade in delay={i * 0.05} key={'results-' + type + i}>
+				<Arrive key={'results-' + type + i} delay={i * 0.05}>
 					<Flex direction='column' w='100%' h='fit-content' gap='10px' pb={i < entries.length - 1 ? '20px' : 0}>
 						{!hideHeadings && (
 							<Heading size='md'>
@@ -24,7 +25,7 @@ export default function ContentList({ items, hideHeadings }: { items: SearchResu
 							))}
 						</Flex>
 					</Flex>
-				</SlideFade>
+				</Arrive>
 			))}
 		</Flex>
 	);

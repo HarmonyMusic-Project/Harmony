@@ -27,6 +27,25 @@ export const coverTreatment = (on: boolean) =>
 
 const fadeIn = keyframes`from { opacity: 0; } to { opacity: 1; }`;
 
+// One loop and one read of the audio for every wave on screen. Each wave used to run its own, so a list with several
+// copies of the playing song (the queue, a shelf, search results) read the audio and wrote styles several times a frame.
+type Listener = (levels: number[] | null) => void;
+const listeners = new Set<Listener>();
+let loop = 0;
+const tick = () => {
+	const levels = readLevels();
+	for (const listener of listeners) listener(levels);
+	loop = requestAnimationFrame(tick);
+};
+const subscribe = (listener: Listener) => {
+	listeners.add(listener);
+	if (listeners.size === 1) loop = requestAnimationFrame(tick);
+	return () => {
+		listeners.delete(listener);
+		if (listeners.size === 0) cancelAnimationFrame(loop);
+	};
+};
+
 // Only playing or not, so volume and buffering changes don't re-render the bars.
 const isPlayingAtom = selectAtom(mediaControlsAtom, (controls) => !!controls?.isPlaying);
 
@@ -52,26 +71,30 @@ export default function SoundWave({ height = 18 }: Readonly<{ height?: number }>
 		if (!isPlaying || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
 		const shown = BARS.map(() => 0.35);
-		let frame = 0;
+		// What each bar was last given, so a frame that changes nothing writes nothing.
+		const written = BARS.map(() => '');
 		// Written straight to the elements: React has nothing to re-render 60 times a second.
-		const draw = () => {
-			const levels = readLevels();
+		const draw: Listener = (levels) => {
 			const bars = wave.current?.children ?? [];
 			for (let i = 0; i < bars.length; i++) {
 				const style = (bars[i] as HTMLElement).style;
 				if (!levels) {
-					style.animation = style.transform = '';
+					if (written[i] !== '') {
+						style.animation = style.transform = '';
+						written[i] = '';
+					}
 					continue;
 				}
 				// Eased towards the level, to move with the music without twitching.
 				shown[i]! += (0.25 + 0.65 * (levels[i] ?? 0) - shown[i]!) * 0.25;
+				const transform = `scaleY(${shown[i]!.toFixed(3)})`;
+				if (written[i] === transform) continue;
 				style.animation = 'none';
-				style.transform = `scaleY(${shown[i]!.toFixed(3)})`;
+				style.transform = transform;
+				written[i] = transform;
 			}
-			frame = requestAnimationFrame(draw);
 		};
-		frame = requestAnimationFrame(draw);
-		return () => cancelAnimationFrame(frame);
+		return subscribe(draw);
 	}, [isPlaying, isBusy]);
 
 	// The bars stand for sound, so until there is some this shows that the song is on its way.
