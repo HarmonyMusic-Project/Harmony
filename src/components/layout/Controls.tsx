@@ -23,8 +23,6 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
 	MdClose,
 	MdDownload,
-	MdFavorite,
-	MdFavoriteBorder,
 	MdMoreVert,
 	MdMultipleStop,
 	MdOndemandVideo,
@@ -37,6 +35,8 @@ import {
 	MdSkipPrevious,
 	MdThumbDown,
 	MdThumbDownOffAlt,
+	MdThumbUp,
+	MdThumbUpOffAlt,
 	MdVolumeOff,
 	MdVolumeUp
 } from 'react-icons/md';
@@ -205,7 +205,7 @@ export default memo(function Controls() {
 								bg='transparent'
 								_hover={{ bg: '#FFFFFF14' }}
 								_focus={{ bg: '#FFFFFF14' }}
-								icon={like.rating === 'LIKE' ? <MdFavorite fontSize='20px' /> : <MdFavoriteBorder fontSize='20px' />}
+								icon={like.rating === 'LIKE' ? <MdThumbUp fontSize='20px' /> : <MdThumbUpOffAlt fontSize='20px' />}
 								onClick={() => void like.toggleLike()}
 							>
 								{like.rating === 'LIKE' ? 'Remove from Liked songs' : 'Add to Liked songs'}
@@ -243,6 +243,29 @@ export default memo(function Controls() {
 			</Portal>
 		</Menu>
 	);
+
+	// Like and dislike sit beside the song's name, on the bar's left. In a narrower bar they are in the 3-dots menu instead.
+	const ratingButtons =
+		like.available && currentMedia && isRoomy && !isPhone && !discordActivityStatus.isOverlay ? (
+			<Flex flexShrink={0} gap='0px'>
+				<IconButton
+					variant='ghost'
+					icon={like.rating === 'LIKE' ? <MdThumbUp fontSize='22px' /> : <MdThumbUpOffAlt fontSize='22px' />}
+					aria-label={like.rating === 'LIKE' ? 'Remove from Liked songs' : 'Add to Liked songs'}
+					aria-pressed={like.rating === 'LIKE'}
+					bg={like.rating === 'LIKE' ? 'whiteAlpha.400' : undefined}
+					onClick={() => void like.toggleLike()}
+				/>
+				<IconButton
+					variant='ghost'
+					icon={like.rating === 'DISLIKE' ? <MdThumbDown fontSize='22px' /> : <MdThumbDownOffAlt fontSize='22px' />}
+					aria-label={like.rating === 'DISLIKE' ? 'Remove dislike' : 'Dislike'}
+					aria-pressed={like.rating === 'DISLIKE'}
+					bg={like.rating === 'DISLIKE' ? 'whiteAlpha.400' : undefined}
+					onClick={() => void like.toggleDislike()}
+				/>
+			</Flex>
+		) : undefined;
 
 	// Closing the player stays one click away at every size.
 	const closeButton = (
@@ -304,6 +327,7 @@ export default memo(function Controls() {
 								isOverlay={discordActivityStatus.isOverlay}
 								isTight={!!isTight}
 								onContextMenu={(e: React.MouseEvent) => openSongMenu(e, currentMedia)}
+								actions={ratingButtons}
 							/>
 							{!discordActivityStatus.isOverlay && (
 								<Flex
@@ -384,22 +408,6 @@ export default memo(function Controls() {
 												</Flex>
 												{like.available && currentMedia && (
 													<>
-														<IconButton
-															variant='ghost'
-															icon={like.rating === 'LIKE' ? <MdFavorite fontSize='22px' /> : <MdFavoriteBorder fontSize='22px' />}
-															aria-label={like.rating === 'LIKE' ? 'Remove from Liked songs' : 'Add to Liked songs'}
-															aria-pressed={like.rating === 'LIKE'}
-															bg={like.rating === 'LIKE' ? 'whiteAlpha.400' : undefined}
-															onClick={() => void like.toggleLike()}
-														/>
-														<IconButton
-															variant='ghost'
-															icon={like.rating === 'DISLIKE' ? <MdThumbDown fontSize='22px' /> : <MdThumbDownOffAlt fontSize='22px' />}
-															aria-label={like.rating === 'DISLIKE' ? 'Remove dislike' : 'Dislike'}
-															aria-pressed={like.rating === 'DISLIKE'}
-															bg={like.rating === 'DISLIKE' ? 'whiteAlpha.400' : undefined}
-															onClick={() => void like.toggleDislike()}
-														/>
 														<IconButton
 															variant='ghost'
 															icon={<MdPlaylistAdd fontSize='24px' />}
