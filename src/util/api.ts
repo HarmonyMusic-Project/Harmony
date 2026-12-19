@@ -42,6 +42,13 @@ const getStreamBase = () =>
 			? 'http://localhost:4005'
 			: 'https://harmony-streaming.tnfangel.com';
 
+/**
+ * Where the desktop app answers requests for songs (straight from YouTube on the user's own connection, with the
+ * streaming server as backup). Versions of the app that redirect those requests themselves don't set it.
+ */
+const getDesktopAudioBase = () =>
+	typeof window === 'undefined' ? undefined : (window as { api?: { audioBase?: string } }).api?.audioBase;
+
 /** Google's image hosts resize on request: ask for about twice the size something is shown at, not 400px. */
 export const sizedImage = (url: string, size: number) => url.replace(/=w\d+-h\d+/, `=w${size}-h${size}`);
 
@@ -89,7 +96,7 @@ export const api = {
 	getStreamURL: (songId: string) => {
 		// An audio-file URL (not one containing "youtube.com/watch"): react-player picks its player by
 		// sniffing the URL, and would otherwise load YouTube's embedded player instead of our stream.
-		return `${getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a`;
+		return `${getDesktopAudioBase() ?? getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a`;
 	},
 	/**
 	 * The picture without sound, for video mode. No ".mp4" on the end: the CDN treats such an address as a file to
@@ -98,7 +105,7 @@ export const api = {
 	 */
 	getVideoURL: (songId: string) => `${getStreamBase()}/video/${encodeURIComponent(songId)}`,
 	getDownloadURL: (songId: string, filename: string) => {
-		return `${getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a?dl=1&name=${encodeURIComponent(filename)}`;
+		return `${getDesktopAudioBase() ?? getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a?dl=1&name=${encodeURIComponent(filename)}`;
 	},
 	getMediaStream: async (songId: string) => {
 		const response = await fetch(api.getStreamURL(songId));

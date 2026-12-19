@@ -32,6 +32,7 @@ import { userIDAtom } from '../../atoms/UserIDAtom';
 import { guestName } from '../../util/guestName';
 import { api, setIsDiscordActivity } from '../../util/api';
 import { setRoomPlayback } from '../../util/roomSync';
+import { offerDesktopApp } from '../../util/desktopHandoff';
 import LogoIcon from '../icons/LogoIcon';
 
 const clientId = process.env['NEXT_PUBLIC_DISCORD_CLIENT_ID'] ?? '';
@@ -403,6 +404,8 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 
 		// In Discord everyone in the activity shares it. Elsewhere you are on your own, unless you opened a session link.
 		const code = discordSDK?.instanceId ?? window.location.hash.replace('#', '');
+		// Opened from a session link in a browser: the desktop app, if there is one, can take it from here.
+		if (code && !discordSDK) offerDesktopApp(code);
 		if (code) connect(code, 'link');
 		else goSolo();
 	}
