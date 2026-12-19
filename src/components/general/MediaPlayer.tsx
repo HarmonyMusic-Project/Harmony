@@ -173,6 +173,17 @@ export default memo(function MediaPlayer() {
 	}, [store]);
 	useEffect(() => () => window.clearTimeout(activityTimer.current), []);
 
+	// react-player starts its audio without catching a refusal, so every skip that stops a song just as it starts logs
+	// an "interrupted by a call to pause()" error. It is only the song changing: nothing to report.
+	useEffect(() => {
+		const quiet = (event: PromiseRejectionEvent) => {
+			const reason = event.reason as { name?: string; message?: string } | undefined;
+			if (reason?.name === 'AbortError' && /play\(\) request was interrupted/.test(reason.message ?? '')) event.preventDefault();
+		};
+		window.addEventListener('unhandledrejection', quiet);
+		return () => window.removeEventListener('unhandledrejection', quiet);
+	}, []);
+
 	const publishMetadata = useCallback((media: NonNullable<typeof currentMedia>) => {
 		if (!('mediaSession' in navigator)) return;
 		navigator.mediaSession.metadata = new MediaMetadata({

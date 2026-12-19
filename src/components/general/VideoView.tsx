@@ -1,7 +1,7 @@
 'use client';
 
 import { Box, Center, CloseButton, IconButton, Spinner, Text } from '@chakra-ui/react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { MdPause, MdPlayArrow } from 'react-icons/md';
 import { useEffect, useRef, useState } from 'react';
@@ -204,13 +204,20 @@ export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 			{/* 20px on each side in a narrow window, like the bars above and below: the padding adds the rest. */}
 			<Box w='100%' h='100%' pl='20px' pr={{ base: '8px', lg: PAGE_GAP }}>
 				<Box position='relative' w='100%' h='100%' bg='#000000' borderRadius='10px' overflow='hidden'>
-					{media && (
-						<Picture
-							key={media.id}
-							id={media.id}
-							poster={media.thumbnail ? getImageUrl(media.thumbnail) : undefined}
-						/>
-					)}
+					{/* A new song's video fades in over the last one, which fades out under it. */}
+					<AnimatePresence initial={false}>
+						{media && (
+							<motion.div
+								key={media.id}
+								initial={{ opacity: 0, scale: 1.04 }}
+								animate={{ opacity: 1, scale: 1, transition: { duration: 0.45, ease: 'easeOut' } }}
+								exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.35, ease: 'easeIn' } }}
+								style={{ position: 'absolute', inset: 0 }}
+							>
+								<Picture id={media.id} poster={media.thumbnail ? getImageUrl(media.thumbnail) : undefined} />
+							</motion.div>
+						)}
+					</AnimatePresence>
 					{media && <Controls />}
 				</Box>
 			</Box>
