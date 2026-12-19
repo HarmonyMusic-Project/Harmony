@@ -501,7 +501,7 @@ const QueueLists = memo(function QueueLists() {
 	// Scrolling and the fade at the edges belong to the panel around the lists.
 	return (
 		<>
-			<Flex w='100%' direction='column' gap='20px'>
+			<Flex w='100%' direction='column' gap='0px'>
 				{songs.map((media, i) => row(media, i, i))}
 			</Flex>
 
@@ -510,7 +510,7 @@ const QueueLists = memo(function QueueLists() {
 					<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.600' px='10px'>
 						UP NEXT
 					</Text>
-					<Flex w='100%' direction='column' gap='20px'>
+					<Flex w='100%' direction='column' gap='0px'>
 						{upNextShown.map((media, i) =>
 							row(
 								media,

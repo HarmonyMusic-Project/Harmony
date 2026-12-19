@@ -70,7 +70,7 @@ export default memo(function ContentItem({
 	switch (item.type) {
 		case ContentType.Song:
 			specificDetails = (
-				<Text fontSize='sm'>
+				<Text fontSize='sm' noOfLines={plainLinks ? 1 : undefined}>
 					{name(item.artist.id ?? '', item.artist.name)}
 					{item.album?.name && (
 						<>
@@ -83,7 +83,7 @@ export default memo(function ContentItem({
 			break;
 		case ContentType.Video:
 			specificDetails = (
-				<Text fontSize='sm'>
+				<Text fontSize='sm' noOfLines={plainLinks ? 1 : undefined}>
 					{name(item.artist.id ?? '', item.artist.name)}
 					{item.duration > 0 && ` - ${formatDuration(item.duration)}`}
 				</Text>
@@ -91,16 +91,16 @@ export default memo(function ContentItem({
 			break;
 		case ContentType.Album:
 			specificDetails = (
-				<Text fontSize='sm'>
+				<Text fontSize='sm' noOfLines={plainLinks ? 1 : undefined}>
 					{name(item.artist.id ?? '', item.artist.name)} - {item.year}
 				</Text>
 			);
 			break;
 		case ContentType.Playlist:
-			specificDetails = <Text fontSize='sm'>{item.artist.name}</Text>;
+			specificDetails = <Text fontSize='sm' noOfLines={plainLinks ? 1 : undefined}>{item.artist.name}</Text>;
 			break;
 		case ContentType.Artist:
-			specificDetails = <Text fontSize='sm'>@{item.name}</Text>;
+			specificDetails = <Text fontSize='sm' noOfLines={plainLinks ? 1 : undefined}>@{item.name}</Text>;
 			break;
 	}
 
@@ -175,21 +175,25 @@ export default memo(function ContentItem({
 	return (
 		<Flex
 			as={motion.div}
-			bg='#FFFFFF10'
-			// One duration (0.2s) for everything that appears or changes when a row is pointed at.
-			whileHover={{
-				backgroundColor: '#FFFFFF20',
-				transition: { duration: 0.2 }
-			}}
+			// The queue's rows have no box of their own, like Related: only the hover shows one.
+			// Plain CSS here: animating from transparent left the hover with no box at all.
+			{...(plainLinks
+				? { bg: 'transparent', _hover: { bg: '#FFFFFF20' } }
+				: {
+						bg: '#FFFFFF10',
+						// One duration (0.2s) for everything that appears or changes when a row is pointed at.
+						whileHover: { backgroundColor: '#FFFFFF20', transition: { duration: 0.2 } }
+					})}
 			borderRadius='10px'
 			zIndex={2}
 			alignItems='center'
 			// No blur of its own: the panel behind already blurs, and dozens of these made scrolling heavy.
 			// Rows scrolled out of view aren't laid out or painted at all.
-			sx={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 80px' }}
+			sx={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 80px', ...(plainLinks ? { transition: 'background-color 0.2s' } : {}) }}
 			flexShrink={0}
-			p='10px'
-			gap='20px'
+			// The queue's rows sit edge to edge, 72px each, like search results.
+			p={plainLinks ? '6px 10px' : '10px'}
+			gap={plainLinks ? '16px' : '20px'}
 			onMouseEnter={() => setIsHovering(true)}
 			onMouseLeave={() => setIsHovering(false)}
 			cursor='pointer'
@@ -272,9 +276,9 @@ export default memo(function ContentItem({
 					)}
 				</AnimatePresence>
 			</Center>
-			<Flex direction='row' w='100%'>
-				<Flex direction='column'>
-					<Heading size='sm'>
+			<Flex direction='row' w='100%' minW={0}>
+				<Flex direction='column' minW={0}>
+					<Heading size='sm' noOfLines={plainLinks ? 1 : undefined}>
 						{item.name}
 						{isCurrentMedia && ' - Now playing'}
 					</Heading>
