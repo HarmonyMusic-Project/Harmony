@@ -63,7 +63,9 @@ export default memo(function ContentItem({
 	const showWave = isCurrentMedia && (!isHovering || playback === 'loading');
 	// The play or pause button that takes the wave's place. The cover is blurred and dimmed the same way as under the
 	// wave (not by a layer over it, which left a light rim), so pausing doesn't change how the cover looks.
-	const showButton = (isHovering || isMobile) && !showWave;
+	// On a touch screen the other lists show it on every row, as there is no pointer to bring it up; the queue's rows are
+	// many and close together, so it only shows there for the one pointed at.
+	const showButton = (isHovering || (isMobile && !plainLinks)) && !showWave;
 
 	let specificDetails = null;
 
