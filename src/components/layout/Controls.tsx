@@ -57,6 +57,26 @@ import MediaPlayer from '../general/MediaPlayer';
 import NowPlaying from './NowPlaying';
 import FullLogoIcon from '../icons/FullLogoIcon';
 
+/** The Automix icon, with a slash across it while Automix is disabled. */
+function AutomixIcon({ size, off }: Readonly<{ size: number; off: boolean }>) {
+	return (
+		<Box as='span' position='relative' display='inline-flex' boxSize={`${size}px`}>
+			<MdMultipleStop fontSize={`${size}px`} />
+			{off && (
+				<svg
+					viewBox='0 0 24 24'
+					width={size}
+					height={size}
+					aria-hidden
+					style={{ position: 'absolute', inset: 0, filter: 'drop-shadow(0 0 1.5px #000000AA)' }}
+				>
+					<line x1='3.5' y1='3.5' x2='20.5' y2='20.5' stroke='currentColor' strokeWidth='2.2' strokeLinecap='round' />
+				</svg>
+			)}
+		</Box>
+	);
+}
+
 export default memo(function Controls() {
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	const [currentMedia, setCurrentMedia] = useAtom(currentMediaAtom);
@@ -172,11 +192,11 @@ export default memo(function Controls() {
 							bg='transparent'
 							_hover={{ bg: '#FFFFFF14' }}
 							_focus={{ bg: '#FFFFFF14' }}
-							icon={<MdMultipleStop fontSize='20px' />}
+							icon={<AutomixIcon size={20} off={!automix} />}
 							isDisabled={!isHost}
 							onClick={() => setAutomix(!automix)}
 						>
-							{isHost ? (automix ? 'Turn off Automix' : 'Turn on Automix') : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
+							{isHost ? (automix ? 'Disable Automix' : 'Enable Automix') : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
 						</MenuItem>
 					)}
 					{like.available && currentMedia && (
@@ -399,12 +419,13 @@ export default memo(function Controls() {
 												{canAutomix && (
 													<IconButton
 														variant='ghost'
-														icon={<MdMultipleStop fontSize='24px' />}
-														aria-label={isHost ? (automix ? 'Turn off Automix' : 'Turn on Automix') : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
-														title={isHost ? undefined : 'Only the host can change Automix'}
+														icon={<AutomixIcon size={24} off={!automix} />}
+														aria-label={isHost ? 'Disable Automix' : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
+														title={isHost ? 'Disable Automix' : 'Only the host can change Automix'}
 														isDisabled={!isHost}
-														aria-pressed={automix}
-														bg={automix ? 'whiteAlpha.400' : undefined}
+														aria-pressed={!automix}
+														// Lit when Automix is disabled, since it is on unless this is switched on.
+														bg={automix ? undefined : 'whiteAlpha.400'}
 														onClick={() => setAutomix(!automix)}
 													/>
 												)}
