@@ -1,9 +1,11 @@
 'use client';
 
 import { PAGE_GAP } from '../general/PageTransition';
-import { Box, Button, Center, Flex, Heading, Spinner, Tab, TabIndicator, TabList, Tabs, Text } from '@chakra-ui/react';
-import { memo, useEffect, useState } from 'react';
-import { MdPlayArrow, MdRadio, MdShuffle } from 'react-icons/md';
+import { Box, Button, Center, Flex, Heading, IconButton, Spinner, Tab, TabIndicator, TabList, Tabs, Text } from '@chakra-ui/react';
+import { atom, useAtomValue } from 'jotai';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { MdPlayArrow, MdPlaylistAdd, MdPlaylistAddCheck, MdRadio, MdShuffle } from 'react-icons/md';
+import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { useShelfAction } from '../../hooks/useShelfAction';
@@ -127,7 +129,13 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 /** The wide "top result" card: the best match on the left, a few of its songs on the right. */
 function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem[] }>) {
 	const { run, busy, isNowPlaying } = useShelfAction(item);
-	const { playMedia } = useQueueActions();
+	const { playMedia, addMedia } = useQueueActions();
+	const openMenu = useSongMenu();
+	const openEntityMenu = useEntityMenu();
+	// Whether this song is already in the queue, for the add button beside Play.
+	const queuedId = item.videoId ?? item.id;
+	const queuedAtom = useMemo(() => atom((get) => !!get(currentPlaylistAtom)[queuedId]), [queuedId]);
+	const queued = useAtomValue(queuedAtom);
 	const [loading, setLoading] = useState<'shuffle' | 'mix' | null>(null);
 	const isArtist = item.type === 'ARTIST';
 	const playable = item.type === 'SONG' || item.type === 'VIDEO';
@@ -150,6 +158,12 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 		<Flex direction={{ base: 'column', md: 'row' }} borderRadius='14px' overflow='hidden' bg='#FFFFFF12' flexShrink={0}>
 			<Flex
 				{...asButton(run)}
+				// The same menu as the rows below: the song's, or the album's, playlist's or artist's.
+				onContextMenu={(e: React.MouseEvent) =>
+					playable
+						? openMenu(e, shelfSong(item))
+						: openEntityMenu(e, item.type === 'ALBUM' || item.type === 'PLAYLIST' || item.type === 'ARTIST' ? { type: item.type, id: item.id, name: item.name } : null)
+				}
 				flex='1'
 				minW={0}
 				align='center'
@@ -221,18 +235,33 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 								</Button>
 							</>
 						) : (
-							<Button
-								size='sm'
-								bg='white'
-								color='black'
-								_hover={{ bg: '#E5E5E5' }}
-								borderRadius='full'
-								leftIcon={<MdPlayArrow fontSize='20px' />}
-								isLoading={busy}
-								onClick={run}
-							>
-								{playable ? 'Play' : 'Open'}
-							</Button>
+							<>
+								<Button
+									size='sm'
+									bg='white'
+									color='black'
+									_hover={{ bg: '#E5E5E5' }}
+									borderRadius='full'
+									leftIcon={<MdPlayArrow fontSize='20px' />}
+									isLoading={busy}
+									onClick={run}
+								>
+									{playable ? 'Play' : 'Open'}
+								</Button>
+								{playable && (
+									// The best match is the one most often wanted next, so it can be queued from here, not only from its row.
+									<IconButton
+										size='sm'
+										variant='outline'
+										isRound
+										aria-label={queued ? 'In the queue' : 'Add to queue'}
+										title={queued ? 'In the queue' : 'Add to queue'}
+										icon={queued ? <MdPlaylistAddCheck fontSize='20px' /> : <MdPlaylistAdd fontSize='20px' />}
+										isDisabled={queued}
+										onClick={() => addMedia([shelfSong(item)])}
+									/>
+								)}
+							</>
 						)}
 					</Flex>
 				</Box>
