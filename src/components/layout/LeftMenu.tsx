@@ -16,7 +16,7 @@ import {
 } from '@chakra-ui/react';
 import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MdContentCopy } from 'react-icons/md';
 import { useFollowPlaying } from '../../hooks/useFollowPlaying';
 import { useQueueActions } from '../../hooks/useQueueActions';
@@ -31,6 +31,7 @@ import { upNextAtom } from '../../atoms/UpNextAtom';
 import type { SearchResult } from '../../types/SearchResult';
 import { type Related as RelatedData, type Word, api } from '../../util/api';
 import { withMusicGaps } from '../../util/lyricGaps';
+import { LYRIC_SOURCES, type LyricsResult, loadLyrics } from '../../util/lyricsLoader';
 import SungWords from './SungWords';
 import { isHostAtom } from '../general/AppFlow';
 import Arrive from '../general/Arrive';
@@ -737,6 +738,8 @@ const SyncedLyrics = memo(function SyncedLyrics({
 	currentMedia
 }: Readonly<{ lyrics: SyncedLyric[]; currentMedia: any }>) {
 	const [currentSeconds] = useAtom(currentSecondsAtom);
+	const currentSecondsRef = useRef(currentSeconds);
+	currentSecondsRef.current = currentSeconds;
 	// Worked out from the first render: starting at the first line and finding the right one a beat later made the box
 	// slide from the top to it every time the tab was opened.
 	const [currentLineIndex, setCurrentLineIndex] = useState(() => lineAt(lyrics, currentSeconds));
@@ -820,6 +823,19 @@ const SyncedLyrics = memo(function SyncedLyrics({
 		}
 	}, [currentLineIndex]);
 
+	// Better lyrics replacing these while the song plays: the line being sung is found again by time (above), and since the
+	// new lines can be taller or shorter, the box is put straight back on it (no glide, so there is nothing to notice).
+	const firstLyrics = useRef(lyrics);
+	useLayoutEffect(() => {
+		if (firstLyrics.current === lyrics) return;
+		firstLyrics.current = lyrics;
+		const container = containerRef.current;
+		const line = lineRefs.current[lineAt(lyrics, currentSecondsRef.current)];
+		if (!container || !line || container.clientHeight === 0) return;
+		cancelAnimationFrame(glide.current);
+		container.scrollTop = lineScrollTop(container, line);
+	}, [lyrics]);
+
 	// A resized window moves the middle, and the next line may be a while away.
 	const lineIndexRef = useRef(currentLineIndex);
 	lineIndexRef.current = currentLineIndex;
@@ -886,7 +902,7 @@ const SyncedLyrics = memo(function SyncedLyrics({
 		>
 			{lyrics.map((lyric, index) => (
 				<LyricLine
-					key={`${index}-${lyric.text}`}
+					key={index}
 					index={index}
 					text={lyric.text}
 					words={lyric.words}
@@ -947,39 +963,44 @@ const Lyrics = memo(function Lyrics({
 	mediaArtist,
 	mediaAlbum
 }: Readonly<{ mediaId?: string; mediaName?: string; mediaArtist?: string; mediaAlbum?: string }>) {
-	const [lyricsRes, setLyricsRes] = useState<{
-		lyrics: string[];
-		type: 'synced' | 'plain';
-		words?: Word[][];
-	} | null>(null);
+	const [lyricsRes, setLyricsRes] = useState<LyricsResult | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
 	const [currentMedia] = useAtom(currentMediaAtom);
+	const shown = useRef<{ id: string; result: LyricsResult | null } | null>(null);
 
 	// The length picks which version of the lyrics to use; it can arrive a moment after the song does.
 	const duration = currentMedia?.duration ?? 0;
 
 	useEffect(() => {
-		let cancelled = false;
-		async function lyricsSetup() {
-			if (!mediaId) return;
+		if (!mediaId) return;
+		// Every provider is asked at once. The first answer replaces the skeleton; a better one that comes later replaces
+		// that answer in place (no skeleton, and the view follows the song's time, so it stays on the line being sung).
+		// The cleanup stops listening when the song changes, so a slow answer for the last one can't replace this one's.
+		// Asked again for the same song (its length turned up), what is showing stays until something better is found.
+		const sameSong = shown.current?.id === mediaId;
+		if (!sameSong) {
+			setLyricsRes(null);
 			setIsLoading(true);
-			const result = await api.content.lyrics(
-				mediaId,
-				mediaName || undefined,
-				mediaArtist || undefined,
-				mediaAlbum || undefined,
-				duration
-			);
-			// A slower answer for the previous song must not replace this one's.
-			if (cancelled) return;
-			setLyricsRes(result);
-			setIsLoading(false);
 		}
-		lyricsSetup();
-		return () => {
-			cancelled = true;
-		};
-	}, [mediaId, mediaName, mediaArtist, duration]);
+		shown.current = { id: mediaId, result: sameSong ? shown.current!.result : null };
+		return loadLyrics({
+			showing: shown.current.result,
+			sources: LYRIC_SOURCES,
+			fetchSource: (source) =>
+				api.content.lyricsFrom(source, mediaId, mediaName || undefined, mediaArtist || undefined, mediaAlbum || undefined, duration),
+			onResult: (result) => {
+				shown.current = { id: mediaId, result };
+				setLyricsRes(result);
+				setIsLoading(false);
+			},
+			onDone: () => setIsLoading(false)
+		});
+	}, [mediaId, mediaName, mediaArtist, mediaAlbum, duration]);
+
+	const syncedLyrics = useMemo(
+		() => (lyricsRes?.type === 'synced' ? parseSyncedLyrics(lyricsRes.lyrics, lyricsRes.words) : []),
+		[lyricsRes]
+	);
 
 	if (isLoading) return <LyricsSkeleton />;
 
@@ -991,11 +1012,8 @@ const Lyrics = memo(function Lyrics({
 		);
 	}
 
-	if (lyricsRes.type === 'synced') {
-		const syncedLyrics = parseSyncedLyrics(lyricsRes.lyrics, lyricsRes.words);
-		if (syncedLyrics.length > 0) {
-			return <SyncedLyrics lyrics={syncedLyrics} currentMedia={currentMedia} />;
-		}
+	if (syncedLyrics.length > 0) {
+		return <SyncedLyrics lyrics={syncedLyrics} currentMedia={currentMedia} />;
 	}
 
 	// For plain lyrics, estimate timestamps based on line position and song duration

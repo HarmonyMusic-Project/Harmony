@@ -3,11 +3,11 @@
 import { useAtomValue, useSetAtom } from 'jotai';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MdPause, MdPlayArrow, MdSkipNext, MdSkipPrevious } from 'react-icons/md';
+import { MdPause, MdPlayArrow, MdSkipNext, MdSkipPrevious, MdVolumeOff, MdVolumeUp } from 'react-icons/md';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
-import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
+import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom, mutedAtom, volumeAtom } from '../../atoms/MediaControlAtom';
 import { miniPlayerAtom } from '../../atoms/MiniPlayerAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import { type MiniState, nativeMini } from '../../hooks/useMiniPlayer';
@@ -33,6 +33,10 @@ button:not(:disabled):hover{background:#ffffff1f}
 .mini-buttons{display:flex;justify-content:center;align-items:center;gap:14px}
 .mini-buttons button{width:44px;height:44px}
 .mini-buttons .main{width:56px;height:56px;background:#ffffff26}
+.mini-controls{display:flex;justify-content:center;align-items:center;gap:14px;padding:12px 28px;margin:-12px -28px}
+.mini-group{display:flex;align-items:center;gap:14px;width:186px;justify-content:center}
+.mini-group input{flex:1;min-width:0;accent-color:#fff;height:16px;margin:0}
+.mini-controls>button{width:44px;height:44px}
 `;
 
 const iconStyle: CSSProperties = { display: 'block' };
@@ -46,6 +50,8 @@ function useMiniState(): MiniState | null {
 	const isHost = useAtomValue(isHostAtom);
 	const playlist = useAtomValue(currentPlaylistAtom);
 	const upNext = useAtomValue(upNextAtom);
+	const volume = useAtomValue(volumeAtom);
+	const muted = useAtomValue(mutedAtom);
 	if (!media) return null;
 	const ids = Object.keys(playlist);
 	const index = ids.indexOf(media.id);
@@ -60,7 +66,9 @@ function useMiniState(): MiniState | null {
 		busy,
 		isHost,
 		hasPrevious: index > 0,
-		hasNext: !!ids[index + 1] || upNext.some((song) => !playlist[song.id])
+		hasNext: !!ids[index + 1] || upNext.some((song) => !playlist[song.id]),
+		volume,
+		muted
 	};
 }
 
@@ -71,13 +79,19 @@ function Content({ win }: Readonly<{ win: Window }>) {
 	// What the slider shows while it is being dragged, and whether a drag is on, so the song's own time doesn't pull it back.
 	const [drag, setDrag] = useState<number | null>(null);
 	const pointerDown = useRef(false);
+	// Whether the volume is out in place of the playback buttons: it is while the pointer is on its icon or near it.
+	const [showVolume, setShowVolume] = useState(false);
 
 	if (!state) return null;
-	const { name, artist, cover, duration, seconds, playing, busy, isHost, hasPrevious, hasNext } = state;
+	const { name, artist, cover, duration, seconds, playing, busy, isHost, hasPrevious, hasNext, volume, muted } = state;
 	// Sent to the app's own window: the one that plays the sound.
 	const command = (detail: string) => window.dispatchEvent(new CustomEvent('harmony-command', { detail }));
 	const seek = (fraction: number) =>
 		window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds: fraction * duration } }));
+	const setVolume = (value: number) =>
+		setControls((controls) => ({ ...(controls ?? defaultMediaControls), isMuted: false, volume: value / 100 }));
+	const toggleMute = () => setControls((controls) => ({ ...(controls ?? defaultMediaControls), isMuted: !controls?.isMuted }));
+	const silent = muted || volume === 0;
 	const progress = duration > 0 ? Math.min(1, seconds / duration) : 0;
 
 	const commit = () => {
@@ -119,21 +133,47 @@ function Content({ win }: Readonly<{ win: Window }>) {
 				<span>{formatDuration(duration) ?? '--:--'}</span>
 			</div>
 			<div className='mini-buttons'>
-				<button type='button' aria-label='Previous' disabled={!isHost || !hasPrevious} onClick={() => command('previous')}>
-					<MdSkipPrevious size={28} style={iconStyle} />
-				</button>
-				<button
-					type='button'
-					className='main'
-					aria-label={playing ? 'Pause' : 'Play'}
-					disabled={!isHost || busy}
-					onClick={() => setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }))}
-				>
-					{playing || busy ? <MdPause size={32} style={iconStyle} /> : <MdPlayArrow size={32} style={iconStyle} />}
-				</button>
-				<button type='button' aria-label='Next' disabled={!isHost || !hasNext} onClick={() => command('next')}>
-					<MdSkipNext size={28} style={iconStyle} />
-				</button>
+				<div className='mini-controls' onMouseLeave={() => setShowVolume(false)}>
+					<button
+						type='button'
+						aria-label={muted ? 'Unmute' : 'Mute'}
+						onMouseEnter={() => setShowVolume(true)}
+						onFocus={() => setShowVolume(true)}
+						onClick={toggleMute}
+					>
+						{silent ? <MdVolumeOff size={24} style={iconStyle} /> : <MdVolumeUp size={24} style={iconStyle} />}
+					</button>
+					<div className='mini-group'>
+						{showVolume ? (
+							<input
+								type='range'
+								min={0}
+								max={100}
+								value={muted ? 0 : Math.round(volume * 100)}
+								aria-label='Volume'
+								onChange={(event) => setVolume(Number(event.target.value))}
+							/>
+						) : (
+							<>
+								<button type='button' aria-label='Previous' disabled={!isHost || !hasPrevious} onClick={() => command('previous')}>
+									<MdSkipPrevious size={28} style={iconStyle} />
+								</button>
+								<button
+									type='button'
+									className='main'
+									aria-label={playing ? 'Pause' : 'Play'}
+									disabled={!isHost || busy}
+									onClick={() => setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }))}
+								>
+									{playing || busy ? <MdPause size={32} style={iconStyle} /> : <MdPlayArrow size={32} style={iconStyle} />}
+								</button>
+								<button type='button' aria-label='Next' disabled={!isHost || !hasNext} onClick={() => command('next')}>
+									<MdSkipNext size={28} style={iconStyle} />
+								</button>
+							</>
+						)}
+					</div>
+				</div>
 			</div>
 			{/* Keeps the window's own title in step with the song. */}
 			<Title win={win} text={`${name} - ${artist}`} />
@@ -148,19 +188,37 @@ function Content({ win }: Readonly<{ win: Window }>) {
 function NativeSync() {
 	const state = useMiniState();
 	const setWin = useSetAtom(miniPlayerAtom);
+	const setControls = useSetAtom(mediaControlsAtom);
 	const latest = useRef(state);
 	latest.current = state;
 
 	// Whenever something it shows changes; the time ticks several times a second, which is as often as it needs.
 	useEffect(() => {
 		if (state) nativeMini()?.update(state);
-	}, [state?.id, state?.name, state?.seconds, state?.playing, state?.busy, state?.isHost, state?.hasPrevious, state?.hasNext, state?.cover]);
+	}, [state?.id, state?.name, state?.seconds, state?.playing, state?.busy, state?.isHost, state?.hasPrevious, state?.hasNext, state?.cover, state?.volume, state?.muted]);
 
 	useEffect(() => {
 		const closed = () => setWin(null);
 		window.addEventListener('harmony-mini-closed', closed);
 		return () => window.removeEventListener('harmony-mini-closed', closed);
 	}, [setWin]);
+
+	// The volume is the app's own, so the window's slider and mute button arrive as events too.
+	useEffect(() => {
+		const volume = (event: Event) => {
+			const value = Number((event as CustomEvent).detail?.value);
+			if (Number.isFinite(value)) {
+				setControls((controls) => ({ ...(controls ?? defaultMediaControls), isMuted: false, volume: Math.min(1, Math.max(0, value)) }));
+			}
+		};
+		const mute = () => setControls((controls) => ({ ...(controls ?? defaultMediaControls), isMuted: !controls?.isMuted }));
+		window.addEventListener('harmony-volume', volume);
+		window.addEventListener('harmony-mute', mute);
+		return () => {
+			window.removeEventListener('harmony-volume', volume);
+			window.removeEventListener('harmony-mute', mute);
+		};
+	}, [setControls]);
 
 	// Nothing playing, nothing to show.
 	useEffect(() => {

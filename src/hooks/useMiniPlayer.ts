@@ -24,6 +24,8 @@ export type MiniState = {
 	isHost: boolean;
 	hasPrevious: boolean;
 	hasNext: boolean;
+	volume: number;
+	muted: boolean;
 };
 
 const pipApi = () => (window as unknown as { documentPictureInPicture?: PictureInPicture }).documentPictureInPicture;
