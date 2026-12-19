@@ -6,6 +6,7 @@ import { selectAtom } from 'jotai/utils';
 import { motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { currentPageAtom } from '../../atoms/PageAtom';
+import { pageImageAtom } from '../../atoms/PageImageAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { videoModeAtom } from '../../atoms/VideoModeAtom';
@@ -34,6 +35,12 @@ export default function IndexScreen() {
 	const currentMediaId = useAtomValue(currentMediaIdAtom);
 	const hasMedia = !!currentMediaId;
 	const [page] = useAtom(currentPageAtom);
+	const setPageImage = useSetAtom(pageImageAtom);
+	// The background keeps the last page's picture while the next one loads (going from an album to another, or between
+	// artists), and lets go of it once no page with a picture is open.
+	useEffect(() => {
+		if (!page || page.kind === 'library') setPageImage(null);
+	}, [page, setPageImage]);
 	const { clear: clearPage } = useNav();
 	usePageUrlSync(!discordActivityStatus.isActivity);
 	const isSidePanelClosed = useAtomValue(isSidePanelClosedAtom);

@@ -47,8 +47,9 @@ import TrackTable from './TrackTable';
 export default function CollectionPage({ data }: Readonly<{ data: CollectionPageData }>) {
 	const setPageImage = useSetAtom(pageImageAtom);
 	useEffect(() => {
+		// Not cleared on the way out: the next page's picture replaces it, so the background doesn't fall back to the song's
+		// cover while that page loads. The screen clears it when no page is open.
 		setPageImage(data.thumbnail || null);
-		return () => setPageImage(null);
 	}, [data.thumbnail, setPageImage]);
 	const { playMedia, addMedia } = useQueueActions();
 	const fade = useScrollFade<HTMLDivElement>({ axis: 'y', fade: 36 });
