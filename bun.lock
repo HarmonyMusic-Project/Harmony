@@ -15,7 +15,7 @@
         "@emotion/styled": "^11.14.1",
         "@fontsource/hanken-grotesk": "^5.2.8",
         "bufferutil": "^4.1.0",
-        "colorthief": "^2.6.0",
+        "colorthief": "2.6.0",
         "framer-motion": "11.0.10",
         "jotai": "^2.16.1",
         "million": "2.6.4",
