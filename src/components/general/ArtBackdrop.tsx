@@ -96,7 +96,7 @@ const FADE_MS = 1500;
 const TEXTURE = 512;
 const FRAME_MS = 33;
 /** How fast the copies drift and twist, 1 being the test page's pace. */
-const SPEED = 0.55;
+const SPEED = 0.4;
 
 type Api = { load: (image: HTMLImageElement, fadeMs: number) => void; start: () => void; stop: () => void };
 
