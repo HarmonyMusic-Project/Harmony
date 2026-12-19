@@ -9,13 +9,15 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 	Portal,
-	Text
+	Text,
+	useDisclosure
 } from '@chakra-ui/react';
 import { useAtomValue } from 'jotai';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MdAccountCircle, MdLibraryMusic, MdLogout } from 'react-icons/md';
 import { accountAtom } from '../../atoms/AccountAtom';
 import { useAccountActions } from '../../hooks/useAccountSync';
+import { useCloseOnOutsideClick } from '../../hooks/useCloseOnOutsideClick';
 import { useNav } from '../../hooks/useNav';
 import { accountBridge } from '../../util/account';
 import { floatingSurface } from '../../util/surface';
@@ -32,6 +34,11 @@ export default function AccountMenu() {
 	const { signIn, signOut } = useAccountActions();
 	const { openLibrary } = useNav();
 	const [busy, setBusy] = useState(false);
+	const { isOpen, onOpen, onClose } = useDisclosure();
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const contentRef = useRef<HTMLElement>(null);
+	// Pressing anywhere else closes it, whatever the page under the press does with it.
+	useCloseOnOutsideClick(isOpen, onClose, [triggerRef, contentRef]);
 
 	// A browser, a version of the app from before accounts, or a computer the app can't sign in on.
 	if (!accountBridge() || (account.status !== 'in' && !account.canSignIn)) return null;
@@ -47,20 +54,20 @@ export default function AccountMenu() {
 	};
 
 	return (
-		<Popover placement='bottom-end'>
-			{({ onClose }) => (
+		<Popover placement='bottom-end' isOpen={isOpen} onOpen={onOpen} onClose={onClose}>
+			{() => (
 				<>
 					<PopoverTrigger>
 						{signedIn && account.info?.photo ? (
-							<Button px='8px' aria-label='Account'>
+							<Button ref={triggerRef} px='8px' aria-label='Account'>
 								<Avatar size='sm' src={account.info.photo} name={account.info.name} />
 							</Button>
 						) : (
-							<IconButton icon={<MdAccountCircle size={22} />} aria-label='Account' />
+							<IconButton ref={triggerRef} icon={<MdAccountCircle size={22} />} aria-label='Account' />
 						)}
 					</PopoverTrigger>
 					<Portal>
-						<PopoverContent {...floatingSurface} w='300px'>
+						<PopoverContent ref={contentRef} {...floatingSurface} w='300px'>
 							<PopoverBody display='flex' flexDirection='column' gap='12px' p='14px'>
 								{signedIn ? (
 									<>

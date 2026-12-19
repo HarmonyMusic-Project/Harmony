@@ -12,16 +12,18 @@ import {
 	PopoverTrigger,
 	Portal,
 	Text,
+	useDisclosure,
 	useToast
 } from '@chakra-ui/react';
 import { useAtomValue } from 'jotai';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MdGroupAdd, MdLink, MdLogout, MdOpenInNew, MdStar } from 'react-icons/md';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { hostIDAtom } from '../../atoms/HostIDAtom';
 import { participantsAtom } from '../../atoms/ParticipantsAtom';
 import { sessionAtom } from '../../atoms/SessionAtom';
 import { userIDAtom } from '../../atoms/UserIDAtom';
+import { useCloseOnOutsideClick } from '../../hooks/useCloseOnOutsideClick';
 import { copyText, parseSessionCode, sessionUrl } from '../../util/sessionLink';
 import { floatingSurface } from '../../util/surface';
 import { isHostAtom, session, socket } from '../general/AppFlow';
@@ -46,6 +48,11 @@ export default function SessionMenu() {
 	// Shown to be copied by hand when copying it for them fails.
 	const [manualLink, setManualLink] = useState('');
 	const toast = useToast();
+	const { isOpen, onOpen, onClose } = useDisclosure();
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const contentRef = useRef<HTMLElement>(null);
+	// Pressing anywhere else closes it, whatever the page under the press does with it.
+	useCloseOnOutsideClick(isOpen, onClose, [triggerRef, contentRef]);
 
 	const notify = (status: 'success' | 'error', title: string) =>
 		toast({ status, title, variant: 'subtle', position: 'top' });
@@ -78,10 +85,10 @@ export default function SessionMenu() {
 	};
 
 	return (
-		<Popover placement='bottom-end'>
+		<Popover placement='bottom-end' isOpen={isOpen} onOpen={onOpen} onClose={onClose}>
 			<PopoverTrigger>
 				{current && participants?.length ? (
-					<Button px='8px' aria-label='Session'>
+					<Button ref={triggerRef} px='8px' aria-label='Session'>
 						<AvatarGroup size='sm' max={2} cursor='pointer'>
 							{participants.map((p) => (
 								<Avatar size='sm' key={p.id} src={avatarOf(p)} name={p.name} />
@@ -89,11 +96,11 @@ export default function SessionMenu() {
 						</AvatarGroup>
 					</Button>
 				) : (
-					<IconButton icon={<MdGroupAdd size={20} />} aria-label='Session' isLoading={!!current} />
+					<IconButton ref={triggerRef} icon={<MdGroupAdd size={20} />} aria-label='Session' isLoading={!!current} />
 				)}
 			</PopoverTrigger>
 			<Portal>
-				<PopoverContent {...floatingSurface} w='300px'>
+				<PopoverContent ref={contentRef} {...floatingSurface} w='300px'>
 					<PopoverBody display='flex' flexDirection='column' gap='12px' p='14px'>
 						<Heading size='sm'>Listen together</Heading>
 

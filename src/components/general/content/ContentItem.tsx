@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { atom, useAtomValue, useStore } from 'jotai';
 import Image from '../FadeImage';
 import { memo, useMemo, useState } from 'react';
-import { MdClose, MdDelete, MdPauseCircle, MdPlayCircle, MdPlaylistAdd, MdPlaylistAddCheck } from 'react-icons/md';
+import { MdClose, MdPauseCircle, MdPlayCircle, MdPlaylistAdd, MdPlaylistAddCheck } from 'react-icons/md';
 import { currentMediaAtom } from '../../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../../atoms/CurrentPlaylistAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../../atoms/MediaControlAtom';
@@ -291,10 +291,11 @@ export default memo(function ContentItem({
 				>
 					{isHost ? (
 						<IconButton
+							variant='ghost'
 							size='sm'
 							isDisabled={false}
 							icon={
-								isOnCurrentPlaylist ? <MdDelete fontSize='20px' /> : <MdPlaylistAdd fontSize='20px' />
+								isOnCurrentPlaylist ? <MdClose fontSize='20px' /> : <MdPlaylistAdd fontSize='20px' />
 							}
 							aria-label={isOnCurrentPlaylist ? 'Remove from playlist' : 'Add to playlist'}
 							onClick={(e) => {
@@ -319,6 +320,7 @@ export default memo(function ContentItem({
 						/>
 					) : (
 						<IconButton
+							variant='ghost'
 							size='sm'
 							isDisabled={isOnCurrentPlaylist}
 							icon={
@@ -343,6 +345,7 @@ export default memo(function ContentItem({
 					// Like the add button beside it: only while the pointer is on the row (always on touch screens).
 					<Fade in={isHovering || isMobile} transition={{ enter: { duration: 0.2 }, exit: { duration: 0.2 } }}>
 						<IconButton
+							variant='ghost'
 							size='sm'
 							ml='8px'
 							aria-label='Remove from Up Next'

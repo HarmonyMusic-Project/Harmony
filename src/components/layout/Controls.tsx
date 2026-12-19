@@ -43,6 +43,7 @@ import {
 import { useSongMenu } from '../../hooks/useSongMenu';
 import { api } from '../../util/api';
 import { canFade } from '../../util/automix';
+import { floatingSurface } from '../../util/surface';
 import { automixAtom } from '../../atoms/AutomixAtom';
 import { automixOnAtom } from '../../atoms/AutomixOnAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
@@ -140,10 +141,10 @@ export default memo(function Controls() {
 
 	const moreMenu = (
 		<Menu placement='top-end' isLazy>
-			<MenuButton as={IconButton} icon={<MdMoreVert fontSize='24px' />} aria-label='More' flexShrink={0} />
+			<MenuButton as={IconButton} variant='ghost' icon={<MdMoreVert fontSize='24px' />} aria-label='More' flexShrink={0} />
 			<Portal>
-				<MenuList bg='#1c1c1cf2' color='#fff' borderColor='#FFFFFF1A' minW='220px' zIndex={20}>
-					<Flex align='center' gap='14px' px='12px' pt='4px' pb='8px'>
+				<MenuList {...floatingSurface} minW='220px' zIndex={20}>
+					<Flex align='center' gap='14px' pl='12px' pr='22px' pt='4px' pb='8px'>
 						<IconButton size='sm' variant='ghost' icon={volumeIcon} aria-label='Mute' onClick={toggleMute} />
 						{volumeSlider}
 					</Flex>
@@ -226,6 +227,7 @@ export default memo(function Controls() {
 	// Closing the player stays one click away at every size.
 	const closeButton = (
 		<IconButton
+			variant='ghost'
 			icon={<MdClose fontSize='24px' />}
 			aria-label='Close'
 			onClick={() => setCurrentMedia(null)}
@@ -236,6 +238,7 @@ export default memo(function Controls() {
 
 	const loopButton = (
 		<IconButton
+			variant='ghost'
 			icon={mediaControls?.isLooping ? <MdRepeatOn fontSize='24px' /> : <MdRepeat fontSize='24px' />}
 			aria-label='Toggle Loop'
 			aria-pressed={!!mediaControls?.isLooping}
@@ -357,11 +360,12 @@ export default memo(function Controls() {
 											<>
 												<Flex w={volumeWidth} gap='20px' flexShrink={0}>
 													{volumeSlider}
-													<IconButton icon={volumeIcon} onClick={toggleMute} aria-label='Volume' />
+													<IconButton variant='ghost' icon={volumeIcon} onClick={toggleMute} aria-label='Volume' />
 												</Flex>
 												{like.available && currentMedia && (
 													<>
 														<IconButton
+															variant='ghost'
 															icon={like.rating === 'LIKE' ? <MdFavorite fontSize='22px' /> : <MdFavoriteBorder fontSize='22px' />}
 															aria-label={like.rating === 'LIKE' ? 'Remove from Liked songs' : 'Add to Liked songs'}
 															aria-pressed={like.rating === 'LIKE'}
@@ -369,6 +373,7 @@ export default memo(function Controls() {
 															onClick={() => void like.toggleLike()}
 														/>
 														<IconButton
+															variant='ghost'
 															icon={like.rating === 'DISLIKE' ? <MdThumbDown fontSize='22px' /> : <MdThumbDownOffAlt fontSize='22px' />}
 															aria-label={like.rating === 'DISLIKE' ? 'Remove dislike' : 'Dislike'}
 															aria-pressed={like.rating === 'DISLIKE'}
@@ -376,6 +381,7 @@ export default memo(function Controls() {
 															onClick={() => void like.toggleDislike()}
 														/>
 														<IconButton
+															variant='ghost'
 															icon={<MdPlaylistAdd fontSize='24px' />}
 															aria-label='Save to playlist'
 															onClick={() => setSaving([currentMedia])}
@@ -383,6 +389,7 @@ export default memo(function Controls() {
 													</>
 												)}
 												<IconButton
+													variant='ghost'
 													icon={<MdOndemandVideo fontSize='24px' />}
 													aria-label={videoMode ? 'Hide video' : 'Show video'}
 													aria-pressed={videoMode}
@@ -391,6 +398,7 @@ export default memo(function Controls() {
 												/>
 												{canAutomix && (
 													<IconButton
+														variant='ghost'
 														icon={<MdMultipleStop fontSize='24px' />}
 														aria-label={isHost ? (automix ? 'Turn off Automix' : 'Turn on Automix') : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
 														title={isHost ? undefined : 'Only the host can change Automix'}
@@ -401,7 +409,7 @@ export default memo(function Controls() {
 													/>
 												)}
 												{loopButton}
-												<IconButton icon={<MdDownload fontSize='24px' />} aria-label='Download' onClick={download} />
+												<IconButton variant='ghost' icon={<MdDownload fontSize='24px' />} aria-label='Download' onClick={download} />
 												{closeButton}
 											</>
 										) : (
