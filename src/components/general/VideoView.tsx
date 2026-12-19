@@ -102,7 +102,7 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 				onPlaying={() => setState((current) => (current === 'buffering' ? 'ready' : current))}
 				onSeeked={() => setState((current) => (current === 'buffering' ? 'ready' : current))}
 				onCanPlay={() => setState((current) => (current === 'buffering' ? 'ready' : current))}
-				style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+				style={{ width: '100%', height: '100%', objectFit: 'cover' }}
 			/>
 			{(state !== 'ready' || soundBusy || soundStalled) && (
 				// The song's thumbnail shows under the spinner while it loads, a little dimmed so the spinner reads over it.
@@ -234,7 +234,26 @@ export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 		>
 			{/* 20px on each side in a narrow window, like the bars above and below: the padding adds the rest. */}
 			<Box w='100%' h='100%' pl='20px' pr={{ base: '8px', lg: PAGE_GAP }}>
-				<Box position='relative' w='100%' h='100%' bg='#000000' borderRadius='10px' overflow='hidden'>
+				{/* The same pill as the bars above and below, filling the room a page has. The picture is as big as fits in
+					it at 16:9, so what is left around it is that pill rather than black bars. */}
+				<Box
+					position='relative'
+					w='100%'
+					h='100%'
+					display='flex'
+					alignItems='center'
+					justifyContent='center'
+					bg='#FFFFFF10'
+					borderRadius='10px'
+					overflow='hidden'
+					backdropFilter='blur(5px)'
+					sx={{ containerType: 'size' }}
+				>
+				<Box
+					position='relative'
+					overflow='hidden'
+					sx={{ width: 'min(100cqw, calc(100cqh * 16 / 9))', aspectRatio: '16 / 9' }}
+				>
 					{/* A new song's video fades in over the last one, which fades out under it. */}
 					<AnimatePresence initial={false}>
 						{media && (
@@ -249,7 +268,9 @@ export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 							</motion.div>
 						)}
 					</AnimatePresence>
-					{media && <Controls />}
+				</Box>
+				{/* Over the whole pill, not only the picture: the dimming and the close button follow its edges. */}
+				{media && <Controls />}
 				</Box>
 			</Box>
 		</motion.div>
