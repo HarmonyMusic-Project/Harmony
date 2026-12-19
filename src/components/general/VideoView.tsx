@@ -6,7 +6,8 @@ import { useAtomValue, useSetAtom } from 'jotai';
 import { MdPause, MdPlayArrow } from 'react-icons/md';
 import { useEffect, useRef, useState } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
-import { defaultMediaControls, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
+import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
+import { mixSettledAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
 import { videoModeAtom } from '../../atoms/VideoModeAtom';
 import { videoThumbnailAtom } from '../../atoms/VideoThumbnailAtom';
 import { api, getImageUrl } from '../../util/api';
@@ -19,7 +20,7 @@ const NUDGE_AT = 0.08;
 const JUMP_AT = 0.5;
 // Up to this far ahead the picture waits for the sound; further off it jumps.
 const HOLD_UP_TO = 4;
-const HEAD_START = 2;
+const HEAD_START = 0.4;
 // How often a video that arrives unable to seek is loaded again before it is left as it is.
 const RELOADS = 3;
 
@@ -32,8 +33,12 @@ const canSeek = (video: HTMLVideoElement) => video.seekable.length > 0 && video.
  */
 function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefined }>) {
 	const ref = useRef<HTMLVideoElement>(null);
-	const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+	const [state, setState] = useState<'loading' | 'buffering' | 'ready' | 'failed'>('loading');
 	const [attempt, setAttempt] = useState(0);
+	// The sound is loading or has run dry: the picture waits for it, so it would stand still without saying why.
+	const soundBusy = useAtomValue(isBusyAtom);
+	// Read from the audio itself: after a seek it stalls for a moment without the player's flags saying so.
+	const [soundStalled, setSoundStalled] = useState(false);
 
 	useEffect(() => {
 		const video = ref.current;
@@ -44,6 +49,7 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 			const audio = player.element;
 			// Just after a change of song the player can still hold the previous one.
 			const isThisSong = audio?.currentSrc.includes(id) || audio?.currentSrc.startsWith('blob:');
+			setSoundStalled(!!audio && !!isThisSong && (audio.seeking || audio.readyState < 3));
 			if (!audio || !isThisSong || video.readyState < 1) return;
 
 			const drift = video.currentTime - audio.currentTime;
@@ -75,8 +81,8 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 				// A new element and address for each try.
 				key={attempt}
 				ref={ref}
-				src={attempt ? `${api.getVideoURL(id)}?try=${attempt}` : api.getVideoURL(id)}
 				poster={poster}
+				src={attempt ? `${api.getVideoURL(id)}?try=${attempt}` : api.getVideoURL(id)}
 				muted
 				playsInline
 				disableRemotePlayback
@@ -88,11 +94,18 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 					} else setState('ready');
 				}}
 				onError={() => setState('failed')}
+				// Running out of picture mid-way, or jumping to catch up with the sound, shows the spinner rather than a frozen frame.
+				onWaiting={() => setState((current) => (current === 'ready' ? 'buffering' : current))}
+				onSeeking={() => setState((current) => (current === 'ready' ? 'buffering' : current))}
+				onPlaying={() => setState((current) => (current === 'buffering' ? 'ready' : current))}
+				onSeeked={() => setState((current) => (current === 'buffering' ? 'ready' : current))}
+				onCanPlay={() => setState((current) => (current === 'buffering' ? 'ready' : current))}
 				style={{ width: '100%', height: '100%', objectFit: 'contain' }}
 			/>
-			{state !== 'ready' && (
-				<Center position='absolute' inset={0} bg='#00000066'>
-					{state === 'loading' ? <Spinner size='xl' aria-label='Loading video' /> : <Text>No video for this song.</Text>}
+			{(state !== 'ready' || soundBusy || soundStalled) && (
+				// The song's thumbnail shows under the spinner while it loads, a little dimmed so the spinner reads over it.
+				<Center position='absolute' inset={0} bg={state === 'failed' ? '#000000B3' : '#00000066'}>
+					{state === 'failed' ? <Text>No video for this song.</Text> : <Spinner size='xl' aria-label='Loading video' />}
 				</Center>
 			)}
 		</>
@@ -171,7 +184,12 @@ function Controls() {
  * showing it again is instant. It comes and goes the way a page does.
  */
 export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
-	const media = useAtomValue(currentMediaAtom);
+	const current = useAtomValue(currentMediaAtom);
+	const mix = useAtomValue(mixTransitionAtom);
+	const settled = useAtomValue(mixSettledAtom);
+	// While one song is mixed into the next, the video stays with the one going until the player bar has finished
+	// showing the mix (as its cover, name and slider do), and then changes to the coming one.
+	const media = mix && mix.to.id === current?.id && !settled ? mix.from : current;
 	const setThumbnail = useSetAtom(videoThumbnailAtom);
 
 	// While the video is on screen the background takes the colours of the video's own thumbnail, which is often
