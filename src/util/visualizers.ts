@@ -74,9 +74,17 @@ export type Frame = {
 	playing: boolean;
 	/** One of the cover's three colours (0, 1 or 2), as a CSS colour. `lift` makes it lighter or darker, in lightness points. */
 	color: (index: number, alpha?: number, lift?: number) => string;
+	/** The options for this look, with what the person chose (or the default) for each. */
+	o: any;
 	/** A colour along the three, from 0 to 1, blended; for gradients across a shape. */
 	blend: (position: number, alpha?: number, lift?: number) => string;
 };
+
+/** One thing that can be changed about a look. */
+export type Opt =
+	| { id: string; label: string; type: 'range'; min: number; max: number; step: number; value: number }
+	| { id: string; label: string; type: 'toggle'; value: boolean }
+	| { id: string; label: string; type: 'choice'; choices: { value: string; label: string }[]; value: string };
 
 export type Look = {
 	id: string;
@@ -85,6 +93,10 @@ export type Look = {
 	cover: boolean;
 	/** How much of the last frame stays on the next, 0 to 1: a look with a trail doesn't clear the screen between frames. */
 	trail?: number;
+	/** What can be changed about it, besides the ones every look has. */
+	options?: Opt[];
+	/** Whether it can be turned on its side (then the options offer it). */
+	rotatable?: boolean;
 	/** Made again for each song and each time the look is chosen, for the ones that remember things between frames. */
 	create?: () => unknown;
 	draw: (frame: Frame, state: any) => void;
@@ -131,7 +143,7 @@ export class Analyser {
 	// Each band's recent loudest, falling slowly, so every pitch range uses its whole height whatever the song's mix.
 	private ceiling = new Float32Array(BANDS).fill(0.3);
 
-	step(t: number, dt: number, playing: boolean, reduced: boolean) {
+	step(t: number, dt: number, playing: boolean, reduced: boolean, sensitivity = 1) {
 		const spectrum = playing ? readSpectrum() : null;
 		let heard = false;
 		if (spectrum) {
@@ -140,7 +152,7 @@ export class Analyser {
 				let peak = 0;
 				for (let bin = from; bin < to; bin++) peak = Math.max(peak, spectrum[bin] ?? 0);
 				// The highs are quieter in music; lifted a little, so the right side isn't always flat.
-				const raw = peak / 255;
+				const raw = Math.min(1, (peak / 255) * sensitivity);
 				this.ceiling[i] = Math.max(raw, this.ceiling[i]! * 0.9993, 0.18);
 				// Partly measured against its own range's usual loudness, partly plain, so a quiet passage still looks quiet.
 				this.target[i] = clamp((0.65 * (raw / this.ceiling[i]!) + 0.35 * raw) ** 1.4);
@@ -226,18 +238,37 @@ function across(ctx: CanvasRenderingContext2D, f: Frame, x0: number, x1: number,
 	return gradient;
 }
 
+// ---- Making options ----
+
+const choice = (id: string, label: string, value: string, choices: [string, string][]): Opt => ({
+	id,
+	label,
+	type: 'choice',
+	value,
+	choices: choices.map(([v, l]) => ({ value: v, label: l }))
+});
+const range = (id: string, label: string, value: number, min: number, max: number, step: number): Opt => ({ id, label, type: 'range', value, min, max, step });
+const toggle = (id: string, label: string, value: boolean): Opt => ({ id, label, type: 'toggle', value });
+
 // A ring of bars round the cover, in the cover's colours, turning slowly, with a glow that follows the beat.
 const ring: Look = {
 	id: 'ring',
 	label: 'Ring',
+	options: [
+		range('bars', 'Bars', 32, 12, 64, 4),
+		range('length', 'Length', 1, 0.4, 1.6, 0.05),
+		range('size', 'Ring size', 1, 0.7, 1.4, 0.05),
+		toggle('spin', 'Spin', true),
+		choice('sides', 'Sides', 'both', [['both', 'Both'], ['one', 'One side']]),
+	],
 	cover: true,
 	draw(f) {
 		const { ctx, w, h, bands, t, beat } = f;
 		const cx = w / 2;
 		const cy = h / 2;
 		const base = Math.min(w, h) * 0.5;
-		const inner = base * 0.52;
-		const reach = base * 0.42;
+		const inner = base * 0.52 * f.o.size;
+		const reach = base * 0.42 * f.o.length;
 		const glow = ctx.createRadialGradient(cx, cy, inner * 0.8, cx, cy, inner + reach * 1.2);
 		glow.addColorStop(0, f.color(0, 0.0));
 		glow.addColorStop(0.4, f.color(0, 0.1 + beat * 0.22));
@@ -246,17 +277,17 @@ const ring: Look = {
 		ctx.fillRect(0, 0, w, h);
 		ctx.globalCompositeOperation = 'lighter';
 		ctx.lineCap = 'round';
-		ctx.lineWidth = Math.max(3, (Math.PI * inner) / BANDS / 1.5);
+		ctx.lineWidth = Math.max(3, (Math.PI * inner) / (f.o.bars * 0.75));
 		// Every other band: the ring has room for about half of them.
-		const count = BANDS / 2;
-		const spin = t * 0.08;
+		const count = f.o.bars;
+		const spin = f.o.spin ? t * 0.08 : 0;
 		for (let i = 0; i < count; i++) {
-			const level = (at(bands, i * 2) + at(bands, i * 2 + 1)) / 2;
+			const level = slice(bands, i, count);
 			const length = 3 + level * reach;
 			const angle = -Math.PI / 2 + ((i + 0.5) / count) * Math.PI + spin;
 			ctx.strokeStyle = f.blend(i / count, 0.55 + Math.min(1, level) * 0.45);
 			ctx.beginPath();
-			for (const side of [1, -1]) {
+			for (const side of f.o.sides === 'one' ? [1] : [1, -1]) {
 				const cos = Math.cos(angle) * side;
 				const sin = Math.sin(angle) * (side === 1 ? 1 : 1);
 				ctx.moveTo(cx + cos * inner, cy + sin * inner);
@@ -271,33 +302,48 @@ const ring: Look = {
 const bars: Look = {
 	id: 'bars',
 	label: 'Equalizer',
+	options: [
+		range('count', 'Bars', 64, 16, 96, 4),
+		range('gap', 'Gap', 0.32, 0.05, 0.7, 0.01),
+		choice('layout', 'Layout', 'bottom', [['bottom', 'From the bottom'], ['middle', 'Raised'], ['top', 'From the top']]),
+		toggle('reflection', 'Reflection', true),
+		toggle('caps', 'Caps', true),
+		toggle('rounded', 'Rounded', true),
+	],
+	rotatable: true,
 	cover: false,
 	draw(f) {
 		const { ctx, w, h, bands, peaks } = f;
 		const margin = Math.max(24, w * 0.06);
 		const area = w - margin * 2;
-		const step = area / BANDS;
-		const width = step * 0.68;
-		const floor = h * 0.74;
+		const count = f.o.count;
+		const step = area / count;
+		const width = step * (1 - f.o.gap);
+		const floor = h * (f.o.layout === 'middle' ? 0.6 : 0.74);
+		if (f.o.layout === 'top') {
+			ctx.translate(0, h);
+			ctx.scale(1, -1);
+		}
 		const top = h * 0.1;
 		const range = floor - top;
 		ctx.globalCompositeOperation = 'lighter';
-		for (let i = 0; i < BANDS; i++) {
+		for (let i = 0; i < count; i++) {
 			const x = margin + i * step + (step - width) / 2;
-			const height = 4 + at(bands, i) * range;
+			const height = 4 + slice(bands, i, count) * range;
 			const gradient = ctx.createLinearGradient(0, floor, 0, floor - height);
-			gradient.addColorStop(0, f.blend(i / BANDS, 0.85, -6));
-			gradient.addColorStop(1, f.blend(i / BANDS, 1, 14));
+			gradient.addColorStop(0, f.blend(i / count, 0.85, -6));
+			gradient.addColorStop(1, f.blend(i / count, 1, 14));
 			ctx.fillStyle = gradient;
-			roundBar(ctx, x, floor - height, width, height);
+			if (f.o.rounded) roundBar(ctx, x, floor - height, width, height);
+			else ctx.fillRect(x, floor - height, width, height);
 			// The reflection, shorter and fading downward.
 			const reflection = ctx.createLinearGradient(0, floor + 4, 0, floor + 4 + height * 0.35);
-			reflection.addColorStop(0, f.blend(i / BANDS, 0.28));
-			reflection.addColorStop(1, f.blend(i / BANDS, 0));
+			reflection.addColorStop(0, f.blend(i / count, 0.28));
+			reflection.addColorStop(1, f.blend(i / count, 0));
 			ctx.fillStyle = reflection;
-			ctx.fillRect(x, floor + 4, width, height * 0.35);
+			if (f.o.reflection) ctx.fillRect(x, floor + 4, width, height * 0.35);
 			ctx.fillStyle = 'rgba(255,255,255,0.85)';
-			ctx.fillRect(x, floor - 4 - at(peaks, i) * range - 5, width, 3);
+			if (f.o.caps) ctx.fillRect(x, floor - 4 - slice(peaks, i, count) * range - 5, width, 3);
 		}
 	}
 };
@@ -306,23 +352,33 @@ const bars: Look = {
 const mirror: Look = {
 	id: 'mirror',
 	label: 'Mirror',
+	options: [
+		range('count', 'Bars', 64, 16, 96, 4),
+		range('gap', 'Gap', 0.4, 0.05, 0.75, 0.01),
+		range('height', 'Height', 1, 0.4, 1.4, 0.05),
+		toggle('center', 'Bass in the middle', false),
+		toggle('line', 'Centre line', true),
+	],
+	rotatable: true,
 	cover: false,
 	draw(f) {
 		const { ctx, w, h, bands } = f;
 		const margin = Math.max(24, w * 0.06);
-		const step = (w - margin * 2) / BANDS;
-		const width = step * 0.6;
+		const count = f.o.count;
+		const step = (w - margin * 2) / count;
+		const width = step * (1 - f.o.gap);
 		const middle = h / 2;
-		const reach = h * 0.4;
+		const reach = h * 0.4 * f.o.height;
 		ctx.globalCompositeOperation = 'lighter';
 		ctx.fillStyle = across(ctx, f, margin, w - margin, 0.9);
-		for (let i = 0; i < BANDS; i++) {
-			const half = 2 + at(bands, i) * reach;
+		for (let i = 0; i < count; i++) {
+			const k = f.o.center ? Math.min(count - 1, Math.round(Math.abs(i - (count - 1) / 2) * 2)) : i;
+			const half = 2 + slice(bands, k, count) * reach;
 			roundBar(ctx, margin + i * step + (step - width) / 2, middle - half, width, half * 2);
 		}
 		// The line they grow from.
 		ctx.fillStyle = across(ctx, f, margin, w - margin, 0.4);
-		ctx.fillRect(margin, middle - 1, w - margin * 2, 2);
+		if (f.o.line) ctx.fillRect(margin, middle - 1, w - margin * 2, 2);
 	}
 };
 
@@ -330,16 +386,23 @@ const mirror: Look = {
 const scope: Look = {
 	id: 'scope',
 	label: 'Oscilloscope',
+	options: [
+		range('layers', 'Lines', 3, 1, 5, 1),
+		range('thickness', 'Thickness', 3, 1, 8, 0.5),
+		range('height', 'Height', 1, 0.5, 1.8, 0.05),
+		toggle('fill', 'Fill', false),
+	],
+	rotatable: true,
 	cover: false,
 	trail: 0.8,
 	draw(f) {
 		const { ctx, w, h, wave, bass } = f;
 		const margin = Math.max(24, w * 0.05);
-		const amplitude = h * (0.18 + bass * 0.25);
+		const amplitude = h * (0.18 + bass * 0.25) * f.o.height;
 		ctx.globalCompositeOperation = 'lighter';
 		ctx.lineJoin = 'round';
 		ctx.lineCap = 'round';
-		for (let layer = 0; layer < 3; layer++) {
+		for (let layer = 0; layer < f.o.layers; layer++) {
 			ctx.beginPath();
 			const points = Array.from({ length: wave.length }, (_, i) => ({
 				x: margin + (i / (wave.length - 1)) * (w - margin * 2),
@@ -347,8 +410,12 @@ const scope: Look = {
 			}));
 			smoothThrough(ctx, points);
 			ctx.strokeStyle = across(ctx, f, margin, w - margin, layer === 0 ? 1 : 0.55, layer === 0 ? 14 : 0);
-			ctx.lineWidth = layer === 0 ? 3 : 6;
+			ctx.lineWidth = layer === 0 ? f.o.thickness : f.o.thickness * 2;
 			ctx.stroke();
+			if (f.o.fill && layer === 0) {
+				ctx.fillStyle = across(ctx, f, margin, w - margin, 0.16);
+				ctx.fill();
+			}
 		}
 	}
 };
@@ -357,11 +424,20 @@ const scope: Look = {
 const mountain: Look = {
 	id: 'mountain',
 	label: 'Mountains',
+	options: [
+		range('layers', 'Layers', 3, 1, 3, 1),
+		range('height', 'Height', 1, 0.4, 1.4, 0.05),
+		choice('edge', 'From', 'bottom', [['bottom', 'The bottom'], ['top', 'The top']]),
+	],
 	cover: false,
 	draw(f) {
 		const { ctx, w, h, bands, t } = f;
 		const floor = h * 0.92;
-		const reach = h * 0.62;
+		const reach = h * 0.62 * f.o.height;
+		if (f.o.edge === 'top') {
+			ctx.translate(0, h);
+			ctx.scale(1, -1);
+		}
 		ctx.globalCompositeOperation = 'lighter';
 		const layer = (colorIndex: number, shift: number, lift: number, alpha: number, offset: number) => {
 			const points = Array.from({ length: BANDS }, (_, i) => {
@@ -380,8 +456,8 @@ const mountain: Look = {
 			ctx.fillStyle = gradient;
 			ctx.fill();
 		};
-		layer(2, 12, h * 0.1, 0.5, 4);
-		layer(1, 6, h * 0.05, 0.6, 2);
+		if (f.o.layers >= 3) layer(2, 12, h * 0.1, 0.5, 4);
+		if (f.o.layers >= 2) layer(1, 6, h * 0.05, 0.6, 2);
 		layer(0, 0, 0, 0.75, 0);
 	}
 };
@@ -390,6 +466,13 @@ const mountain: Look = {
 const orbit: Look = {
 	id: 'orbit',
 	label: 'Orbit',
+	options: [
+		range('size', 'Size', 1, 0.6, 1.5, 0.05),
+		range('swing', 'Wave height', 1, 0.4, 2.2, 0.05),
+		toggle('outer', 'Outer ring', true),
+		toggle('wave', 'Wave rings', true),
+		toggle('spin', 'Spin', true),
+	],
 	cover: true,
 	trail: 0.7,
 	draw(f) {
@@ -397,11 +480,11 @@ const orbit: Look = {
 		const cx = w / 2;
 		const cy = h / 2;
 		const base = Math.min(w, h) * 0.5;
-		const radius = base * 0.56;
-		const swing = base * (0.12 + bass * 0.12);
+		const radius = base * 0.56 * f.o.size;
+		const swing = base * (0.12 + bass * 0.12) * f.o.swing;
 		ctx.globalCompositeOperation = 'lighter';
 		ctx.lineJoin = 'round';
-		const turn = t * 0.15;
+		const turn = f.o.spin ? t * 0.15 : 0;
 		const ringPath = (shape: (i: number) => number, count: number, round: number) => {
 			ctx.beginPath();
 			for (let i = 0; i <= count; i++) {
@@ -425,15 +508,15 @@ const orbit: Look = {
 		);
 		ctx.strokeStyle = f.color(1, 0.8, 6);
 		ctx.lineWidth = 2;
-		ctx.stroke();
+		if (f.o.outer) ctx.stroke();
 		ringPath((i) => at(wave, Math.floor((i / 128) * (wave.length - 1))) * swing, 128, radius);
 		ctx.strokeStyle = f.color(0, 1, 12);
 		ctx.lineWidth = 3;
-		ctx.stroke();
+		if (f.o.wave) ctx.stroke();
 		ringPath((i) => -at(wave, Math.floor((i / 128) * (wave.length - 1))) * swing * 0.6, 128, radius * 0.92);
 		ctx.strokeStyle = f.color(2, 0.7);
 		ctx.lineWidth = 2;
-		ctx.stroke();
+		if (f.o.wave) ctx.stroke();
 	}
 };
 
@@ -441,6 +524,12 @@ const orbit: Look = {
 const pulse: Look = {
 	id: 'pulse',
 	label: 'Pulse',
+	options: [
+		range('travel', 'Travel speed', 1, 0.4, 2.5, 0.05),
+		range('thickness', 'Thickness', 1, 0.4, 2.5, 0.05),
+		toggle('glow', 'Glow', true),
+		toggle('idle', 'Rings without a beat', true),
+	],
 	cover: true,
 	create: () => ({ rings: [] as { age: number; strength: number }[], next: 0 }),
 	draw(f, state: { rings: { age: number; strength: number }[]; next: number }) {
@@ -449,7 +538,7 @@ const pulse: Look = {
 		const cy = h / 2;
 		const reach = Math.hypot(w, h) / 2;
 		// Without a beat to find, they go out on their own so the screen isn't empty.
-		if (hit || (playing && beat < 0.05 && t - state.next > 1.4)) {
+		if (hit || (f.o.idle && playing && beat < 0.05 && t - state.next > 1.4)) {
 			state.rings.push({ age: 0, strength: 0.5 + bass * 0.5 });
 			state.next = t;
 		}
@@ -458,16 +547,16 @@ const pulse: Look = {
 		glow.addColorStop(0, f.color(0, 0.22 + beat * 0.35));
 		glow.addColorStop(1, f.color(0, 0));
 		ctx.fillStyle = glow;
-		ctx.fillRect(0, 0, w, h);
+		if (f.o.glow) ctx.fillRect(0, 0, w, h);
 		ctx.globalCompositeOperation = 'lighter';
 		for (const ring of state.rings) {
-			ring.age += dt * 0.45;
+			ring.age += dt * 0.45 * f.o.travel;
 			const eased = 1 - (1 - ring.age) ** 3;
 			const radius = Math.min(w, h) * 0.17 + eased * reach;
 			ctx.beginPath();
 			ctx.arc(cx, cy, radius, 0, Math.PI * 2);
 			ctx.strokeStyle = f.blend(ring.age, (1 - ring.age) * 0.9 * ring.strength, 8);
-			ctx.lineWidth = 2 + (1 - ring.age) * 9 * ring.strength;
+			ctx.lineWidth = (2 + (1 - ring.age) * 9 * ring.strength) * f.o.thickness;
 			ctx.stroke();
 		}
 	}
@@ -479,6 +568,12 @@ type Spark = { x: number; y: number; vx: number; vy: number; life: number; size:
 const sparks: Look = {
 	id: 'sparks',
 	label: 'Sparks',
+	options: [
+		range('amount', 'Amount', 1, 0.3, 2.5, 0.05),
+		range('size', 'Size', 1, 0.5, 2.5, 0.05),
+		range('gravity', 'Gravity', 0, 0, 1.5, 0.05),
+		toggle('burst', 'Burst on the beat', true),
+	],
 	cover: true,
 	trail: 0.84,
 	create: () => ({ list: [] as Spark[] }),
@@ -497,16 +592,17 @@ const sparks: Look = {
 					vx: Math.cos(angle) * v,
 					vy: Math.sin(angle) * v,
 					life: 1,
-					size: 1.5 + Math.random() * 3,
+					size: (1.5 + Math.random() * 3) * f.o.size,
 					color: Math.random() * 3
 				});
 			}
 		};
-		if (playing) make(Math.round(1 + treble * 7), base * (0.25 + bass * 0.4));
-		if (hit) make(40, base * 0.9);
+		if (playing) make(Math.round((1 + treble * 7) * f.o.amount), base * (0.25 + bass * 0.4));
+		if (hit && f.o.burst) make(Math.round(40 * f.o.amount), base * 0.9);
 		const frames = Math.min(4, dt * 60);
 		for (const spark of state.list) {
 			spark.x += spark.vx * dt;
+			spark.vy += base * f.o.gravity * dt;
 			spark.y += spark.vy * dt;
 			spark.vx *= 0.985 ** frames;
 			spark.vy *= 0.985 ** frames;
@@ -527,29 +623,42 @@ const sparks: Look = {
 const matrix: Look = {
 	id: 'matrix',
 	label: 'Matrix',
+	options: [
+		range('columns', 'Columns', 32, 8, 64, 4),
+		range('rows', 'Rows', 16, 6, 28, 1),
+		range('fill', 'Cell size', 0.62, 0.3, 1, 0.02),
+		toggle('round', 'Round', false),
+		toggle('caps', 'Caps', true),
+		toggle('unlit', 'Unlit cells', true),
+	],
+	rotatable: true,
 	cover: false,
 	draw(f) {
 		const { ctx, w, h, bands, peaks } = f;
-		const columns = 32;
+		const columns = f.o.columns;
 		const margin = Math.max(24, w * 0.08);
 		const top = h * 0.14;
 		const bottom = h * 0.82;
-		const rows = 16;
+		const rows = f.o.rows;
 		const cellW = (w - margin * 2) / columns;
 		const cellH = (bottom - top) / rows;
-		const size = Math.min(cellW, cellH) * 0.62;
+		const size = Math.min(cellW, cellH) * f.o.fill;
 		for (let c = 0; c < columns; c++) {
-			const level = (at(bands, c * 2) + at(bands, c * 2 + 1)) / 2;
-			const cap = (at(peaks, c * 2) + at(peaks, c * 2 + 1)) / 2;
+			const level = slice(bands, c, columns);
+			const cap = slice(peaks, c, columns);
 			const lit = Math.round(level * rows);
 			const capRow = Math.round(cap * rows);
 			for (let r = 0; r < rows; r++) {
 				const x = margin + c * cellW + (cellW - size) / 2;
 				const y = bottom - (r + 1) * cellH + (cellH - size) / 2;
 				if (r < lit) ctx.fillStyle = f.blend(r / rows, 0.95);
-				else if (r === capRow - 1 && capRow > lit) ctx.fillStyle = 'rgba(255,255,255,0.8)';
-				else ctx.fillStyle = 'rgba(255,255,255,0.06)';
-				ctx.fillRect(x, y, size, size);
+				else if (f.o.caps && r === capRow - 1 && capRow > lit) ctx.fillStyle = 'rgba(255,255,255,0.8)';
+				else ctx.fillStyle = f.o.unlit ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0)';
+				if (f.o.round) {
+					ctx.beginPath();
+					ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
+					ctx.fill();
+				} else ctx.fillRect(x, y, size, size);
 			}
 		}
 	}
@@ -559,19 +668,25 @@ const matrix: Look = {
 const aurora: Look = {
 	id: 'aurora',
 	label: 'Aurora',
+	options: [
+		range('ribbons', 'Ribbons', 5, 2, 8, 1),
+		range('height', 'Height', 1, 0.5, 2, 0.05),
+		range('wave', 'Waviness', 1, 0, 2.2, 0.05),
+	],
+	rotatable: true,
 	cover: false,
 	draw(f) {
 		const { ctx, w, h, bands, bass, t } = f;
 		ctx.globalCompositeOperation = 'lighter';
-		const ribbons = 5;
+		const ribbons = f.o.ribbons;
 		for (let r = 0; r < ribbons; r++) {
 			const part = r / (ribbons - 1);
-			const level = at(bands, 2 + r * 10);
+			const level = slice(bands, r, ribbons);
 			const baseline = h * (0.3 + part * 0.35);
-			const height = h * (0.1 + level * 0.28 + bass * 0.08);
+			const height = h * (0.1 + level * 0.28 + bass * 0.08) * f.o.height;
 			const points = Array.from({ length: 40 }, (_, i) => {
 				const x = (i / 39) * w;
-				const y = baseline + Math.sin(x / w * 6 + t * (0.5 + r * 0.17) + r) * h * 0.08 + Math.sin(x / w * 11 - t * 0.7 + r * 2) * h * 0.04 * (1 + level * 2);
+				const y = baseline + Math.sin(x / w * 6 + t * (0.5 + r * 0.17) + r) * h * 0.08 * f.o.wave + Math.sin(x / w * 11 - t * 0.7 + r * 2) * h * 0.04 * f.o.wave * (1 + level * 2);
 				return { x, y };
 			});
 			ctx.beginPath();
@@ -592,23 +707,29 @@ const aurora: Look = {
 const bloom: Look = {
 	id: 'bloom',
 	label: 'Bloom',
+	options: [
+		range('petals', 'Petals', 6, 3, 14, 1),
+		range('layers', 'Layers', 2, 1, 3, 1),
+		range('size', 'Size', 1, 0.6, 1.5, 0.05),
+		toggle('spin', 'Spin', true),
+	],
 	cover: true,
 	draw(f) {
 		const { ctx, w, h, bands, bass, beat, t } = f;
 		const cx = w / 2;
 		const cy = h / 2;
-		const base = Math.min(w, h) * 0.5;
-		const petals = 6;
+		const base = Math.min(w, h) * 0.5 * f.o.size;
+		const petals = f.o.petals;
 		ctx.globalCompositeOperation = 'lighter';
 		ctx.lineJoin = 'round';
 		for (let p = 0; p < petals; p++) {
-			const turn = (p / petals) * Math.PI * 2 + t * 0.12 + beat * 0.15;
+			const turn = (p / petals) * Math.PI * 2 + (f.o.spin ? t * 0.12 : 0) + beat * 0.15;
 			ctx.save();
 			ctx.translate(cx, cy);
 			ctx.rotate(turn);
 			// One petal: its edge follows the bands out and back, so each is the sound's shape.
-			for (let layer = 0; layer < 2; layer++) {
-				const scale = layer === 0 ? 1 : 0.62;
+			for (let layer = 0; layer < f.o.layers; layer++) {
+				const scale = 1 - layer * 0.38;
 				ctx.beginPath();
 				const steps = 24;
 				const point = (i: number, side: number) => {
@@ -646,7 +767,13 @@ const bloom: Look = {
 const tunnel: Look = {
 	id: 'tunnel',
 	label: 'Tunnel',
-	cover: false,
+	options: [
+		range('sides', 'Sides', 6, 3, 8, 1),
+		range('rings', 'Rings', 16, 8, 28, 1),
+		range('thickness', 'Thickness', 1, 0.4, 3, 0.05),
+		toggle('spin', 'Spin', true),
+	],
+	cover: true,
 	create: () => ({ offset: 0 }),
 	draw(f, state: { offset: number }) {
 		const { ctx, w, h, dt, bass, beat, t } = f;
@@ -656,12 +783,12 @@ const tunnel: Look = {
 		state.offset = (state.offset + dt * (0.1 + bass * 0.55 + beat * 0.25)) % 1;
 		ctx.globalCompositeOperation = 'lighter';
 		ctx.lineJoin = 'round';
-		const rings = 16;
+		const rings = f.o.rings;
 		for (let i = 0; i < rings; i++) {
 			const z = (i / rings + state.offset) % 1;
 			const radius = z * z * reach * 1.05;
-			const sides = 6;
-			const turn = t * 0.2 + z * (0.6 + bass * 1.4);
+			const sides = f.o.sides;
+			const turn = (f.o.spin ? t * 0.2 : 0) + z * (0.6 + bass * 1.4);
 			ctx.beginPath();
 			for (let k = 0; k <= sides; k++) {
 				const angle = turn + (k / sides) * Math.PI * 2;
@@ -671,7 +798,7 @@ const tunnel: Look = {
 				else ctx.lineTo(x, y);
 			}
 			ctx.strokeStyle = f.blend(z, Math.min(1, z * 1.6) * (0.5 + beat * 0.4), 6);
-			ctx.lineWidth = 1 + z * (3 + bass * 5);
+			ctx.lineWidth = (1 + z * (3 + bass * 5)) * f.o.thickness;
 			ctx.stroke();
 		}
 	}
@@ -683,7 +810,12 @@ type Star = { a: number; r: number; speed: number; color: number };
 const warp: Look = {
 	id: 'warp',
 	label: 'Warp',
-	cover: false,
+	options: [
+		range('stars', 'Stars', 260, 80, 500, 20),
+		range('streak', 'Streak length', 1, 0.3, 2.2, 0.05),
+		range('size', 'Size', 1, 0.5, 2.5, 0.05),
+	],
+	cover: true,
 	trail: 0.55,
 	create: () => ({ stars: [] as Star[] }),
 	draw(f, state: { stars: Star[] }) {
@@ -691,7 +823,8 @@ const warp: Look = {
 		const cx = w / 2;
 		const cy = h / 2;
 		const reach = Math.hypot(w, h) / 2;
-		while (state.stars.length < 260) {
+		if (state.stars.length > f.o.stars) state.stars.length = f.o.stars;
+		while (state.stars.length < f.o.stars) {
 			state.stars.push({ a: Math.random() * Math.PI * 2, r: Math.random() * reach * 0.5, speed: 0.3 + Math.random() * 0.9, color: Math.random() });
 		}
 		const boost = 0.25 + bass * 2.2 + beat * 1.5;
@@ -705,9 +838,9 @@ const warp: Look = {
 				star.a = Math.random() * Math.PI * 2;
 				continue;
 			}
-			const from = before * (1 - Math.min(0.5, 0.1 + boost * 0.08));
+			const from = before * (1 - Math.min(0.9, (0.1 + boost * 0.08) * f.o.streak));
 			ctx.strokeStyle = f.blend(star.color, Math.min(1, 0.25 + star.r / reach), 12);
-			ctx.lineWidth = 1 + (star.r / reach) * (2 + treble * 3);
+			ctx.lineWidth = (1 + (star.r / reach) * (2 + treble * 3)) * f.o.size;
 			ctx.beginPath();
 			ctx.moveTo(cx + Math.cos(star.a) * from, cy + Math.sin(star.a) * from);
 			ctx.lineTo(cx + Math.cos(star.a) * star.r, cy + Math.sin(star.a) * star.r);
@@ -720,16 +853,25 @@ const warp: Look = {
 const helix: Look = {
 	id: 'helix',
 	label: 'Helix',
+	options: [
+		range('rungs', 'Rungs', 56, 20, 100, 2),
+		range('twists', 'Twists', 2, 1, 8, 0.5),
+		range('height', 'Height', 1, 0.5, 1.6, 0.05),
+		range('thickness', 'Strand thickness', 3, 1, 8, 0.5),
+		toggle('strands', 'Strands', true),
+		toggle('dots', 'Dots', true),
+	],
+	rotatable: true,
 	cover: false,
 	draw(f) {
 		const { ctx, w, h, bands, bass, t } = f;
 		const margin = Math.max(24, w * 0.06);
-		const rungs = 56;
-		const amplitude = h * (0.2 + bass * 0.12);
+		const rungs = f.o.rungs;
+		const amplitude = h * (0.2 + bass * 0.12) * f.o.height;
 		const mid = h / 2;
 		ctx.globalCompositeOperation = 'lighter';
 		ctx.lineCap = 'round';
-		const phase = (x: number) => (x / w) * Math.PI * 4 + t * 1.6;
+		const phase = (x: number) => (x / w) * Math.PI * 2 * f.o.twists + t * 1.6;
 		const strand = (sign: number) => {
 			ctx.beginPath();
 			for (let i = 0; i <= 120; i++) {
@@ -739,13 +881,13 @@ const helix: Look = {
 				else ctx.lineTo(x, y);
 			}
 			ctx.strokeStyle = across(ctx, f, margin, w - margin, 0.8, 8);
-			ctx.lineWidth = 3;
+			ctx.lineWidth = f.o.thickness;
 			ctx.stroke();
 		};
 		for (let i = 0; i < rungs; i++) {
 			const x = margin + (i / (rungs - 1)) * (w - margin * 2);
 			const depth = Math.cos(phase(x));
-			const level = at(bands, Math.floor((i / rungs) * BANDS));
+			const level = slice(bands, i, rungs);
 			const y1 = mid + Math.sin(phase(x)) * amplitude;
 			const y2 = mid - Math.sin(phase(x)) * amplitude;
 			ctx.strokeStyle = f.blend(i / rungs, 0.15 + level * 0.7);
@@ -754,15 +896,17 @@ const helix: Look = {
 			ctx.moveTo(x, y1);
 			ctx.lineTo(x, y2);
 			ctx.stroke();
-			for (const y of [y1, y2]) {
+			for (const y of f.o.dots ? [y1, y2] : []) {
 				ctx.fillStyle = f.blend(i / rungs, 0.9, 14);
 				ctx.beginPath();
 				ctx.arc(x, y, 2.5 + (depth + 1) * 2 + level * 3, 0, Math.PI * 2);
 				ctx.fill();
 			}
 		}
-		strand(1);
-		strand(-1);
+		if (f.o.strands) {
+			strand(1);
+			strand(-1);
+		}
 	}
 };
 
@@ -770,13 +914,18 @@ const helix: Look = {
 const spectrogram: Look = {
 	id: 'spectrogram',
 	label: 'Spectrogram',
+	options: [
+		range('scroll', 'Scroll speed', 3, 1, 6, 1),
+		range('contrast', 'Contrast', 2.6, 1, 4, 0.1),
+		toggle('frame', 'Frame', true),
+	],
 	cover: false,
 	create: () => ({ strip: null as HTMLCanvasElement | null, skip: 0 }),
 	draw(f, state: { strip: HTMLCanvasElement | null; skip: number }) {
 		const { ctx, w, h, bands } = f;
 		const margin = Math.max(20, w * 0.04);
 		const area = { x: margin, y: h * 0.12, w: w - margin * 2, h: h * 0.7 };
-		const step = 3;
+		const step = f.o.scroll;
 		if (!state.strip || state.strip.width !== Math.round(area.w) || state.strip.height !== Math.round(area.h)) {
 			state.strip = document.createElement('canvas');
 			state.strip.width = Math.max(1, Math.round(area.w));
@@ -793,7 +942,7 @@ const spectrogram: Look = {
 			const row = strip.height / BANDS;
 			for (let i = 0; i < BANDS; i++) {
 				// Raised to a power so the quiet parts stay dark and the loud ones stand out.
-				const level = at(bands, i) ** 2.6;
+				const level = at(bands, i) ** f.o.contrast;
 				sctx.fillStyle = level < 0.03 ? 'rgba(0,0,0,0)' : f.blend(level, 0.1 + level * 0.9, level * 12);
 				sctx.clearRect(strip.width - step, strip.height - (i + 1) * row, step, row + 1);
 				sctx.fillRect(strip.width - step, strip.height - (i + 1) * row, step, row + 1);
@@ -801,7 +950,7 @@ const spectrogram: Look = {
 		}
 		ctx.drawImage(strip, area.x, area.y);
 		ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-		ctx.strokeRect(area.x + 0.5, area.y + 0.5, area.w - 1, area.h - 1);
+		if (f.o.frame) ctx.strokeRect(area.x + 0.5, area.y + 0.5, area.w - 1, area.h - 1);
 	}
 };
 
@@ -809,15 +958,22 @@ const spectrogram: Look = {
 const synthwave: Look = {
 	id: 'synthwave',
 	label: 'Synthwave',
+	options: [
+		range('horizon', 'Horizon', 0.52, 0.35, 0.7, 0.01),
+		range('lines', 'Floor lines', 12, 6, 20, 1),
+		toggle('sun', 'Sun', true),
+		toggle('mountains', 'Mountains', true),
+		toggle('grid', 'Floor grid', true),
+	],
 	cover: false,
 	create: () => ({ offset: 0 }),
 	draw(f, state: { offset: number }) {
 		const { ctx, w, h, bands, bass, beat, dt } = f;
-		const horizon = h * 0.52;
+		const horizon = h * f.o.horizon;
 		const cx = w / 2;
 		state.offset = (state.offset + dt * (0.35 + bass * 1.2)) % 1;
 		// The sun, with the dark stripes cut across its lower half.
-		const radius = Math.min(w, h) * (0.2 + bass * 0.03 + beat * 0.02);
+		const radius = f.o.sun ? Math.min(w, h) * (0.2 + bass * 0.03 + beat * 0.02) : 0;
 		const sun = ctx.createLinearGradient(0, horizon - radius, 0, horizon);
 		sun.addColorStop(0, f.color(1, 0.95, 10));
 		sun.addColorStop(1, f.color(0, 0.95, 4));
@@ -843,7 +999,7 @@ const synthwave: Look = {
 			const x = (i / count) * w;
 			const side = Math.abs(i / count - 0.5) * 2;
 			const level = at(bands, Math.min(BANDS - 1, Math.floor(side * 40)));
-			ctx.lineTo(x, horizon - level * h * 0.28 * (0.25 + side * 0.9));
+			ctx.lineTo(x, horizon - (f.o.mountains ? level * h * 0.28 * (0.25 + side * 0.9) : 0));
 		}
 		ctx.lineTo(w, horizon);
 		ctx.closePath();
@@ -856,14 +1012,14 @@ const synthwave: Look = {
 		ctx.globalCompositeOperation = 'lighter';
 		ctx.strokeStyle = f.color(1, 0.55, 6);
 		ctx.lineWidth = 1.5;
-		for (let i = -14; i <= 14; i++) {
+		for (let i = -14; i <= 14 && f.o.grid; i++) {
 			ctx.beginPath();
 			ctx.moveTo(cx + i * 12, horizon);
 			ctx.lineTo(cx + i * w * 0.16, h);
 			ctx.stroke();
 		}
-		for (let i = 0; i < 12; i++) {
-			const z = (i / 12 + state.offset / 12) % 1;
+		for (let i = 0; i < f.o.lines && f.o.grid; i++) {
+			const z = (i / f.o.lines + state.offset / f.o.lines) % 1;
 			const y = horizon + (z * z) * (h - horizon);
 			ctx.strokeStyle = f.color(0, 0.15 + z * 0.55 + beat * 0.2, 6);
 			ctx.beginPath();
@@ -878,17 +1034,22 @@ const synthwave: Look = {
 const blobs: Look = {
 	id: 'blobs',
 	label: 'Blobs',
-	cover: false,
+	options: [
+		range('count', 'Blobs', 7, 3, 12, 1),
+		range('size', 'Size', 1, 0.5, 2, 0.05),
+		range('drift', 'Drift', 1, 0.2, 2.5, 0.05),
+	],
+	cover: true,
 	draw(f) {
 		const { ctx, w, h, bands, t, beat } = f;
 		const base = Math.min(w, h);
 		ctx.globalCompositeOperation = 'lighter';
-		const count = 7;
+		const count = f.o.count;
 		for (let i = 0; i < count; i++) {
-			const level = at(bands, 2 + i * 8);
-			const x = w / 2 + Math.sin(t * (0.3 + i * 0.07) + i * 1.9) * w * 0.32;
-			const y = h / 2 + Math.cos(t * (0.4 + i * 0.05) + i * 2.4) * h * 0.28;
-			const radius = base * (0.12 + level * 0.2 + beat * 0.03);
+			const level = slice(bands, i, count);
+			const x = w / 2 + Math.sin(t * f.o.drift * (0.3 + i * 0.07) + i * 1.9) * w * 0.32;
+			const y = h / 2 + Math.cos(t * f.o.drift * (0.4 + i * 0.05) + i * 2.4) * h * 0.28;
+			const radius = base * (0.12 + level * 0.2 + beat * 0.03) * f.o.size;
 			const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
 			gradient.addColorStop(0, f.color(i, 0.75 + level * 0.25, 6));
 			gradient.addColorStop(0.55, f.color(i, 0.3, 0));
@@ -905,19 +1066,24 @@ const blobs: Look = {
 const sunburst: Look = {
 	id: 'sunburst',
 	label: 'Sunburst',
+	options: [
+		range('rays', 'Rays', 64, 16, 128, 8),
+		range('length', 'Length', 1, 0.5, 1.6, 0.05),
+		toggle('spin', 'Spin', true),
+	],
 	cover: true,
 	draw(f) {
 		const { ctx, w, h, bands, t, beat } = f;
 		const cx = w / 2;
 		const cy = h / 2;
 		const reach = Math.hypot(w, h) / 2;
-		const rays = 64;
+		const rays = f.o.rays;
 		ctx.globalCompositeOperation = 'lighter';
 		for (let i = 0; i < rays; i++) {
 			const half = i < rays / 2 ? i : rays - 1 - i;
-			const level = at(bands, Math.min(BANDS - 1, half * 2));
-			const angle = (i / rays) * Math.PI * 2 + t * 0.07;
-			const length = Math.min(w, h) * 0.22 + level * reach * 0.7;
+			const level = slice(bands, half, rays / 2);
+			const angle = (i / rays) * Math.PI * 2 + (f.o.spin ? t * 0.07 : 0);
+			const length = Math.min(w, h) * 0.22 + level * reach * 0.7 * f.o.length;
 			const spread = (Math.PI / rays) * 0.55;
 			const gradient = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.2, cx, cy, length);
 			gradient.addColorStop(0, f.blend(i / rays, 0.5 + beat * 0.3, 6));
@@ -936,30 +1102,41 @@ const sunburst: Look = {
 const lasers: Look = {
 	id: 'lasers',
 	label: 'Lasers',
-	cover: false,
+	options: [
+		range('beams', 'Beams', 18, 6, 40, 2),
+		range('spread', 'Spread', 1.05, 0.4, 1.6, 0.05),
+		range('width', 'Width', 1, 0.4, 3, 0.05),
+		toggle('sweep', 'Sweep', true),
+		choice('origin', 'From', 'bottom', [['bottom', 'The bottom'], ['top', 'The top'], ['center', 'The middle']]),
+	],
+	cover: true,
 	trail: 0.7,
 	draw(f) {
 		const { ctx, w, h, bands, bass, t } = f;
-		const beams = 18;
-		const source = { x: w / 2, y: h * 0.98 };
+		const beams = f.o.beams;
+		const source = { x: w / 2, y: f.o.origin === 'top' ? h * 0.02 : f.o.origin === 'center' ? h / 2 : h * 0.98 };
+		const down = f.o.origin === 'top' ? 1 : -1;
 		ctx.globalCompositeOperation = 'lighter';
 		ctx.lineCap = 'round';
-		const sweep = Math.sin(t * 0.7) * 0.25;
+		const sweep = f.o.sweep ? Math.sin(t * 0.7) * 0.25 : 0;
 		for (let i = 0; i < beams; i++) {
-			const level = at(bands, 1 + i * 3);
+			const level = slice(bands, i, beams);
 			const spread = ((i / (beams - 1)) - 0.5) * 2;
-			const angle = -Math.PI / 2 + spread * 1.05 + sweep * (i % 2 ? 1 : -1);
+			const angle =
+				f.o.origin === 'center'
+					? (i / beams) * Math.PI * 2 + sweep
+					: down * (Math.PI / 2) + spread * f.o.spread + sweep * (i % 2 ? 1 : -1);
 			const length = Math.hypot(w, h) * (0.35 + level * 0.65);
 			const x = source.x + Math.cos(angle) * length;
 			const y = source.y + Math.sin(angle) * length;
 			ctx.strokeStyle = f.blend(i / (beams - 1), 0.12 + level * 0.3);
-			ctx.lineWidth = 10 + bass * 10;
+			ctx.lineWidth = (10 + bass * 10) * f.o.width;
 			ctx.beginPath();
 			ctx.moveTo(source.x, source.y);
 			ctx.lineTo(x, y);
 			ctx.stroke();
 			ctx.strokeStyle = f.blend(i / (beams - 1), 0.5 + level * 0.5, 14);
-			ctx.lineWidth = 2;
+			ctx.lineWidth = 2 * f.o.width;
 			ctx.stroke();
 		}
 	}
@@ -971,14 +1148,20 @@ type Drop = { y: number; speed: number; length: number };
 const rain: Look = {
 	id: 'rain',
 	label: 'Rain',
-	cover: false,
+	options: [
+		range('columns', 'Columns', 48, 16, 96, 4),
+		range('length', 'Streak length', 1, 0.4, 2.2, 0.05),
+		range('thickness', 'Thickness', 1, 0.4, 3, 0.05),
+		toggle('heads', 'Bright tips', true),
+	],
+	cover: true,
 	trail: 0.6,
 	create: () => ({ drops: [] as Drop[] }),
 	draw(f, state: { drops: Drop[] }) {
 		const { ctx, w, h, bands, dt, beat } = f;
-		const columns = 48;
-		if (state.drops.length === 0) {
-			for (let c = 0; c < columns; c++) state.drops.push({ y: Math.random() * h, speed: 0.4 + Math.random() * 0.8, length: 50 + Math.random() * 110 });
+		const columns = f.o.columns;
+		while (state.drops.length < columns) {
+			state.drops.push({ y: Math.random() * h, speed: 0.4 + Math.random() * 0.8, length: 50 + Math.random() * 110 });
 		}
 		const margin = Math.max(16, w * 0.03);
 		const step = (w - margin * 2) / columns;
@@ -986,26 +1169,26 @@ const rain: Look = {
 		ctx.lineCap = 'round';
 		for (let c = 0; c < columns; c++) {
 			const drop = state.drops[c]!;
-			const level = at(bands, Math.floor((c / columns) * 48));
+			const level = slice(bands, c, columns);
 			drop.y += drop.speed * h * (0.25 + level * 1.1 + beat * 0.4) * dt;
-			if (drop.y - drop.length > h) {
+			if (drop.y - drop.length * f.o.length > h) {
 				drop.y = -10;
 				drop.speed = 0.4 + Math.random() * 0.8;
 				drop.length = 50 + Math.random() * 110;
 			}
 			const x = margin + c * step + step / 2;
-			const gradient = ctx.createLinearGradient(0, drop.y - drop.length, 0, drop.y);
+			const gradient = ctx.createLinearGradient(0, drop.y - drop.length * f.o.length, 0, drop.y);
 			gradient.addColorStop(0, f.blend(c / columns, 0));
 			gradient.addColorStop(1, f.blend(c / columns, 0.4 + level * 0.6, 14));
 			ctx.strokeStyle = gradient;
-			ctx.lineWidth = 2 + level * 3;
+			ctx.lineWidth = (2 + level * 3) * f.o.thickness;
 			ctx.beginPath();
-			ctx.moveTo(x, drop.y - drop.length);
+			ctx.moveTo(x, drop.y - drop.length * f.o.length);
 			ctx.lineTo(x, drop.y);
 			ctx.stroke();
 			ctx.fillStyle = 'rgba(255,255,255,0.85)';
 			ctx.beginPath();
-			ctx.arc(x, drop.y, 1.5 + level * 2, 0, Math.PI * 2);
+			ctx.arc(x, drop.y, f.o.heads ? 1.5 + level * 2 : 0, 0, Math.PI * 2);
 			ctx.fill();
 		}
 	}
@@ -1017,7 +1200,13 @@ type Ember = { x: number; y: number; vx: number; vy: number; life: number; color
 const fireworks: Look = {
 	id: 'fireworks',
 	label: 'Fireworks',
-	cover: false,
+	options: [
+		range('size', 'Burst size', 46, 20, 120, 2),
+		range('interval', 'Bursts every', 1.6, 0.6, 4, 0.1),
+		range('gravity', 'Gravity', 0.22, 0, 1, 0.02),
+		toggle('idle', 'Bursts without a beat', true),
+	],
+	cover: true,
 	trail: 0.82,
 	create: () => ({ list: [] as Ember[], next: 0 }),
 	draw(f, state: { list: Ember[]; next: number }) {
@@ -1027,20 +1216,20 @@ const fireworks: Look = {
 			const x = w * (0.15 + Math.random() * 0.7);
 			const y = h * (0.15 + Math.random() * 0.4);
 			const color = Math.random();
-			const count = 46 + Math.round(bass * 30);
+			const count = Math.round(f.o.size + bass * 30);
 			for (let i = 0; i < count && state.list.length < 700; i++) {
 				const angle = (i / count) * Math.PI * 2 + Math.random() * 0.2;
 				const speed = base * (0.22 + Math.random() * 0.3);
 				state.list.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: 1, color: (color + Math.random() * 0.25) % 1, size: 1.5 + Math.random() * 2 });
 			}
 		};
-		if (hit || (playing && t - state.next > 1.6)) {
+		if (hit || (f.o.idle && playing && t - state.next > f.o.interval)) {
 			burst();
 			state.next = t;
 		}
 		const frames = Math.min(4, dt * 60);
 		for (const ember of state.list) {
-			ember.vy += base * 0.22 * dt;
+			ember.vy += base * f.o.gravity * dt;
 			ember.vx *= 0.985 ** frames;
 			ember.vy *= 0.99 ** frames;
 			ember.x += ember.vx * dt;
@@ -1062,7 +1251,14 @@ const fireworks: Look = {
 const fountain: Look = {
 	id: 'fountain',
 	label: 'Fountain',
-	cover: false,
+	options: [
+		range('amount', 'Amount', 1, 0.3, 2.5, 0.05),
+		range('height', 'Height', 1, 0.5, 1.6, 0.05),
+		range('spread', 'Spread', 1, 0.3, 2.5, 0.05),
+		range('size', 'Drop size', 1, 0.5, 2.5, 0.05),
+		choice('origin', 'From', 'center', [['center', 'The middle'], ['sides', 'Both sides']]),
+	],
+	cover: true,
 	trail: 0.78,
 	create: () => ({ list: [] as Ember[] }),
 	draw(f, state: { list: Ember[] }) {
@@ -1072,17 +1268,17 @@ const fountain: Look = {
 			for (let i = 0; i < count && state.list.length < 520; i++) {
 				const spread = (Math.random() - 0.5) * 2;
 				state.list.push({
-					x: w / 2 + spread * base * 0.04,
+					x: (f.o.origin === 'sides' ? (Math.random() < 0.5 ? w * 0.25 : w * 0.75) : w / 2) + spread * base * 0.04,
 					y: h * 0.93,
-					vx: spread * base * (0.18 + treble * 0.35),
-					vy: -base * (0.75 + bass * 0.9 + beat * 0.4) * (0.65 + Math.random() * 0.5),
+					vx: spread * base * (0.18 + treble * 0.35) * f.o.spread,
+					vy: -base * (0.75 + bass * 0.9 + beat * 0.4) * f.o.height * (0.65 + Math.random() * 0.5),
 					life: 1,
 					color: Math.random(),
-					size: 2 + Math.random() * 3
+					size: (2 + Math.random() * 3) * f.o.size
 				});
 			}
 		};
-		if (playing) make(Math.round(2 + bass * 9 + beat * 14));
+		if (playing) make(Math.round((2 + bass * 9 + beat * 14) * f.o.amount));
 		for (const drop of state.list) {
 			drop.vy += base * 1.15 * dt;
 			drop.x += drop.vx * dt;
@@ -1104,20 +1300,26 @@ const fountain: Look = {
 const radar: Look = {
 	id: 'radar',
 	label: 'Radar',
+	options: [
+		range('size', 'Size', 1, 0.6, 1.4, 0.05),
+		toggle('grid', 'Grid', true),
+		toggle('sweep', 'Sweep', true),
+		toggle('fill', 'Fill', true),
+	],
 	cover: false,
 	draw(f) {
 		const { ctx, w, h, bands, t, beat } = f;
 		const cx = w / 2;
 		const cy = h / 2 - h * 0.02;
-		const radius = Math.min(w, h) * 0.4;
+		const radius = Math.min(w, h) * 0.4 * f.o.size;
 		ctx.lineWidth = 1;
-		for (let i = 1; i <= 4; i++) {
+		for (let i = 1; i <= 4 && f.o.grid; i++) {
 			ctx.strokeStyle = `rgba(255,255,255,${0.07 + (i === 4 ? 0.06 : 0)})`;
 			ctx.beginPath();
 			ctx.arc(cx, cy, (radius * i) / 4, 0, Math.PI * 2);
 			ctx.stroke();
 		}
-		for (let i = 0; i < 12; i++) {
+		for (let i = 0; i < 12 && f.o.grid; i++) {
 			const angle = (i / 12) * Math.PI * 2;
 			ctx.strokeStyle = 'rgba(255,255,255,0.06)';
 			ctx.beginPath();
@@ -1128,7 +1330,7 @@ const radar: Look = {
 		ctx.globalCompositeOperation = 'lighter';
 		// The sweep: a wedge fading out behind the line.
 		const sweep = t * 1.3;
-		for (let i = 0; i < 18; i++) {
+		for (let i = 0; i < 18 && f.o.sweep; i++) {
 			ctx.fillStyle = f.color(1, 0.22 * (1 - i / 18), 6);
 			ctx.beginPath();
 			ctx.moveTo(cx, cy);
@@ -1141,7 +1343,7 @@ const radar: Look = {
 		ctx.beginPath();
 		ctx.moveTo(cx, cy);
 		ctx.lineTo(cx + Math.cos(sweep) * radius, cy + Math.sin(sweep) * radius);
-		ctx.stroke();
+		if (f.o.sweep) ctx.stroke();
 		// The sound: a closed shape, mirrored so it has no seam.
 		const count = BANDS * 2;
 		ctx.beginPath();
@@ -1156,7 +1358,7 @@ const radar: Look = {
 		}
 		ctx.closePath();
 		ctx.fillStyle = f.color(0, 0.22, 2);
-		ctx.fill();
+		if (f.o.fill) ctx.fill();
 		ctx.strokeStyle = f.color(0, 0.95, 12);
 		ctx.lineWidth = 2;
 		ctx.stroke();
@@ -1176,11 +1378,18 @@ function jag(from: { x: number; y: number }, to: { x: number; y: number }, offse
 const lightning: Look = {
 	id: 'lightning',
 	label: 'Lightning',
-	cover: false,
+	options: [
+		range('interval', 'Bolt every', 2.2, 0.8, 5, 0.1),
+		range('thickness', 'Thickness', 1, 0.4, 3, 0.05),
+		toggle('branches', 'Branches', true),
+		toggle('flash', 'Sky flash', true),
+		toggle('idle', 'Bolts without a beat', true),
+	],
+	cover: true,
 	create: () => ({ bolts: [] as Bolt[], next: 0 }),
 	draw(f, state: { bolts: Bolt[]; next: number }) {
 		const { ctx, w, h, dt, hit, t, playing, beat, bass } = f;
-		if (hit || (playing && t - state.next > 2.2)) {
+		if (hit || (f.o.idle && playing && t - state.next > f.o.interval)) {
 			const x = w * (0.2 + Math.random() * 0.6);
 			const end = { x: x + (Math.random() - 0.5) * w * 0.3, y: h * 0.86 };
 			const points = jag({ x, y: 0 }, end, w * 0.22);
@@ -1193,7 +1402,7 @@ const lightning: Look = {
 		sky.addColorStop(0, f.color(1, 0.12 + beat * 0.3 + bass * 0.1));
 		sky.addColorStop(1, f.color(1, 0));
 		ctx.fillStyle = sky;
-		ctx.fillRect(0, 0, w, h);
+		if (f.o.flash) ctx.fillRect(0, 0, w, h);
 		ctx.globalCompositeOperation = 'lighter';
 		ctx.lineJoin = 'round';
 		state.bolts = state.bolts.filter((bolt) => bolt.age < 1);
@@ -1201,13 +1410,14 @@ const lightning: Look = {
 			bolt.age += dt * 2.6;
 			const alpha = Math.max(0, 1 - bolt.age);
 			for (const [line, width] of [[bolt.points, 1], [bolt.branch, 0.6]] as const) {
+				if (!f.o.branches && width < 1) continue;
 				ctx.beginPath();
 				line.forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
 				ctx.strokeStyle = f.color(0, alpha * 0.3);
-				ctx.lineWidth = 14 * width;
+				ctx.lineWidth = 14 * width * f.o.thickness;
 				ctx.stroke();
 				ctx.strokeStyle = f.color(1, alpha, 25);
-				ctx.lineWidth = 2.5 * width;
+				ctx.lineWidth = 2.5 * width * f.o.thickness;
 				ctx.stroke();
 			}
 		}
@@ -1218,28 +1428,38 @@ const lightning: Look = {
 const loudness: Look = {
 	id: 'loudness',
 	label: 'Loudness',
+	options: [
+		range('bars', 'Bars', 110, 40, 160, 5),
+		range('gap', 'Gap', 0.38, 0.05, 0.7, 0.01),
+		range('height', 'Height', 1, 0.5, 1.6, 0.05),
+		range('scroll', 'Slowness', 3, 1, 8, 1),
+		toggle('mirror', 'Mirrored', true),
+		toggle('marker', 'Present marker', true),
+	],
+	rotatable: true,
 	cover: false,
-	create: () => ({ history: new Float32Array(110), skip: 0 }),
+	create: () => ({ history: new Float32Array(160), skip: 0 }),
 	draw(f, state: { history: Float32Array; skip: number }) {
 		const { ctx, w, h, bass, mid, treble } = f;
-		if (state.skip++ % 3 === 0) {
+		if (state.skip++ % f.o.scroll === 0) {
 			state.history.copyWithin(0, 1);
 			state.history[state.history.length - 1] = clamp(bass * 0.5 + mid * 0.8 + treble * 0.4);
 		}
-		const count = state.history.length;
+		const count = f.o.bars;
+		const offset = state.history.length - count;
 		const margin = Math.max(24, w * 0.06);
 		const step = (w - margin * 2) / count;
-		const width = step * 0.62;
+		const width = step * (1 - f.o.gap);
 		ctx.globalCompositeOperation = 'lighter';
 		for (let i = 0; i < count; i++) {
-			const level = state.history[i]!;
-			const half = 3 + level * h * 0.36;
+			const level = state.history[offset + i] ?? 0;
+			const half = 3 + level * h * 0.36 * f.o.height;
 			ctx.fillStyle = f.blend(i / count, 0.35 + (i / count) * 0.6, 4);
-			roundBar(ctx, margin + i * step + (step - width) / 2, h / 2 - half, width, half * 2);
+			roundBar(ctx, margin + i * step + (step - width) / 2, f.o.mirror ? h / 2 - half : h * 0.75 - half * 2, width, half * 2);
 		}
 		// The present, marked at the right edge.
 		ctx.fillStyle = 'rgba(255,255,255,0.7)';
-		ctx.fillRect(w - margin + 4, h * 0.25, 2, h * 0.5);
+		if (f.o.marker) ctx.fillRect(w - margin + 4, h * 0.25, 2, h * 0.5);
 	}
 };
 
@@ -1247,22 +1467,29 @@ const loudness: Look = {
 const star: Look = {
 	id: 'star',
 	label: 'Star',
+	options: [
+		range('points', 'Points', 28, 8, 64, 2),
+		range('size', 'Size', 1, 0.6, 1.5, 0.05),
+		range('inner', 'Depth', 0.2, 0.05, 0.5, 0.01),
+		range('layers', 'Layers', 2, 1, 2, 1),
+		toggle('spin', 'Spin', true),
+	],
 	cover: false,
 	draw(f) {
 		const { ctx, w, h, bands, t, beat } = f;
 		const cx = w / 2;
 		const cy = h / 2;
-		const base = Math.min(w, h) * 0.5;
-		const points = 28;
+		const base = Math.min(w, h) * 0.5 * f.o.size;
+		const points = f.o.points;
 		ctx.globalCompositeOperation = 'lighter';
 		ctx.lineJoin = 'round';
 		const draw = (scale: number, turn: number, colorIndex: number, alpha: number) => {
 			ctx.beginPath();
 			for (let i = 0; i < points * 2; i++) {
 				const spike = i % 2 === 0;
-				const index = Math.min(BANDS - 1, Math.floor(((i >> 1) < points / 2 ? i >> 1 : points - 1 - (i >> 1)) * 4));
+				const index = Math.min(BANDS - 1, Math.floor(((i >> 1) < points / 2 ? i >> 1 : points - 1 - (i >> 1)) * (56 / (points / 2))));
 				const level = at(bands, index);
-				const r = base * scale * (spike ? 0.28 + level * 0.62 + beat * 0.05 : 0.2);
+				const r = base * scale * (spike ? 0.28 + level * 0.62 + beat * 0.05 : f.o.inner);
 				const angle = turn + (i / (points * 2)) * Math.PI * 2;
 				const x = cx + Math.cos(angle) * r;
 				const y = cy + Math.sin(angle) * r;
@@ -1279,8 +1506,9 @@ const star: Look = {
 			ctx.lineWidth = 1.8;
 			ctx.stroke();
 		};
-		draw(1, t * 0.18, 0, 0.7);
-		draw(0.55, -t * 0.27, 2, 0.8);
+		const spin = f.o.spin ? t : 0;
+		draw(1, spin * 0.18, 0, 0.7);
+		if (f.o.layers >= 2) draw(0.55, -spin * 0.27, 2, 0.8);
 	}
 };
 
@@ -1288,20 +1516,31 @@ const star: Look = {
 const flames: Look = {
 	id: 'flames',
 	label: 'Flames',
+	options: [
+		range('columns', 'Flames', 40, 16, 80, 2),
+		range('height', 'Height', 1, 0.5, 1.5, 0.05),
+		range('sway', 'Sway', 1, 0, 2.5, 0.05),
+		range('layers', 'Layers', 2, 1, 3, 1),
+		choice('edge', 'From', 'bottom', [['bottom', 'The bottom'], ['top', 'The top']]),
+	],
 	cover: false,
 	draw(f) {
 		const { ctx, w, h, bands, t, beat } = f;
-		const count = 40;
+		const count = f.o.columns;
 		const floor = h * 0.95;
+		if (f.o.edge === 'top') {
+			ctx.translate(0, h);
+			ctx.scale(1, -1);
+		}
 		const step = w / count;
 		ctx.globalCompositeOperation = 'lighter';
-		for (let layer = 0; layer < 2; layer++) {
+		for (let layer = 0; layer < f.o.layers; layer++) {
 			for (let i = 0; i < count; i++) {
-				const level = at(bands, Math.floor((i / count) * 52) + layer);
+				const level = slice(bands, i, count);
 				const flicker = Math.sin(t * 9 + i * 1.7 + layer * 2) * 0.08 + Math.sin(t * 5.3 + i * 0.9) * 0.06;
-				const height = h * (0.08 + level * 0.62 + flicker + beat * 0.05) * (layer ? 0.7 : 1);
+				const height = h * (0.08 + level * 0.62 + flicker + beat * 0.05) * f.o.height * (1 - layer * 0.3);
 				const x = i * step + step / 2;
-				const sway = Math.sin(t * 3 + i) * step * 0.4;
+				const sway = Math.sin(t * 3 + i) * step * 0.4 * f.o.sway;
 				const gradient = ctx.createLinearGradient(0, floor, 0, floor - height);
 				gradient.addColorStop(0, f.color(layer ? 1 : 0, 0.75, 0));
 				gradient.addColorStop(0.6, f.color(layer ? 2 : 1, 0.35, 8));
@@ -1324,15 +1563,22 @@ type Node = { x: number; y: number; vx: number; vy: number };
 const network: Look = {
 	id: 'network',
 	label: 'Network',
-	cover: false,
+	options: [
+		range('nodes', 'Points', 52, 20, 120, 2),
+		range('distance', 'Link distance', 1, 0.5, 2, 0.05),
+		range('size', 'Dot size', 1, 0.5, 2.5, 0.05),
+		toggle('lines', 'Links', true),
+	],
+	cover: true,
 	create: () => ({ nodes: [] as Node[] }),
 	draw(f, state: { nodes: Node[] }) {
 		const { ctx, w, h, bands, dt, hit, treble, mid } = f;
 		const base = Math.min(w, h);
-		while (state.nodes.length < 52) {
+		if (state.nodes.length > f.o.nodes) state.nodes.length = f.o.nodes;
+		while (state.nodes.length < f.o.nodes) {
 			state.nodes.push({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * base * 0.1, vy: (Math.random() - 0.5) * base * 0.1 });
 		}
-		const reach = base * (0.16 + treble * 0.16);
+		const reach = base * (0.16 + treble * 0.16) * f.o.distance;
 		for (const node of state.nodes) {
 			if (hit) {
 				const dx = node.x - w / 2;
@@ -1360,7 +1606,7 @@ const network: Look = {
 			for (let j = i + 1; j < state.nodes.length; j++) {
 				const b = state.nodes[j]!;
 				const d = Math.hypot(a.x - b.x, a.y - b.y);
-				if (d < reach) {
+				if (f.o.lines && d < reach) {
 					ctx.strokeStyle = f.blend(i / state.nodes.length, (1 - d / reach) * (0.3 + mid * 0.7));
 					ctx.beginPath();
 					ctx.moveTo(a.x, a.y);
@@ -1373,7 +1619,7 @@ const network: Look = {
 			const level = at(bands, (i * 5) % BANDS);
 			ctx.fillStyle = f.blend(i / state.nodes.length, 0.7 + level * 0.3, 12);
 			ctx.beginPath();
-			ctx.arc(node.x, node.y, 2 + level * 7, 0, Math.PI * 2);
+			ctx.arc(node.x, node.y, (2 + level * 7) * f.o.size, 0, Math.PI * 2);
 			ctx.fill();
 		});
 	}
@@ -1383,10 +1629,16 @@ const network: Look = {
 const hive: Look = {
 	id: 'hive',
 	label: 'Hive',
-	cover: false,
+	options: [
+		range('cells', 'Cells across', 11, 6, 20, 1),
+		choice('from', 'Spreads from', 'center', [['center', 'The middle'], ['left', 'The left'], ['bottom', 'The bottom']]),
+		toggle('fill', 'Fill', true),
+		toggle('outline', 'Outline', true),
+	],
+	cover: true,
 	draw(f) {
 		const { ctx, w, h, bands, beat } = f;
-		const size = Math.max(22, Math.min(w, h) / 11);
+		const size = Math.max(16, Math.min(w, h) / f.o.cells);
 		const colStep = size * 1.5;
 		const rowStep = size * Math.sqrt(3);
 		const reach = Math.hypot(w / 2, h / 2);
@@ -1396,7 +1648,12 @@ const hive: Look = {
 			for (let row = -1; row * rowStep < h + rowStep; row++) {
 				const x = col * colStep;
 				const y = row * rowStep + (col % 2 ? rowStep / 2 : 0);
-				const distance = Math.hypot(x - w / 2, y - h / 2) / reach;
+				const distance =
+					f.o.from === 'left'
+						? clamp(x / w)
+						: f.o.from === 'bottom'
+							? clamp((h - y) / h)
+							: Math.hypot(x - w / 2, y - h / 2) / reach;
 				const level = at(bands, Math.min(BANDS - 1, Math.floor(distance * 44)));
 				ctx.beginPath();
 				for (let k = 0; k < 6; k++) {
@@ -1409,9 +1666,9 @@ const hive: Look = {
 				}
 				ctx.closePath();
 				ctx.fillStyle = f.blend(distance, level ** 3 * (0.9 + beat * 0.3), 8);
-				ctx.fill();
+				if (f.o.fill) ctx.fill();
 				ctx.strokeStyle = f.blend(distance, 0.06 + level ** 2 * 0.6);
-				ctx.stroke();
+				if (f.o.outline) ctx.stroke();
 			}
 		}
 	}
@@ -1449,3 +1706,84 @@ export const LOOKS: Look[] = [
 	hive
 ];
 export const lookById = (id: string) => LOOKS.find((look) => look.id === id) ?? LOOKS[0]!;
+
+// ---- Options ----
+
+/** What every look has. */
+export const GLOBAL_OPTIONS: Opt[] = [
+	choice('colors', 'Colours', 'cover', [
+		['cover', 'Cover'],
+		['rainbow', 'Rainbow'],
+		['fire', 'Fire'],
+		['ocean', 'Ocean'],
+		['neon', 'Neon'],
+		['white', 'White']
+	]),
+	choice('cover', 'Cover', 'default', [
+		['default', 'Auto'],
+		['center', 'Middle'],
+		['small', 'Small'],
+		['off', 'Hidden']
+	]),
+	range('sensitivity', 'Sensitivity', 1, 0.5, 2.5, 0.1),
+	range('speed', 'Speed', 1, 0.25, 2.5, 0.05)
+];
+
+/** Only the looks that can be turned on their side have this one. */
+export const ORIENTATION_OPTION: Opt = choice('orientation', 'Direction', 'horizontal', [
+	['horizontal', 'Across'],
+	['vertical', 'Up and down']
+]);
+
+/** The colours used in place of the cover's. */
+export const PALETTES: Record<string, Tone[]> = {
+	rainbow: [
+		{ h: 350, s: 90, l: 62 },
+		{ h: 120, s: 80, l: 58 },
+		{ h: 235, s: 90, l: 66 }
+	],
+	fire: [
+		{ h: 6, s: 95, l: 55 },
+		{ h: 24, s: 100, l: 58 },
+		{ h: 48, s: 100, l: 62 }
+	],
+	ocean: [
+		{ h: 205, s: 90, l: 55 },
+		{ h: 176, s: 85, l: 56 },
+		{ h: 262, s: 80, l: 66 }
+	],
+	neon: [
+		{ h: 320, s: 100, l: 62 },
+		{ h: 188, s: 100, l: 60 },
+		{ h: 268, s: 100, l: 68 }
+	],
+	white: [
+		{ h: 0, s: 0, l: 96 },
+		{ h: 0, s: 0, l: 82 },
+		{ h: 0, s: 0, l: 68 }
+	]
+};
+
+/** Every option a look has, the shared ones first. */
+export const optionsOf = (look: Look): Opt[] => [...GLOBAL_OPTIONS, ...(look.rotatable ? [ORIENTATION_OPTION] : []), ...(look.options ?? [])];
+
+/** The look's options with what was chosen laid over the defaults (a choice that no longer exists falls back to the default). */
+export function resolveOptions(look: Look, saved: Record<string, unknown> | undefined): Record<string, any> {
+	const out: Record<string, any> = {};
+	for (const opt of optionsOf(look)) {
+		const chosen = saved?.[opt.id];
+		if (opt.type === 'range') out[opt.id] = typeof chosen === 'number' ? clamp(chosen, opt.min, opt.max) : opt.value;
+		else if (opt.type === 'toggle') out[opt.id] = typeof chosen === 'boolean' ? chosen : opt.value;
+		else out[opt.id] = typeof chosen === 'string' && opt.choices.some((c) => c.value === chosen) ? chosen : opt.value;
+	}
+	return out;
+}
+
+/** The average of the bands that fall in the `i`th of `n` slices, so a look can have as many bars as it likes. */
+export function slice(bands: Float32Array, i: number, n: number) {
+	const from = Math.floor((i * BANDS) / n);
+	const to = Math.max(from + 1, Math.floor(((i + 1) * BANDS) / n));
+	let sum = 0;
+	for (let k = from; k < to && k < BANDS; k++) sum += bands[k] ?? 0;
+	return sum / (to - from);
+}

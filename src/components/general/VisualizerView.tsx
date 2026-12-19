@@ -1,9 +1,31 @@
 'use client';
 
-import { Box, Button, CloseButton, Heading, Menu, MenuButton, MenuItem, MenuList, Portal, Text } from '@chakra-ui/react';
+import {
+	Box,
+	Button,
+	CloseButton,
+	Flex,
+	Heading,
+	IconButton,
+	Menu,
+	MenuButton,
+	MenuItem,
+	MenuList,
+	Popover,
+	PopoverBody,
+	PopoverContent,
+	PopoverTrigger,
+	Portal,
+	Slider,
+	SliderFilledTrack,
+	SliderThumb,
+	SliderTrack,
+	Switch,
+	Text
+} from '@chakra-ui/react';
 import { motion } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { useEffect, useMemo, useRef } from 'react';
+import { type RefObject, useEffect, useMemo, useRef } from 'react';
 import type { IconType } from 'react-icons';
 import {
 	MdApps,
@@ -23,6 +45,7 @@ import {
 	MdDonutLarge,
 	MdEqualizer,
 	MdExpandMore,
+	MdTune,
 	MdFilterVintage,
 	MdFlashOn,
 	MdGesture,
@@ -41,10 +64,21 @@ import {
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { isPlayingAtom } from '../../atoms/MediaControlAtom';
 import { paletteAtom } from '../../atoms/PaletteAtom';
-import { visualizerModeAtom, visualizerStyleAtom } from '../../atoms/VisualizerModeAtom';
+import { visualizerModeAtom, visualizerOptionsAtom, visualizerStyleAtom } from '../../atoms/VisualizerModeAtom';
 import { getImageUrl } from '../../util/api';
 import { menuSurface } from '../../util/surface';
-import { Analyser, type Frame, LOOKS, lookById, makeColors, toneOf } from '../../util/visualizers';
+import {
+	Analyser,
+	type Frame,
+	LOOKS,
+	lookById,
+	makeColors,
+	type Opt,
+	optionsOf,
+	PALETTES,
+	resolveOptions,
+	toneOf
+} from '../../util/visualizers';
 import { EntityLink } from '../pages/EntityLinks';
 import { PAGE_GAP } from './PageTransition';
 
@@ -91,7 +125,19 @@ const CHOICES = ['auto', ...LOOKS.map((look) => look.id)];
  * The canvas, and the cover in its middle for the looks that have one. One loop draws whichever look is chosen from the
  * same analysis of the sound, so changing look is only changing what is drawn.
  */
-function Stage({ playing, style, mediaId }: Readonly<{ playing: boolean; style: string; mediaId: string }>) {
+function Stage({
+	playing,
+	style,
+	mediaId,
+	smallCover,
+	options
+}: Readonly<{
+	playing: boolean;
+	style: string;
+	mediaId: string;
+	smallCover: RefObject<HTMLDivElement>;
+	options: Record<string, Record<string, unknown>>;
+}>) {
 	// The cover's colours, the same ones the background is made of; they change as the song does.
 	const palette = useAtomValue(paletteAtom);
 	const colors = useMemo(() => makeColors([toneOf(palette.a), toneOf(palette.b), toneOf(palette.c)]), [palette]);
@@ -99,8 +145,8 @@ function Stage({ playing, style, mediaId }: Readonly<{ playing: boolean; style: 
 	colorsRef.current = colors;
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const cover = useRef<HTMLDivElement>(null);
-	const live = useRef({ playing, style, mediaId });
-	live.current = { playing, style, mediaId };
+	const live = useRef({ playing, style, mediaId, options });
+	live.current = { playing, style, mediaId, options };
 	// Which look Auto is showing, shared with the label that says so.
 	const autoLook = useRef(LOOKS[0]!.id);
 
@@ -133,13 +179,20 @@ function Stage({ playing, style, mediaId }: Readonly<{ playing: boolean; style: 
 		let lookState: unknown;
 		let autoSince = 0;
 
+		// The looks' options, worked out again only when what was chosen changes; and the colours of the palettes.
+		let resolvedFor: unknown;
+		let resolvedLook = '';
+		let o: any = {};
+		const customColors = new Map<string, ReturnType<typeof makeColors>>();
+		// Time as the look sees it: it runs faster or slower with the Speed option.
+		let clock = 0;
+
 		const frame = (now: number) => {
 			raf = requestAnimationFrame(frame);
 			const dt = Math.min(0.1, (now - last) / 1000);
 			last = now;
 			const t = (now - started) / 1000;
-			const { playing: isPlaying, style: chosen, mediaId: id } = live.current;
-			const hit = analyser.step(t, dt, isPlaying, reduced);
+			const { playing: isPlaying, style: chosen, mediaId: id, options: allOptions } = live.current;
 
 			// Auto: one look for a while, then the next.
 			if (chosen === 'auto' && t - autoSince > AUTO_EVERY) {
@@ -148,6 +201,14 @@ function Stage({ playing, style, mediaId }: Readonly<{ playing: boolean; style: 
 				autoLook.current = LOOKS[(index + 1) % LOOKS.length]!.id;
 			}
 			const look = lookById(chosen === 'auto' ? autoLook.current : chosen);
+			if (resolvedLook !== look.id || resolvedFor !== allOptions[look.id]) {
+				resolvedLook = look.id;
+				resolvedFor = allOptions[look.id];
+				o = resolveOptions(look, allOptions[look.id]);
+			}
+			clock += dt * o.speed;
+			const hit = analyser.step(clock, dt, isPlaying, reduced, o.sensitivity);
+
 			// A look that remembers things starts afresh when it is chosen and for each song.
 			const key = `${look.id}:${id}`;
 			const fresh = key !== shown;
@@ -156,8 +217,12 @@ function Stage({ playing, style, mediaId }: Readonly<{ playing: boolean; style: 
 				lookState = look.create?.();
 			}
 
-			box.style.opacity = look.cover ? '1' : '0';
-			box.style.transform = reduced || !look.cover ? 'none' : `scale(${1 + analyser.bass * 0.07})`;
+			// The cover: in the middle, small beside the name, or not at all, as chosen (Auto is what the look suits).
+			const wantsMiddle = o.cover === 'center' || (o.cover === 'default' && look.cover);
+			const wantsSmall = o.cover === 'small' || (o.cover === 'default' && !look.cover);
+			box.style.opacity = wantsMiddle ? '1' : '0';
+			if (smallCover.current) smallCover.current.style.opacity = wantsSmall ? '1' : '0';
+			box.style.transform = reduced || !wantsMiddle ? 'none' : `scale(${1 + analyser.bass * 0.07})`;
 
 			if (look.trail && !fresh) {
 				// What was drawn fades rather than going at once, which leaves a trail behind whatever moves.
@@ -166,12 +231,24 @@ function Stage({ playing, style, mediaId }: Readonly<{ playing: boolean; style: 
 				ctx.fillRect(0, 0, width, height);
 				ctx.globalCompositeOperation = 'source-over';
 			} else ctx.clearRect(0, 0, width, height);
+
+			let colors = colorsRef.current;
+			if (o.colors !== 'cover' && PALETTES[o.colors]) {
+				let custom = customColors.get(o.colors);
+				if (!custom) {
+					custom = makeColors(PALETTES[o.colors]!);
+					customColors.set(o.colors, custom);
+				}
+				colors = custom;
+			}
+			// Turned on its side: the look draws as if across, on a canvas that has been turned.
+			const sideways = look.rotatable && o.orientation === 'vertical';
 			const data: Frame = {
 				ctx,
-				w: width,
-				h: height,
-				t,
-				dt,
+				w: sideways ? height : width,
+				h: sideways ? width : height,
+				t: clock,
+				dt: dt * o.speed,
 				bands: analyser.bands,
 				peaks: analyser.peaks,
 				wave: analyser.wave,
@@ -181,9 +258,14 @@ function Stage({ playing, style, mediaId }: Readonly<{ playing: boolean; style: 
 				beat: analyser.beat,
 				hit,
 				playing: isPlaying,
-				...colorsRef.current
+				o,
+				...colors
 			};
 			ctx.save();
+			if (sideways) {
+				ctx.translate(width, 0);
+				ctx.rotate(Math.PI / 2);
+			}
 			look.draw(data, lookState);
 			ctx.restore();
 		};
@@ -232,6 +314,109 @@ function Stage({ playing, style, mediaId }: Readonly<{ playing: boolean; style: 
 	);
 }
 
+/** How many decimals a slider's value is written with. */
+const decimals = (step: number) => (step >= 1 ? 0 : step >= 0.1 ? 1 : 2);
+
+/** One option's control: a slider, a switch, or a row of choices. */
+function OptionRow({ opt, value, onChange }: Readonly<{ opt: Opt; value: unknown; onChange: (value: number | boolean | string) => void }>) {
+	if (opt.type === 'toggle') {
+		return (
+			<Flex align='center' justify='space-between' gap='12px'>
+				<Text fontSize='sm'>{opt.label}</Text>
+				<Switch isChecked={!!value} onChange={(event) => onChange(event.target.checked)} aria-label={opt.label} />
+			</Flex>
+		);
+	}
+	if (opt.type === 'range') {
+		const current = typeof value === 'number' ? value : opt.value;
+		return (
+			<Box>
+				<Flex justify='space-between' mb='2px'>
+					<Text fontSize='sm'>{opt.label}</Text>
+					<Text fontSize='sm' opacity={0.7} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+						{current.toFixed(decimals(opt.step))}
+					</Text>
+				</Flex>
+				<Slider aria-label={opt.label} colorScheme='gray' min={opt.min} max={opt.max} step={opt.step} value={current} onChange={onChange} focusThumbOnChange={false}>
+					<SliderTrack>
+						<SliderFilledTrack />
+					</SliderTrack>
+					<SliderThumb />
+				</Slider>
+			</Box>
+		);
+	}
+	return (
+		<Box>
+			<Text fontSize='sm' mb='4px'>
+				{opt.label}
+			</Text>
+			<Flex wrap='wrap' gap='4px'>
+				{opt.choices.map((choice) => (
+					<Button
+						key={choice.value}
+						size='xs'
+						variant='ghost'
+						bg={value === choice.value ? '#FFFFFF2E' : '#FFFFFF0D'}
+						aria-pressed={value === choice.value}
+						onClick={() => onChange(choice.value)}
+					>
+						{choice.label}
+					</Button>
+				))}
+			</Flex>
+		</Box>
+	);
+}
+
+/** The panel of options for the look that is showing: its own first, then the ones every look has. */
+function OptionsPanel({ lookId }: Readonly<{ lookId: string }>) {
+	const [all, setAll] = useAtom(visualizerOptionsAtom);
+	if (lookId === 'auto') {
+		return (
+			<Text fontSize='sm' opacity={0.8}>
+				Auto uses each look's own settings. Pick a look to change them.
+			</Text>
+		);
+	}
+	const look = lookById(lookId);
+	const saved = all[look.id];
+	const values = resolveOptions(look, saved);
+	const own = look.options ?? [];
+	const shared = optionsOf(look).filter((opt) => !own.some((o) => o.id === opt.id));
+	const set = (id: string, value: number | boolean | string) =>
+		setAll((previous) => ({ ...previous, [look.id]: { ...previous[look.id], [id]: value } }));
+	const group = (title: string, list: Opt[]) =>
+		list.length > 0 && (
+			<Flex direction='column' gap='10px'>
+				<Text fontSize='xs' textTransform='uppercase' letterSpacing='0.08em' opacity={0.6}>
+					{title}
+				</Text>
+				{list.map((opt) => (
+					<OptionRow key={opt.id} opt={opt} value={values[opt.id]} onChange={(value) => set(opt.id, value)} />
+				))}
+			</Flex>
+		);
+
+	return (
+		<Flex direction='column' gap='16px'>
+			<Flex align='center' justify='space-between'>
+				<Heading size='sm'>{look.label}</Heading>
+				<Button
+					size='xs'
+					variant='ghost'
+					isDisabled={!saved || Object.keys(saved).length === 0}
+					onClick={() => setAll((previous) => ({ ...previous, [look.id]: {} }))}
+				>
+					Reset
+				</Button>
+			</Flex>
+			{group(`${look.label} settings`, own)}
+			{group('Every look', shared)}
+		</Flex>
+	);
+}
+
 /**
  * Visualizer mode: the playing song drawn as moving shapes, in the look chosen (or all of them in turn, in Auto), with its
  * name below, where the pages usually are. It comes and goes the way a page does, and the background keeps the cover's
@@ -244,6 +429,8 @@ export default function VisualizerView() {
 	const [style, setStyle] = useAtom(visualizerStyleAtom);
 	const current = CHOICES.includes(style) ? style : 'ring';
 
+	const smallCover = useRef<HTMLDivElement>(null);
+	const options = useAtomValue(visualizerOptionsAtom);
 	const label = current === 'auto' ? 'Auto' : lookById(current).label;
 	const CurrentIcon = ICONS[current] ?? MdDonutLarge;
 
@@ -265,15 +452,13 @@ export default function VisualizerView() {
 					overflow='hidden'
 					sx={{ containerType: 'size' }}
 				>
-					{media && <Stage playing={playing} style={current} mediaId={media.id} />}
+					{media && <Stage playing={playing} style={current} mediaId={media.id} smallCover={smallCover} options={options} />}
+					<Flex position='absolute' top='10px' left='10px' align='center' gap='2px'>
 					<Menu isLazy placement='bottom-start'>
 						{/* A ghost button, like the ones in the player bar. */}
 						<MenuButton
 							as={Button}
 							variant='ghost'
-							position='absolute'
-							top='10px'
-							left='10px'
 							leftIcon={<CurrentIcon size={20} />}
 							rightIcon={<MdExpandMore size={20} />}
 							aria-label='Look'
@@ -324,6 +509,19 @@ export default function VisualizerView() {
 							</MenuList>
 						</Portal>
 					</Menu>
+					<Popover isLazy placement='bottom-start' gutter={8}>
+						<PopoverTrigger>
+							<IconButton variant='ghost' aria-label='Look settings' title='Look settings' icon={<MdTune size={20} />} />
+						</PopoverTrigger>
+						<Portal>
+							<PopoverContent {...menuSurface} w='min(340px, calc(100vw - 24px))' zIndex={20}>
+								<PopoverBody maxH='min(70vh, 560px)' overflowY='auto' p='14px'>
+									<OptionsPanel lookId={current} />
+								</PopoverBody>
+							</PopoverContent>
+						</Portal>
+					</Popover>
+					</Flex>
 					<CloseButton
 						position='absolute'
 						top='10px'
@@ -333,16 +531,28 @@ export default function VisualizerView() {
 						onClick={() => setMode(false)}
 					/>
 					{media && (
-						<Box position='absolute' left={0} right={0} bottom='18px' px='24px' textAlign='center' pointerEvents='none'>
-							<Heading size='md' noOfLines={1}>
-								{media.name}
-							</Heading>
-							<Text noOfLines={1} opacity={0.8}>
-								<Box as='span' pointerEvents='auto'>
-									<EntityLink id={media.artist.id ?? ''}>{media.artist.name}</EntityLink>
-								</Box>
-							</Text>
-						</Box>
+						<Flex position='absolute' left={0} right={0} bottom='18px' px='24px' justify='center' align='center' gap='14px' pointerEvents='none'>
+							{/* The small cover: seen while the look has none in the middle. */}
+							<Box ref={smallCover} flexShrink={0} transition='opacity 0.35s' opacity={0}>
+								{media.thumbnail && (
+									<img
+										src={getImageUrl(media.thumbnail)}
+										alt=''
+										style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 8, boxShadow: '0 4px 18px #00000080' }}
+									/>
+								)}
+							</Box>
+							<Box minW={0} textAlign='left'>
+								<Heading size='md' noOfLines={1}>
+									{media.name}
+								</Heading>
+								<Text noOfLines={1} opacity={0.8}>
+									<Box as='span' pointerEvents='auto'>
+										<EntityLink id={media.artist.id ?? ''}>{media.artist.name}</EntityLink>
+									</Box>
+								</Text>
+							</Box>
+						</Flex>
 					)}
 				</Box>
 			</Box>
