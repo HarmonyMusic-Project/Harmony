@@ -116,7 +116,7 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 								style={{
 									position: 'absolute',
 									inset: 0,
-									background: 'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.55) 50%)'
+									background: 'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 50%)'
 								}}
 							/>
 						</div>
