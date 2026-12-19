@@ -1,6 +1,6 @@
 import { Box, Center, Flex, Spinner, Text } from '@chakra-ui/react';
 import Image from '../../general/FadeImage';
-import { memo, useEffect, useState } from 'react';
+import { memo } from 'react';
 import { MdPlayArrow } from 'react-icons/md';
 import type { ScrollFade } from '../../../hooks/useScrollFade';
 import { useShelfAction } from '../../../hooks/useShelfAction';
@@ -17,6 +17,8 @@ const ROWS = 4;
 const COLUMN_MIN = 340;
 const GAP = 16;
 const ROW_HEIGHT = 56;
+// More columns than any screen shows at once.
+const MAX_SHOWN = 12;
 const ART = 44;
 
 export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfItem }>) {
@@ -92,43 +94,42 @@ export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfIte
 });
 
 export default function SongShelf({ items, fade }: Readonly<{ items: ShelfItem[]; fade: ScrollFade }>) {
-	const { ref, el, onScroll, style } = fade;
-	const [width, setWidth] = useState(0);
-
-	useEffect(() => {
-		if (!el) return;
-		const measure = () => setWidth(el.clientWidth);
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(el);
-		return () => observer.disconnect();
-	}, [el]);
+	const { ref, onScroll, style } = fade;
 
 	const rows = Math.min(ROWS, items.length);
 	const columns = Math.ceil(items.length / rows);
-	// Whole columns fill the width, so paging moves by whole columns.
-	const shown = Math.max(1, Math.min(columns, Math.floor((width + GAP) / (COLUMN_MIN + GAP))));
-	// On a narrow screen one column fills the width; let the next peek in so it's clear there's more.
-	const peek = shown === 1 && columns > 1;
-	const columnWidth = width === 0 ? COLUMN_MIN : peek ? Math.round(width * 0.88) : (width - (shown - 1) * GAP) / shown;
+
+	// How wide a column is depends on how many whole columns fit, which used to be measured after the first paint: the
+	// columns were drawn at a guessed width and then jumped to the real one. Container queries give the same widths
+	// from the first paint, with nothing to measure.
+	const widest = Math.min(columns, MAX_SHOWN);
+	const fits: Record<string, object> = {};
+	for (let shown = 2; shown <= widest; shown++) {
+		fits[`@container (min-width: ${shown * COLUMN_MIN + (shown - 1) * GAP}px)`] = {
+			'& > div': { gridAutoColumns: `calc((100% - ${(shown - 1) * GAP}px) / ${shown})` }
+		};
+	}
 
 	return (
-		<Box
-			ref={ref}
-			display='grid'
-			gridAutoFlow='column'
-			gridTemplateRows={`repeat(${rows}, ${ROW_HEIGHT}px)`}
-			gridAutoColumns={`${columnWidth}px`}
-			columnGap={`${GAP}px`}
-			overflowX='auto'
-			onScroll={onScroll}
-			style={style}
-			// Mandatory snap, so the header's next/previous lands exactly on a column.
-			sx={{ ...hiddenScrollbar, scrollSnapType: 'x mandatory' }}
-		>
-			{items.map((item) => (
-				<SongRow key={`${item.type}-${item.id}`} item={item} />
-			))}
+		<Box w='100%' sx={{ containerType: 'inline-size', ...fits }}>
+			<Box
+				ref={ref}
+				display='grid'
+				gridAutoFlow='column'
+				gridTemplateRows={`repeat(${rows}, ${ROW_HEIGHT}px)`}
+				// On a narrow screen one column fills the width; let the next peek in so it's clear there's more.
+				gridAutoColumns={columns > 1 ? '88%' : '100%'}
+				columnGap={`${GAP}px`}
+				overflowX='auto'
+				onScroll={onScroll}
+				style={style}
+				// Mandatory snap, so the header's next/previous lands exactly on a column.
+				sx={{ ...hiddenScrollbar, scrollSnapType: 'x mandatory' }}
+			>
+				{items.map((item) => (
+					<SongRow key={`${item.type}-${item.id}`} item={item} />
+				))}
+			</Box>
 		</Box>
 	);
 }
