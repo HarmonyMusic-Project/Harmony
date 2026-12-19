@@ -3,13 +3,14 @@
 import { Box, Center, Flex, Heading, Spacer } from '@chakra-ui/react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { selectAtom } from 'jotai/utils';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { currentPageAtom } from '../../atoms/PageAtom';
 import { pageImageAtom } from '../../atoms/PageImageAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { videoModeAtom } from '../../atoms/VideoModeAtom';
+import { visualizerModeAtom } from '../../atoms/VisualizerModeAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { defaultMediaControls, isSidePanelClosedAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { useDebounce } from '../../hooks/useDebounce';
@@ -23,7 +24,9 @@ import LeftMenu from '../layout/LeftMenu';
 import Navbar from '../layout/Navbar';
 import SearchView from '../layout/SearchView';
 import PageTransition from '../general/PageTransition';
+import MiniPlayer from '../general/MiniPlayer';
 import VideoView from '../general/VideoView';
+import VisualizerView from '../general/VisualizerView';
 import PageView from '../pages/PageView';
 
 const currentMediaIdAtom = selectAtom(currentMediaAtom, (media) => media?.id ?? null);
@@ -53,7 +56,11 @@ export default function IndexScreen() {
 	const hadMediaRef = useRef(false);
 	const isLg = useIsWide();
 	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
+	const [visualizerMode, setVisualizerMode] = useAtom(visualizerModeAtom);
 	const showVideo = videoMode && hasMedia;
+	const showVisualizer = visualizerMode && hasMedia;
+	// Either one takes the place of the pages.
+	const coversPage = showVideo || showVisualizer;
 	// The song whose video has been asked for. Its video stays loaded, out of sight, until another song plays.
 	const [videoFor, setVideoFor] = useState<string | null>(null);
 	const keepVideo = showVideo || (!!currentMediaId && videoFor === currentMediaId);
@@ -88,13 +95,16 @@ export default function IndexScreen() {
 
 	// Nothing playing, nothing to watch.
 	useEffect(() => {
-		if (!hasMedia) setVideoMode(false);
+		if (!hasMedia) {
+			setVideoMode(false);
+			setVisualizerMode(false);
+		}
 	}, [hasMedia]);
 
 	// In a narrow window the queue panel covers the page, and the video with it.
 	useEffect(() => {
-		if (videoMode && isLg === false) closeSidePanel();
-	}, [videoMode]);
+		if ((videoMode || visualizerMode) && isLg === false) closeSidePanel();
+	}, [videoMode, visualizerMode]);
 
 	// Opening a search leaves whatever page was showing.
 	useEffect(() => {
@@ -125,12 +135,12 @@ export default function IndexScreen() {
 						<motion.div
 							initial={false}
 							animate={
-								showVideo
+								coversPage
 									? { opacity: 0, y: -8, transition: { duration: 0.16, ease: 'easeOut' }, transitionEnd: { visibility: 'hidden' } }
 									: { opacity: 1, y: 0, visibility: 'inherit', transition: { duration: 0.16, ease: 'easeOut', delay: 0.16 } }
 							}
-							style={{ width: '100%', height: '100%', pointerEvents: showVideo ? 'none' : 'auto' }}
-							aria-hidden={showVideo}
+							style={{ width: '100%', height: '100%', pointerEvents: coversPage ? 'none' : 'auto' }}
+							aria-hidden={coversPage}
 						>
 							<PageTransition id={transitionKey}>
 								{page ? (
@@ -143,11 +153,14 @@ export default function IndexScreen() {
 							</PageTransition>
 						</motion.div>
 						{keepVideo && <VideoView isShown={showVideo} />}
+						{/* Comes and goes the way the video does. */}
+						<AnimatePresence>{showVisualizer && <VisualizerView key='visualizer' />}</AnimatePresence>
 					</Box>
 					<LeftMenu />
 				</Flex>
 			)}
 			<Spacer />
+			<MiniPlayer />
 			{hasMedia ? (
 				<Controls />
 			) : (

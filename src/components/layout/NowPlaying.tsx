@@ -89,7 +89,8 @@ export default function NowPlaying({
 	isOverlay,
 	isTight,
 	onContextMenu,
-	actions
+	actions,
+	onOpenVisualizer
 }: {
 	media: Media;
 	isOverlay: boolean;
@@ -97,7 +98,23 @@ export default function NowPlaying({
 	onContextMenu: (event: MouseEvent) => void;
 	/** Buttons beside the name (like and dislike). */
 	actions?: ReactNode;
+	/** Clicking the cover or the name opens the visualizer. */
+	onOpenVisualizer?: () => void;
 }) {
+	const openProps = onOpenVisualizer
+		? {
+				role: 'button' as const,
+				tabIndex: 0,
+				title: 'Open visualizer',
+				onClick: onOpenVisualizer,
+				onKeyDown: (event: React.KeyboardEvent) => {
+					if (event.key === 'Enter' || event.key === ' ') {
+						event.preventDefault();
+						onOpenVisualizer();
+					}
+				},
+			}
+		: {};
 	const playing = useAtomValue(mixTransitionAtom);
 	// The bar's own part of a mix is over as soon as the bridge has done (it is capped in length), though the audio goes on.
 	const [visualDone, setVisualDone] = useState(false);
@@ -231,7 +248,8 @@ export default function NowPlaying({
 								animate={{ opacity: 1, x: 0 }}
 								exit={{ opacity: 0, x: -28 }}
 								transition={spring}
-								style={{ display: 'flex' }}
+								style={{ display: 'flex', cursor: onOpenVisualizer ? 'pointer' : undefined }}
+								{...openProps}
 							>
 								<Cover
 									media={cover.media}
@@ -277,7 +295,7 @@ export default function NowPlaying({
 					style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: '12px' }}
 				>
 					<Flex gap='4px' direction='column' minW={0}>
-						<Heading size={isOverlay ? 'xs' : isTight ? 'sm' : 'md'} noOfLines={1}>
+						<Heading size={isOverlay ? 'xs' : isTight ? 'sm' : 'md'} noOfLines={1} cursor={onOpenVisualizer ? 'pointer' : undefined} {...openProps}>
 							{titled.name}
 						</Heading>
 						<Text fontSize={isOverlay || isTight ? 'sm' : undefined} noOfLines={1}>
