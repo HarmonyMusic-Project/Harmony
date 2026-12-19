@@ -3,7 +3,7 @@ FROM docker.io/imbios/bun-node:1.1-21-alpine AS builder
 
 COPY . ./
 
-RUN bun install --production --frozen-lockfile \
+RUN bun install --frozen-lockfile \
   && NEXT_OUTPUT=standalone bun run build
 
 # Runner
