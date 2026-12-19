@@ -1119,7 +1119,8 @@ export default memo(function LeftMenu() {
 								h='100%'
 								w='100%'
 								pl='0'
-								pr='0'
+								// The same room before the scrollbar as the Related tab has.
+								pr='10px'
 								// Room to scroll the first and last songs clear of the panel's edges.
 								pt='12px'
 								pb='24px'
