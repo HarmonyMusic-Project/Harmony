@@ -1,9 +1,9 @@
 'use client';
 
 import { PAGE_GAP } from '../general/PageTransition';
-import { Box, Button, Flex, Heading, Text } from '@chakra-ui/react';
+import { Box, Button, Flex, Heading, Skeleton, Text } from '@chakra-ui/react';
 import Image from '../general/FadeImage';
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { MdPlayArrow, MdRadio, MdShuffle } from 'react-icons/md';
 import { useSetAtom } from 'jotai';
 import { useEffect } from 'react';
@@ -27,6 +27,12 @@ export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>)
 	}, [data.thumbnail, setPageImage]);
 	const { playMedia } = useQueueActions();
 	const fade = useScrollFade<HTMLDivElement>({ axis: 'y', fade: 36 });
+	// Whether the banner is showing, so the darkening over it only comes in with it and the skeleton under it can be seen.
+	const [bannerLoaded, setBannerLoaded] = useState(false);
+	const banner = useRef<HTMLImageElement>(null);
+	useEffect(() => {
+		setBannerLoaded(!!banner.current?.complete && banner.current.naturalWidth > 0);
+	}, [data.banner]);
 
 	const fallback = useMemo(() => ({ artists: [{ id: data.id, name: data.name }] }), [data.id, data.name]);
 	const media = useMemo(() => data.topSongs.map((t) => trackToMedia(t, fallback)), [data.topSongs, fallback]);
@@ -40,23 +46,35 @@ export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>)
 				h='clamp(260px, 42vh, 420px)'
 				overflow='hidden'
 				borderRadius='16px'
-				bg='#000000'
 				// Draws the picture and its darkening as one, then rounds the corners once. Rounded one by one, the two edges
 				// don't quite cover each other and the picture shows through as a light rim.
 				sx={{ WebkitMaskImage: 'linear-gradient(#000000, #000000)', maskImage: 'linear-gradient(#000000, #000000)' }}
 			>
 				{data.banner && (
-					<Image
-						src={getImageUrl(data.banner)}
-						alt=''
-						fill
-						priority
-						style={{ objectFit: 'cover', objectPosition: 'center 25%' }}
-						referrerPolicy='no-referrer'
-						unoptimized
-					/>
+					<>
+						{/* The same pulsing layer as the page's skeleton, under the picture until it has loaded and faded in. */}
+						<Skeleton position='absolute' inset={0} />
+						<Image
+							ref={banner}
+							onLoad={() => setBannerLoaded(true)}
+							src={getImageUrl(data.banner)}
+							alt=''
+							fill
+							priority
+							style={{ objectFit: 'cover', objectPosition: 'center 25%' }}
+							referrerPolicy='no-referrer'
+							unoptimized
+						/>
+					</>
 				)}
-				<Box position='absolute' inset={0} bg='linear-gradient(to bottom, #00000066 0%, transparent 35%, #000000E6 100%)' />
+				<Box
+					position='absolute'
+					inset={0}
+					bg='linear-gradient(to bottom, #00000066 0%, transparent 35%, #000000E6 100%)'
+					// Without a banner there is no skeleton to show, so it is there from the start.
+					opacity={bannerLoaded || !data.banner ? 1 : 0}
+					transition='opacity 0.35s ease'
+				/>
 
 				<Box position='absolute' top={{ base: '12px', md: '16px' }} left={{ base: '12px', md: '16px' }}>
 					<BackButton floating />

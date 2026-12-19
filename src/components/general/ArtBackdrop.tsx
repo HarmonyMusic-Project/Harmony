@@ -174,10 +174,14 @@ export default memo(function ArtBackdrop({
 		gl.uniform1i(uFrom, 0);
 		gl.uniform1i(uTo, 1);
 
+		// Changing a canvas's size empties it, so it is drawn again at once, in the same turn, before anything is shown:
+		// waiting for the next frame left a black background for a moment while a window was being resized.
+		let redraw = () => {};
 		const resize = () => {
 			element.width = Math.max(48, Math.ceil(window.innerWidth / SHRINK));
 			element.height = Math.max(48, Math.ceil(window.innerHeight / SHRINK));
 			gl.viewport(0, 0, element.width, element.height);
+			redraw();
 		};
 		resize();
 		window.addEventListener('resize', resize);
@@ -212,6 +216,8 @@ export default memo(function ArtBackdrop({
 			gl.uniform1f(uFade, from ? progress * progress * (3 - 2 * progress) : 1);
 			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 		};
+
+		redraw = () => draw(performance.now());
 
 		const loop = (now: number) => {
 			if (!running) return;

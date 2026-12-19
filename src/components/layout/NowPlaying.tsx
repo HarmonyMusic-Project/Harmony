@@ -1,7 +1,7 @@
 import { Flex, Heading, Spacer, Text } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { type MouseEvent, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { mixSettledAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
 import type { Media } from '../../types/content/Media';
 import { getImageUrl } from '../../util/api';
@@ -88,12 +88,15 @@ export default function NowPlaying({
 	media,
 	isOverlay,
 	isTight,
-	onContextMenu
+	onContextMenu,
+	actions
 }: {
 	media: Media;
 	isOverlay: boolean;
 	isTight: boolean;
 	onContextMenu: (event: MouseEvent) => void;
+	/** Buttons beside the name (like and dislike). */
+	actions?: ReactNode;
 }) {
 	const playing = useAtomValue(mixTransitionAtom);
 	// The bar's own part of a mix is over as soon as the bridge has done (it is capped in length), though the audio goes on.
@@ -289,6 +292,7 @@ export default function NowPlaying({
 					</Flex>
 				</motion.div>
 			</AnimatePresence>
+			{actions}
 			{isOverlay && <Spacer />}
 		</Flex>
 	);
