@@ -19,6 +19,8 @@ import AppFlow from './AppFlow';
 import ArtBackdrop from './ArtBackdrop';
 import Backdrop, { type Palette } from './Backdrop';
 import EntityContextMenu from './EntityContextMenu';
+import ButtonTooltips from './ButtonTooltips';
+import Hotkeys from './Hotkeys';
 import SaveToPlaylistModal from './SaveToPlaylistModal';
 import SongContextMenu from './SongContextMenu';
 
@@ -108,6 +110,8 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 					<SongContextMenu />
 					<EntityContextMenu />
 					<SaveToPlaylistModal />
+					<ButtonTooltips />
+					<Hotkeys />
 					<Fade in style={{ zIndex: -1, height: '100%' }}>
 						<div
 							// Pinned to the screen as it is now. Sized in vh it was the height with a phone's address bar hidden,

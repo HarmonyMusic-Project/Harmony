@@ -1,5 +1,6 @@
 import { accountCollection, accountHome, isAccountSignedIn } from './account';
 import { cachedJson } from './cachedJson';
+import type { LyricSource, LyricsResult } from './lyricsLoader';
 
 let isDiscordActivity = false;
 
@@ -29,6 +30,9 @@ const FRESH_FOR = {
 	// A song's title and length don't change.
 	details: 7 * 24 * HOUR
 };
+
+const lyricsPath = (mediaId: string, name?: string, artist?: string, album?: string, duration?: number) =>
+	`media/lyrics?id=${encodeURIComponent(mediaId)}&name=${encodeURIComponent(name ?? '')}&artist=${encodeURIComponent(artist ?? '')}&album=${encodeURIComponent(album ?? '')}&duration=${duration ?? 0}`;
 
 const getJson = <T = any>(path: string, maxAge: number) => cachedJson<T>(`${getPrefix()}/api/content/${path}`, maxAge);
 
@@ -146,18 +150,28 @@ export const api = {
 				return null;
 			}
 		},
+		/** The best of all of the lyrics providers, which the API asks at once (what older clients use). */
 		lyrics: async (
 			mediaId: string,
 			name?: string,
 			artist?: string,
 			album?: string,
 			duration?: number
-		): Promise<{ lyrics: string[]; type: 'synced' | 'plain'; words?: Word[][] } | null> => {
+		): Promise<LyricsResult | null> => {
 			if (!mediaId) return null;
-			return getJson(
-				`media/lyrics?id=${encodeURIComponent(mediaId)}&name=${encodeURIComponent(name ?? '')}&artist=${encodeURIComponent(artist ?? '')}&album=${encodeURIComponent(album ?? '')}&duration=${duration ?? 0}`,
-				FRESH_FOR.lyrics
-			);
+			return getJson(lyricsPath(mediaId, name, artist, album, duration), FRESH_FOR.lyrics);
+		},
+		/** What one provider has, so the first to answer can be shown while the others are still looking. */
+		lyricsFrom: async (
+			source: LyricSource,
+			mediaId: string,
+			name?: string,
+			artist?: string,
+			album?: string,
+			duration?: number
+		): Promise<LyricsResult | null> => {
+			if (!mediaId) return null;
+			return getJson(`${lyricsPath(mediaId, name, artist, album, duration)}&source=${source}`, FRESH_FOR.lyrics);
 		},
 		page: {
 			artist: (id: string) => getPage('artist', id),
