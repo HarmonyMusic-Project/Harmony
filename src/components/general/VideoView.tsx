@@ -21,6 +21,8 @@ const JUMP_AT = 0.5;
 // Up to this far ahead the picture waits for the sound; further off it jumps.
 const HOLD_UP_TO = 4;
 const HEAD_START = 0.4;
+// How long after a song changes it can still turn out to be the start of a mix (ms).
+const MIX_UNKNOWN_FOR = 250;
 // How often a video that arrives unable to seek is loaded again before it is left as it is.
 const RELOADS = 3;
 
@@ -187,9 +189,20 @@ export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 	const current = useAtomValue(currentMediaAtom);
 	const mix = useAtomValue(mixTransitionAtom);
 	const settled = useAtomValue(mixSettledAtom);
-	// While one song is mixed into the next, the video stays with the one going until the player bar has finished
-	// showing the mix (as its cover, name and slider do), and then changes to the coming one.
-	const media = mix && mix.to.id === current?.id && !settled ? mix.from : current;
+	// The song whose video shows. While one song is mixed into the next it stays with the one going until the player bar
+	// has finished showing the mix (as its cover, name and slider do), and then changes to the coming one. A mix is only
+	// known a moment after the song changes, so a change waits that moment: switching at once and going back would show the
+	// new video, then the old, then the new again.
+	const [media, setMedia] = useState(current);
+	useEffect(() => {
+		if (!media || !current || media.id === current.id) {
+			if (media !== current) setMedia(current);
+			return;
+		}
+		if (mix && mix.to.id === current.id && !settled) return;
+		const timer = window.setTimeout(() => setMedia(current), mix ? 0 : MIX_UNKNOWN_FOR);
+		return () => window.clearTimeout(timer);
+	}, [current, mix, settled, media]);
 	const setThumbnail = useSetAtom(videoThumbnailAtom);
 
 	// While the video is on screen the background takes the colours of the video's own thumbnail, which is often
