@@ -5,13 +5,13 @@ import { Box, Button, Center, Flex, Heading, IconButton, Text } from '@chakra-ui
 import Image from '../general/FadeImage';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { MdContentCopy, MdMoreHoriz, MdPause, MdPlayArrow, MdPlaylistAdd, MdPlaylistAddCheck, MdQueueMusic } from 'react-icons/md';
+import { MdCheck, MdContentCopy, MdMoreHoriz, MdPause, MdPlayArrow, MdPlaylistAdd, MdPlaylistAddCheck, MdQueueMusic } from 'react-icons/md';
 import { currentMediaIdAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { defaultMediaControls, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { pageImageAtom } from '../../atoms/PageImageAtom';
 import { saveToPlaylistAtom } from '../../atoms/SaveToPlaylistAtom';
-import { useAccountToast } from '../../hooks/useAccountToast';
+import { useFlash } from '../../hooks/useFlash';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { useSongMenu } from '../../hooks/useSongMenu';
@@ -102,7 +102,8 @@ function SongContent({ song }: Readonly<{ song: SongPageData }>) {
 	}, [song.thumbnail, setPageImage]);
 
 	const fade = useScrollFade<HTMLDivElement>({ axis: 'y', fade: 36 });
-	const tell = useAccountToast();
+	const [copied, flashCopied] = useFlash();
+	const [copyFailed, flashCopyFailed] = useFlash();
 	const { playNow, addMedia } = useQueueActions();
 	const openMenu = useSongMenu();
 	const setSaving = useSetAtom(saveToPlaylistAtom);
@@ -150,7 +151,7 @@ function SongContent({ song }: Readonly<{ song: SongPageData }>) {
 
 	const share = async () => {
 		const ok = await copyText(songUrl(song.videoId));
-		tell(ok ? 'Link copied' : "Couldn't copy the link", ok ? 'success' : 'error');
+		(ok ? flashCopied : flashCopyFailed)();
 	};
 
 	const meta: React.ReactNode[] = [KIND_LABEL[song.kind]];
@@ -241,8 +242,14 @@ function SongContent({ song }: Readonly<{ song: SongPageData }>) {
 									Save to playlist
 								</Button>
 							)}
-							<Button variant='outline' borderRadius='full' leftIcon={<MdContentCopy fontSize='18px' />} onClick={() => void share()}>
-								Share
+							<Button
+								variant='outline'
+								borderRadius='full'
+								colorScheme={copyFailed ? 'red' : undefined}
+								leftIcon={copied ? <MdCheck fontSize='18px' /> : <MdContentCopy fontSize='18px' />}
+								onClick={() => void share()}
+							>
+								{copied ? 'Link copied' : copyFailed ? "Couldn't copy" : 'Share'}
 							</Button>
 							<IconButton
 								variant='outline'

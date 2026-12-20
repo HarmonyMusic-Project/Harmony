@@ -18,7 +18,6 @@ import { useAtom } from 'jotai';
 import { useEffect, useState } from 'react';
 import { MdAdd, MdCheck, MdPlaylistAdd } from 'react-icons/md';
 import { saveToPlaylistAtom } from '../../atoms/SaveToPlaylistAtom';
-import { useAccountToast } from '../../hooks/useAccountToast';
 import type { PlaylistOption } from '../../types/pages';
 import { addToPlaylist, createPlaylist, playlistOptions } from '../../util/account';
 
@@ -29,7 +28,7 @@ export default function SaveToPlaylistModal() {
 	const [failed, setFailed] = useState(false);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [name, setName] = useState('');
-	const tell = useAccountToast();
+	const [problem, setProblem] = useState<string | null>(null);
 
 	const ids = songs?.map((media) => media.id) ?? [];
 	const key = ids.join(',');
@@ -38,6 +37,7 @@ export default function SaveToPlaylistModal() {
 		setOptions(null);
 		setFailed(false);
 		setName('');
+		setProblem(null);
 		if (!key) return;
 		let cancelled = false;
 		void playlistOptions(key.split(',')).then((found) => {
@@ -55,15 +55,15 @@ export default function SaveToPlaylistModal() {
 	const addTo = async (option: PlaylistOption) => {
 		if (busy || option.contains) return;
 		setBusy(option.id);
+		setProblem(null);
 		const ok = await addToPlaylist(option.id, ids);
 		setBusy(null);
 		if (ok) {
-			tell(`Added to ${option.title}`, 'success');
 			setOptions(
 				(previous) => previous?.map((o) => (o.id === option.id ? { ...o, contains: true } : o)) ?? previous
 			);
 		} else {
-			tell("YouTube didn't add it. It may already be there, or the playlist is full.", 'error');
+			setProblem("YouTube didn't add it. It may already be there, or the playlist is full.");
 		}
 	};
 
@@ -71,14 +71,11 @@ export default function SaveToPlaylistModal() {
 		const title = name.trim();
 		if (!title || busy) return;
 		setBusy('new');
+		setProblem(null);
 		const id = await createPlaylist(title, ids);
 		setBusy(null);
-		if (id) {
-			tell(`Added to a new playlist, ${title}`, 'success');
-			close();
-		} else {
-			tell("YouTube couldn't make the playlist. Try again.", 'error');
-		}
+		if (id) close();
+		else setProblem("YouTube couldn't make the playlist. Try again.");
 	};
 
 	return (
@@ -125,6 +122,12 @@ export default function SaveToPlaylistModal() {
 							Create
 						</Button>
 					</Flex>
+
+					{problem && (
+						<Text role='alert' fontSize='sm' color='red.300' mb='10px'>
+							{problem}
+						</Text>
+					)}
 
 					{!options && !failed && (
 						<Flex justify='center' py='20px'>
