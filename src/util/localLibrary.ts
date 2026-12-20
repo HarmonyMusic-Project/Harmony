@@ -28,7 +28,7 @@ import {
 type Store = ReturnType<typeof createStore>;
 
 /** A file the listener gave, and, where the browser allows, the handle that lets it be opened again after a reload. */
-export type Picked = { file: File; handle?: FileSystemFileHandle };
+export type Picked = { file: File; handle?: FileSystemFileHandle; /** Where the desktop app found it, to open it again later. */ path?: string };
 
 export type Notice = { status: 'info' | 'success' | 'warning' | 'error'; title: string; description?: string; id?: string };
 export type Notify = (notice: Notice) => void;
@@ -41,7 +41,7 @@ const READ_AT_ONCE = 4;
 const PROBE_TIMEOUT = 10_000;
 const TAGS_TIMEOUT = 8_000;
 
-type Entry = { file: File; song: Song; cover: string | null; coverData: string | null; handle?: FileSystemFileHandle };
+type Entry = { file: File; song: Song; cover: string | null; coverData: string | null; handle?: FileSystemFileHandle; path?: string };
 const entries = new Map<string, Entry>();
 /** Songs read but not yet in the queue, which the sweep below must not let go of. */
 const holding = new Set<string>();
@@ -224,7 +224,7 @@ type Read = { song: Song; cover: Blob | null } | { error: 'unsupported' };
 
 /** Reads a file into a song: its tags (or its name), its length, and its cover. */
 async function readSong(picked: Picked): Promise<Read> {
-	const { file, handle } = picked;
+	const { file, handle, path } = picked;
 	const id = localIdFor(file);
 	const known = entries.get(id);
 	if (known) return { song: known.song, cover: null };
@@ -251,7 +251,7 @@ async function readSong(picked: Picked): Promise<Read> {
 		duration: probed.duration,
 		thumbnail: coverURL
 	};
-	entries.set(id, { file, song, cover: coverURL, coverData, handle });
+	entries.set(id, { file, song, cover: coverURL, coverData, handle, path });
 	return { song, cover };
 }
 
@@ -358,7 +358,7 @@ export async function addLocalFiles(store: Store, picked: Picked[], notify: Noti
 		} else {
 			holding.add(result.song.id);
 			finished[index] = result.song;
-			void remember(result.song, item.handle, result.cover);
+			void remember(result.song, item.handle ?? item.path, result.cover);
 		}
 		while (finished[cursor] !== undefined) {
 			const song = finished[cursor++];
@@ -603,14 +603,14 @@ async function pickNatively(folder: boolean): Promise<Picked[] | null> {
 	}
 }
 
-export type OpenedFile = { token: string; name: string; size: number; modified: number };
+export type OpenedFile = { token: string; name: string; size: number; modified: number; path: string };
 
 /** Reads what the desktop app answered with into files. */
 export async function readOpened(list: OpenedFile[], read: (token: string) => Promise<ArrayBuffer>): Promise<Picked[]> {
 	const out: Picked[] = [];
 	for (const item of list) {
 		const bytes = await read(item.token).catch(() => null);
-		if (bytes) out.push({ file: new File([bytes], item.name, { lastModified: item.modified }) });
+		if (bytes) out.push({ file: new File([bytes], item.name, { lastModified: item.modified }), path: item.path });
 	}
 	return out;
 }
@@ -667,7 +667,9 @@ export type Recent = {
 	album: string | null;
 	duration: number;
 	cover: Blob | null;
-	handle: FileSystemFileHandle;
+	/** What opens the file again: the browser's handle, or, in the desktop app, where the file is. */
+	handle?: FileSystemFileHandle;
+	path?: string;
 	at: number;
 };
 
@@ -706,9 +708,11 @@ async function inStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore)
 	}
 }
 
-async function remember(song: Song, handle: FileSystemFileHandle | undefined, cover: Blob | null): Promise<void> {
-	// Without a handle (a browser with no file system access) there is nothing that could open the file again.
-	if (!handle || typeof indexedDB === 'undefined') return;
+async function remember(song: Song, opens: FileSystemFileHandle | string | undefined, cover: Blob | null): Promise<void> {
+	// Without a handle or a path (a browser with no file system access) there is nothing that could open the file again.
+	if (!opens || typeof indexedDB === 'undefined') return;
+	const handle = typeof opens === 'string' ? undefined : opens;
+	const path = typeof opens === 'string' ? opens : undefined;
 	// A song added again (no new cover read) keeps the picture it had.
 	const before = cover ? undefined : ((await inStore('readonly', (store) => store.get(song.id))) as Recent | undefined);
 	const small = cover ? ((await shrink(cover)) ?? cover) : (before?.cover ?? null);
@@ -720,6 +724,7 @@ async function remember(song: Song, handle: FileSystemFileHandle | undefined, co
 		duration: song.duration,
 		cover: small,
 		handle,
+		path,
 		at: Date.now()
 	};
 	await inStore('readwrite', (store) => store.put(record));
@@ -746,6 +751,19 @@ export const onRecentsChanged = (listener: () => void) => {
 
 /** Opens a remembered file again. The browser asks the listener before it lets a page read a file it had earlier. */
 export async function openRecent(store: Store, recent: Recent, notify: Notify): Promise<void> {
+	if (recent.path) {
+		const opened = (window as { api?: { openedFiles?: { reopen?: (path: string) => Promise<OpenedFile | null>; read: (token: string) => Promise<ArrayBuffer> } } }).api
+			?.openedFiles;
+		const found = await opened?.reopen?.(recent.path).catch(() => null);
+		const picked = found && opened ? await readOpened([found], opened.read) : [];
+		if (picked.length > 0) {
+			await addLocalFiles(store, picked, notify);
+			return;
+		}
+		await forgetRecent(recent.id);
+		notify({ status: 'error', title: 'That file has been moved or deleted', description: `${recent.title} was taken off the list.` });
+		return;
+	}
 	const handle = recent.handle as FileSystemFileHandle & {
 		queryPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;
 		requestPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;

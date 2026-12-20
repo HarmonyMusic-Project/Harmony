@@ -5,10 +5,10 @@ import { useStore } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
 import { MdAudioFile } from 'react-icons/md';
 import { useLocalFiles, useLocalNotify } from '../../hooks/useLocalFiles';
-import { collectDropped, readOpened, watchLocalSongs } from '../../util/localLibrary';
+import { type OpenedFile, collectDropped, readOpened, watchLocalSongs } from '../../util/localLibrary';
 
 type OpenedFiles = {
-	take: () => Promise<{ token: string; name: string; size: number; modified: number }[]>;
+	take: () => Promise<OpenedFile[]>;
 	read: (token: string) => Promise<ArrayBuffer>;
 };
 
