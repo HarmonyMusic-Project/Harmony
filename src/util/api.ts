@@ -109,9 +109,6 @@ export const api = {
 	 * that has no length, and can't be seeked in.
 	 */
 	getVideoURL: (songId: string) => `${getStreamBase()}/video/${encodeURIComponent(songId)}`,
-	getDownloadURL: (songId: string, filename: string) => {
-		return `${getDesktopAudioBase() ?? getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a?dl=1&name=${encodeURIComponent(filename)}`;
-	},
 	getMediaStream: async (songId: string) => {
 		const response = await fetch(api.getStreamURL(songId));
 		return response;
