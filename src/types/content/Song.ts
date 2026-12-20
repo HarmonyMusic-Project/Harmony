@@ -9,6 +9,8 @@ export type Song = {
 		id: string | null;
 		name: string;
 	};
+	/** Every artist of the song that has a page, for the names to link one by one (`artist` has the first, and all of the names). */
+	artists?: { id: string; name: string }[];
 	album: {
 		id: string;
 		name: string;
