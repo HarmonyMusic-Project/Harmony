@@ -126,3 +126,6 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+# Local Claude Code configuration (not shared with the repo)
+.claude/
+CLAUDE.md

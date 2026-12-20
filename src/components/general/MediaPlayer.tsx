@@ -9,6 +9,7 @@ import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { mixFromSecondsAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
+import { LYRICS_TAB, sidebarTabAtom } from '../../atoms/SidebarTabAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import type { Media } from '../../types/content/Media';
 import { canActAsAccount, reportPlay } from '../../util/account';
@@ -27,6 +28,7 @@ import {
 } from '../../util/automix';
 import { isLocalId } from '../../util/localFiles';
 import { localObjectURL } from '../../util/localLibrary';
+import { lyricsQuery, prefetchLyrics } from '../../util/lyricsPrefetch';
 import { roomPlayback, roomPosition } from '../../util/roomSync';
 import MediaSlider from '../layout/MediaSlider';
 import { canReadAudio, listenTo } from '../../util/audioLevels';
@@ -40,6 +42,8 @@ const playbackURL = (id: string) => (isLocalId(id) ? (localObjectURL(id) ?? '') 
 type Deck = { url?: string; mediaId?: string };
 /** The next song, once made ready on the deck that isn't playing. */
 type Armed = { id: string; deck: number; startOffset: number };
+/** How long before the next song takes over it is made ready for the Lyrics tab. */
+const PREFETCH_SECONDS = 10;
 
 export default memo(function MediaPlayer() {
 	const [decks, setDecks] = useState<Deck[]>([{}, {}]);
@@ -832,25 +836,44 @@ export default memo(function MediaPlayer() {
 	// With the screen off a phone may hold back React's renders, so the audio element is told what to do by its own
 	// events: a new song starts by itself once it can, and the system's media controls always know the state.
 	const warmedRef = useRef<string | null>(null);
-	const warmNext = useCallback(
+	/** Lets the server work out a song's stream ahead of time, so it starts at once when its turn comes. */
+	const warmStream = useCallback((id: string) => {
+		if (isLocalId(id) || warmedRef.current === id) return;
+		warmedRef.current = id;
+		const probe = new Audio();
+		probe.preload = 'metadata';
+		// Asked for the way the player asks: a copy the browser kept from a request without CORS can't be played by it.
+		if (canReadAudio()) probe.crossOrigin = 'anonymous';
+		probe.src = api.getStreamURL(id);
+		setTimeout(() => {
+			probe.removeAttribute('src');
+			probe.load();
+		}, 8000);
+	}, []);
+
+	// With the Lyrics tab open, the next song and its lyrics are asked for shortly before it takes over.
+	const prepareNext = useCallback(
 		(seconds: number) => {
 			const media = store.get(currentMediaAtom);
 			const audio = playerRef.current as HTMLMediaElement | null;
-			if (!media || !audio || !(audio.duration > 0) || audio.duration - seconds > 20) return;
-			const queue = Object.keys(store.get(currentPlaylistAtom));
-			const nextId = queue[queue.indexOf(media.id) + 1];
-			if (!nextId || isLocalId(nextId) || warmedRef.current === nextId) return;
-			warmedRef.current = nextId;
-			// Lets the server work out the next song's stream now, so it starts at once when this one ends.
-			const probe = new Audio();
-			probe.preload = 'metadata';
-			probe.src = api.getStreamURL(nextId);
-			setTimeout(() => {
-				probe.removeAttribute('src');
-				probe.load();
-			}, 8000);
+			const controls = store.get(mediaControlsAtom);
+			if (!media || !audio || !(audio.duration > 0) || controls?.isLooping) return;
+			if (controls?.isSidePanelClosed || store.get(sidebarTabAtom) !== LYRICS_TAB) return;
+			const next = nextAfter(media.id);
+			if (!next) return;
+
+			// With automix the next song comes in before this one ends, where the overlap starts.
+			const mixes = store.get(automixOnAtom) && canFade() && !discordRef.current;
+			const takesOver = mixes
+				? Math.min(audio.duration, planMix(analysisOf(media.id), analysisOf(next.id), MIX_SECONDS, audio.duration).startAt)
+				: audio.duration;
+			if (takesOver - seconds > PREFETCH_SECONDS) return;
+
+			prefetchLyrics(next.id, lyricsQuery(next.id, next.name, next.artist.name, next.album?.name, next.duration));
+			// Automix has its own copy of the song on the way or in hand.
+			if (armingRef.current !== next.id && armedRef.current?.id !== next.id) warmStream(next.id);
 		},
-		[store]
+		[store, playerRef, nextAfter, warmStream]
 	);
 
 	useEffect(() => {
@@ -965,7 +988,10 @@ export default memo(function MediaPlayer() {
 						// The bar shows the song going while it is mixed away: its time goes to the slider.
 						else if (shownMixRef.current?.deck === index) setMixFromSeconds(seconds);
 					}
-					if (mine()) automixTick();
+					if (mine()) {
+						automixTick();
+						if (typeof seconds === 'number') prepareNext(seconds);
+					}
 				}}
 				onProgress={only((p: any) => {
 					if (typeof p?.playedSeconds === 'number') setCurrentSeconds(p.playedSeconds);

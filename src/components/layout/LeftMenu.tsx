@@ -32,7 +32,8 @@ import type { SearchResult } from '../../types/SearchResult';
 import { type Related as RelatedData, type Word, api } from '../../util/api';
 import { UNKNOWN_ARTIST, isLocalId } from '../../util/localFiles';
 import { withMusicGaps } from '../../util/lyricGaps';
-import { LYRIC_SOURCES, type LyricsResult, loadLyrics } from '../../util/lyricsLoader';
+import { type LyricsResult, loadLyrics } from '../../util/lyricsLoader';
+import { lyricsQuery, prefetchedLyrics } from '../../util/lyricsPrefetch';
 import SungWords from './SungWords';
 import { isHostAtom } from '../general/AppFlow';
 import Arrive from '../general/Arrive';
@@ -970,10 +971,10 @@ const Lyrics = memo(function Lyrics({
 	mediaArtist,
 	mediaAlbum
 }: Readonly<{ mediaId?: string; mediaName?: string; mediaArtist?: string; mediaAlbum?: string }>) {
-	const [lyricsRes, setLyricsRes] = useState<LyricsResult | null>(null);
-	const [isLoading, setIsLoading] = useState(false);
+	// What has been found, and for which song: the last song's lyrics are never shown as this one's.
+	const [loaded, setLoaded] = useState<{ id: string; result: LyricsResult | null; done: boolean } | null>(null);
 	const [currentMedia] = useAtom(currentMediaAtom);
-	const shown = useRef<{ id: string; result: LyricsResult | null } | null>(null);
+	const shown = useRef<{ id: string; result: LyricsResult | null; done: boolean } | null>(null);
 
 	// The length picks which version of the lyrics to use; it can arrive a moment after the song does.
 	const duration = currentMedia?.duration ?? 0;
@@ -984,34 +985,27 @@ const Lyrics = memo(function Lyrics({
 		// that answer in place (no skeleton, and the view follows the song's time, so it stays on the line being sung).
 		// The cleanup stops listening when the song changes, so a slow answer for the last one can't replace this one's.
 		// Asked again for the same song (its length turned up), what is showing stays until something better is found.
-		const sameSong = shown.current?.id === mediaId;
-		if (!sameSong) {
-			setLyricsRes(null);
-			setIsLoading(true);
+		// Lyrics fetched ahead of the song (see util/lyricsPrefetch.ts) show at once, with no skeleton.
+		if (shown.current?.id !== mediaId) {
+			shown.current = { id: mediaId, result: prefetchedLyrics(mediaId), done: false };
+			setLoaded(shown.current);
 		}
-		shown.current = { id: mediaId, result: sameSong ? shown.current!.result : null };
-		// A file from this device is not known to YouTube: only the source that looks a song up by its name and artist can find it.
-		const local = isLocalId(mediaId);
 		return loadLyrics({
+			...lyricsQuery(mediaId, mediaName, mediaArtist, mediaAlbum, duration),
 			showing: shown.current.result,
-			sources: local ? (['lrclib'] as const) : LYRIC_SOURCES,
-			fetchSource: (source) =>
-				api.content.lyricsFrom(
-					source,
-					mediaId,
-					mediaName || undefined,
-					mediaArtist && mediaArtist !== UNKNOWN_ARTIST ? mediaArtist : undefined,
-					mediaAlbum || undefined,
-					duration
-				),
 			onResult: (result) => {
-				shown.current = { id: mediaId, result };
-				setLyricsRes(result);
-				setIsLoading(false);
+				shown.current = { id: mediaId, result, done: false };
+				setLoaded(shown.current);
 			},
-			onDone: () => setIsLoading(false)
+			onDone: () => {
+				shown.current = { id: mediaId, result: shown.current?.result ?? null, done: true };
+				setLoaded(shown.current);
+			}
 		});
 	}, [mediaId, mediaName, mediaArtist, mediaAlbum, duration]);
+
+	const lyricsRes = loaded && loaded.id === mediaId ? loaded.result : null;
+	const isLoading = !!mediaId && !lyricsRes && !(loaded?.id === mediaId && loaded.done);
 
 	const syncedLyrics = useMemo(
 		() => (lyricsRes?.type === 'synced' ? parseSyncedLyrics(lyricsRes.lyrics, lyricsRes.words) : []),
@@ -1029,7 +1023,7 @@ const Lyrics = memo(function Lyrics({
 	}
 
 	if (syncedLyrics.length > 0) {
-		return <SyncedLyrics lyrics={syncedLyrics} currentMedia={currentMedia} />;
+		return <SyncedLyrics key={mediaId} lyrics={syncedLyrics} currentMedia={currentMedia} />;
 	}
 
 	// For plain lyrics, estimate timestamps based on line position and song duration
@@ -1041,6 +1035,7 @@ const Lyrics = memo(function Lyrics({
 
 	return (
 		<Flex
+			key={mediaId}
 			w='100%'
 			h='100%'
 			pr='10px'

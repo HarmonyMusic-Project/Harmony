@@ -85,6 +85,12 @@ export type SearchSection = { title: string; filter: SearchFilter | null; items:
 export type SearchItem = ShelfItem & { kind: string };
 export type SearchPage = { top: SearchItem | null; topItems: SearchItem[]; results: SearchItem[]; sections: SearchSection[] };
 
+/** The listener's country, from the browser's languages ("es-ES" says ES), for a feed of what is played there. */
+const getRegion = () =>
+	typeof navigator === 'undefined'
+		? undefined
+		: navigator.languages.map((language) => /-([A-Z]{2})$/.exec(language)?.[1]).find(Boolean);
+
 export type Home = { chips: { title: string; params: string }[]; shelves: Shelf[]; continuation?: string };
 
 const getPage = async (kind: 'artist' | 'album' | 'playlist', id: string) => {
@@ -109,9 +115,6 @@ export const api = {
 	 * that has no length, and can't be seeked in.
 	 */
 	getVideoURL: (songId: string) => `${getStreamBase()}/video/${encodeURIComponent(songId)}`,
-	getDownloadURL: (songId: string, filename: string) => {
-		return `${getDesktopAudioBase() ?? getStreamBase()}/stream/${encodeURIComponent(songId)}.m4a?dl=1&name=${encodeURIComponent(filename)}`;
-	},
 	getMediaStream: async (songId: string) => {
 		const response = await fetch(api.getStreamURL(songId));
 		return response;
@@ -142,6 +145,8 @@ export const api = {
 				if (mine) return mine;
 			}
 			const qs = new URLSearchParams();
+			const region = getRegion();
+			if (region) qs.set('gl', region);
 			if (opts.params) qs.set('params', opts.params);
 			if (opts.continuation) qs.set('continuation', opts.continuation);
 			try {
