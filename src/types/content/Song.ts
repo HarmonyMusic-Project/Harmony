@@ -17,4 +17,6 @@ export type Song = {
 	} | null;
 	duration: number;
 	thumbnail: string | null;
+	/** A file from the host's device, shared in a session: where everyone in it plays the file from. */
+	sharedUrl?: string;
 };

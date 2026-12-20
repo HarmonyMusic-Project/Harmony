@@ -27,7 +27,7 @@ import {
 	study
 } from '../../util/automix';
 import { isLocalId } from '../../util/localFiles';
-import { localObjectURL } from '../../util/localLibrary';
+import { localObjectURL, sharedURL } from '../../util/localLibrary';
 import { lyricsQuery, prefetchLyrics } from '../../util/lyricsPrefetch';
 import { roomPlayback, roomPosition } from '../../util/roomSync';
 import MediaSlider from '../layout/MediaSlider';
@@ -36,7 +36,7 @@ import { player } from '../../util/playerElement';
 import { hasRequestedSyncRef, isHostAtom, socket } from './AppFlow';
 
 /** Where a song's sound comes from: the streaming server, or, for a file from this device, an address for the file itself. */
-const playbackURL = (id: string) => (isLocalId(id) ? (localObjectURL(id) ?? '') : api.getStreamURL(id));
+const playbackURL = (id: string) => (isLocalId(id) ? (localObjectURL(id) ?? sharedURL(id) ?? '') : api.getStreamURL(id));
 
 /** One of the two audio elements. One plays the song; the other is made ready with the next, so they can overlap. */
 type Deck = { url?: string; mediaId?: string };
