@@ -14,7 +14,6 @@ import {
 	ModalOverlay,
 	Text,
 	Textarea,
-	useToast
 } from '@chakra-ui/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -43,7 +42,6 @@ const field = {
 /** Signing in with cookies copied from the person's own browser: the secondary way, for when Google's sign-in page won't do. */
 export default function CookieLoginModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
 	const { signInWithCookies } = useAccountActions();
-	const toast = useToast();
 	const [text, setText] = useState('');
 	const [busy, setBusy] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
@@ -79,7 +77,6 @@ export default function CookieLoginModal({ isOpen, onClose }: { isOpen: boolean;
 		const result = await signInWithCookies(parsed.cookies);
 		setBusy(false);
 		if (result.ok) {
-			toast({ status: 'success', variant: 'subtle', position: 'top', title: 'Signed in with your cookies' });
 			onClose();
 		} else {
 			setFailure(FAILURES[result.reason]);

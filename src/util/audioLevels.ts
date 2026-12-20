@@ -24,6 +24,16 @@ let waveBins: Uint8Array;
 const floors = BANDS.map(() => 1);
 const peaks = BANDS.map(() => 0);
 
+/** What the Visualizer BETA may read: the context and the fine analyser above. Only read from them. */
+export interface AnalysisTap {
+	readonly context: AudioContext;
+	readonly analyser: AnalyserNode;
+	/** Goes up each time a new song is listened to (the source behind the analyser was made again). */
+	readonly generation: number;
+}
+// Added for the BETA (T03); it changes nothing of what listenTo does.
+let tap: AnalysisTap | null = null;
+
 /**
  * Asking to read audio that may not be read stops it playing. That is the case in desktop app versions that don't
  * say otherwise, so there the wave keeps its plain animation.
@@ -84,6 +94,7 @@ export function listenTo(element: unknown) {
 		}
 		source.connect(analyser);
 		source.connect(fine);
+		tap = { context, analyser: fine, generation: (tap?.generation ?? 0) + 1 };
 	} catch {
 		// Audio the page isn't allowed to read: the plain animation stays.
 		source?.disconnect();
@@ -127,6 +138,13 @@ export function readSpectrumDb(): Float32Array | null {
 	fine.getFloatFrequencyData(fineDb);
 	return fineDb;
 }
+
+/**
+ * Read-only access to what is already listening to the song, for the Visualizer BETA, or null when nothing is. The caller
+ * only reads: it must not connect, disconnect, resume or close anything, nor change the analyser's settings. Nothing is
+ * created here, so asking costs no audio and adds no path to the speakers.
+ */
+export const getAnalysisTap = (): AnalysisTap | null => (source ? tap : null);
 
 /** How many hertz each bin of the spectrum is. */
 export const binHz = () => (context ? context.sampleRate / (fine?.fftSize ?? 2048) : 21.5);

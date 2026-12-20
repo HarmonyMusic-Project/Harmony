@@ -1,5 +1,6 @@
-import { Box, Menu, MenuButton, MenuItem, MenuList, Portal, useToast } from '@chakra-ui/react';
+import { Box, Menu, MenuButton, MenuItem, MenuList, Portal, Text } from '@chakra-ui/react';
 import { useAtom, useAtomValue } from 'jotai';
+import { useState } from 'react';
 import { MdContentCopy, MdOpenInNew, MdPlayArrow, MdPlaylistAdd, MdShuffle } from 'react-icons/md';
 import { entityMenuAtom } from '../../atoms/EntityMenuAtom';
 import { useNav } from '../../hooks/useNav';
@@ -17,19 +18,22 @@ export default function EntityContextMenu() {
 	const isHost = useAtomValue(isHostAtom);
 	const { playMedia, addMedia } = useQueueActions();
 	const { openAlbum, openArtist, openPlaylist } = useNav();
-	const toast = useToast();
+	// Shown in the menu, which stays open, when the songs of what it was opened on can't be loaded.
+	const [problem, setProblem] = useState(false);
 
 	if (!open) return null;
 	const { x, y, ...entity } = open;
 	const close = () => setOpen(null);
 
 	const withTracks = async (use: (songs: Awaited<ReturnType<typeof entityTracks>>) => void) => {
+		setProblem(false);
 		const songs = await entityTracks(entity);
 		if (songs.length === 0) {
-			toast({ status: 'error', variant: 'subtle', position: 'top', title: "Couldn't load its songs" });
+			setProblem(true);
 			return;
 		}
 		use(songs);
+		close();
 	};
 
 	const openIt = () =>
@@ -45,12 +49,13 @@ export default function EntityContextMenu() {
 					</MenuItem>
 					{isHost && (
 						<>
-							<MenuItem {...item} icon={<MdPlayArrow fontSize='20px' />} onClick={() => void withTracks((songs) => playMedia(songs))}>
+							<MenuItem {...item} icon={<MdPlayArrow fontSize='20px' />} closeOnSelect={false} onClick={() => void withTracks((songs) => playMedia(songs))}>
 								Play
 							</MenuItem>
 							<MenuItem
 								{...item}
 								icon={<MdShuffle fontSize='20px' />}
+								closeOnSelect={false}
 								onClick={() => void withTracks((songs) => playMedia(songs, { shuffle: true }))}
 							>
 								Shuffle
@@ -60,20 +65,20 @@ export default function EntityContextMenu() {
 					<MenuItem
 						{...item}
 						icon={<MdPlaylistAdd fontSize='20px' />}
+						closeOnSelect={false}
 						onClick={() =>
 							void withTracks((songs) => {
-								const added = addMedia(songs);
-								toast({
-									status: 'success',
-									variant: 'subtle',
-									position: 'top',
-									title: added > 0 ? `Added ${added} song${added === 1 ? '' : 's'} to the queue` : 'Already in the queue'
-								});
+								addMedia(songs);
 							})
 						}
 					>
 						Add to queue
 					</MenuItem>
+					{problem && (
+						<Text role='alert' px='12px' py='6px' fontSize='sm' color='red.300'>
+							Couldn't load its songs. Try again.
+						</Text>
+					)}
 					<MenuItem {...item} icon={<MdContentCopy fontSize='18px' />} onClick={() => void copyText(entityUrl(entity))}>
 						Copy link
 					</MenuItem>

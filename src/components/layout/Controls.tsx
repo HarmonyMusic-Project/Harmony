@@ -279,14 +279,18 @@ export default memo(function Controls() {
 				<IconButton
 					variant='ghost'
 					icon={like.rating === 'LIKE' ? <MdThumbUp fontSize='22px' /> : <MdThumbUpOffAlt fontSize='22px' />}
-					aria-label={like.rating === 'LIKE' ? 'Remove from Liked songs' : 'Add to Liked songs'}
+					aria-label={like.failed ? "Couldn't update. Try again" : like.rating === 'LIKE' ? 'Remove from Liked songs' : 'Add to Liked songs'}
+					title={like.failed ? "Couldn't update. Try again" : undefined}
+					color={like.failed ? 'red.300' : undefined}
 					aria-pressed={like.rating === 'LIKE'}
 					onClick={() => void like.toggleLike()}
 				/>
 				<IconButton
 					variant='ghost'
 					icon={like.rating === 'DISLIKE' ? <MdThumbDown fontSize='22px' /> : <MdThumbDownOffAlt fontSize='22px' />}
-					aria-label={like.rating === 'DISLIKE' ? 'Remove dislike' : 'Dislike'}
+					aria-label={like.failed ? "Couldn't update. Try again" : like.rating === 'DISLIKE' ? 'Remove dislike' : 'Dislike'}
+					title={like.failed ? "Couldn't update. Try again" : undefined}
+					color={like.failed ? 'red.300' : undefined}
 					aria-pressed={like.rating === 'DISLIKE'}
 					onClick={() => void like.toggleDislike()}
 				/>

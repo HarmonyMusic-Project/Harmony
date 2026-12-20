@@ -1,6 +1,7 @@
 'use client';
 
 import {
+	Badge,
 	Box,
 	Button,
 	CloseButton,
@@ -25,7 +26,7 @@ import {
 } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { type CSSProperties, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, lazy, type RefObject, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { IconType } from 'react-icons';
 import {
 	MdApps,
@@ -39,6 +40,7 @@ import {
 	MdHexagon,
 	MdHub,
 	MdLocalFireDepartment,
+	MdScience,
 	MdMyLocation,
 	MdOpacity,
 	MdStar,
@@ -64,7 +66,14 @@ import {
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { isPlayingAtom } from '../../atoms/MediaControlAtom';
 import { paletteAtom } from '../../atoms/PaletteAtom';
-import { visualizerModeAtom, visualizerOptionsAtom, visualizerStyleAtom } from '../../atoms/VisualizerModeAtom';
+import {
+	BETA_STYLE,
+	visualizerBetaEnabledAtom,
+	visualizerModeAtom,
+	visualizerOptionsAtom,
+	visualizerStyleAtom
+} from '../../atoms/VisualizerModeAtom';
+import { VisualizerErrorBoundary } from '../../features/visualizer-beta/ui/VisualizerErrorBoundary';
 import { getImageUrl } from '../../util/api';
 import { menuSurface } from '../../util/surface';
 import {
@@ -118,6 +127,9 @@ const ICONS: Record<string, IconType> = {
 	network: MdHub,
 	hive: MdHexagon
 };
+
+/** The BETA's stage is its own chunk: it is only fetched when someone picks it. */
+const BetaStage = lazy(() => import('../../features/visualizer-beta'));
 
 /** What the switcher goes through: Auto, then each look. */
 const CHOICES = ['auto', ...LOOKS.map((look) => look.id)];
@@ -494,12 +506,20 @@ export default function VisualizerView() {
 	const playing = useAtomValue(isPlayingAtom);
 	const setMode = useSetAtom(visualizerModeAtom);
 	const [style, setStyle] = useAtom(visualizerStyleAtom);
-	const current = CHOICES.includes(style) ? style : 'ring';
+	const betaEnabled = useAtomValue(visualizerBetaEnabledAtom);
+	// The BETA is not one of the looks (Auto never rotates to it); a stored choice of it falls back when the flag is off.
+	const beta = betaEnabled && style === BETA_STYLE;
+	const current = beta ? BETA_STYLE : CHOICES.includes(style) ? style : 'ring';
 
 	const smallCover = useRef<HTMLDivElement>(null);
 	const options = useAtomValue(visualizerOptionsAtom);
-	const label = current === 'auto' ? 'Auto' : lookById(current).label;
-	const CurrentIcon = ICONS[current] ?? MdDonutLarge;
+	const label = beta ? 'Visualizer BETA' : current === 'auto' ? 'Auto' : lookById(current).label;
+	const CurrentIcon = beta ? MdScience : (ICONS[current] ?? MdDonutLarge);
+
+	// The classic stage sets the small cover's opacity; while it is not mounted the BETA keeps it hidden.
+	useEffect(() => {
+		if (beta && smallCover.current) smallCover.current.style.opacity = '0';
+	}, [beta]);
 
 	return (
 		<motion.div
@@ -519,7 +539,22 @@ export default function VisualizerView() {
 					overflow='hidden'
 					sx={{ containerType: 'size' }}
 				>
-					{media && <Stage playing={playing} style={current} mediaId={media.id} smallCover={smallCover} options={options} />}
+					{media &&
+							(beta ? (
+								<VisualizerErrorBoundary
+									fallback={
+										<Text position='absolute' inset={0} display='grid' placeItems='center' fontSize='sm' opacity={0.7}>
+											Visualizer BETA could not load. Pick another look.
+										</Text>
+									}
+								>
+									<Suspense fallback={null}>
+										<BetaStage />
+									</Suspense>
+								</VisualizerErrorBoundary>
+							) : (
+								<Stage playing={playing} style={current} mediaId={media.id} smallCover={smallCover} options={options} />
+							))}
 					<Flex position='absolute' top='10px' left='10px' align='center' gap='2px'>
 					<Menu isLazy placement='bottom-start'>
 						{/* A ghost button, like the ones in the player bar. */}
@@ -572,7 +607,31 @@ export default function VisualizerView() {
 											</Text>
 										</MenuItem>
 									);
-								})}
+									})}
+								{betaEnabled && (
+									<MenuItem
+										onClick={() => setStyle(BETA_STYLE)}
+										aria-checked={beta}
+										gridColumn='1 / -1'
+										bg={beta ? '#FFFFFF26' : '#FFFFFF0D'}
+										_hover={{ bg: beta ? '#FFFFFF33' : '#FFFFFF1A' }}
+										_focus={{ bg: beta ? '#FFFFFF33' : '#FFFFFF1A' }}
+										borderRadius='10px'
+										border='1px solid'
+										borderColor={beta ? '#FFFFFF66' : 'transparent'}
+										p='10px 6px'
+										display='flex'
+										alignItems='center'
+										justifyContent='center'
+										gap='10px'
+									>
+										<MdScience size={20} />
+										<Text fontSize='13px' fontWeight='semibold' lineHeight='1.1'>
+											Visualizer
+										</Text>
+										<Badge fontSize='10px'>BETA</Badge>
+									</MenuItem>
+								)}
 							</MenuList>
 						</Portal>
 					</Menu>
@@ -583,7 +642,13 @@ export default function VisualizerView() {
 						<Portal>
 							<PopoverContent {...menuSurface} w='min(340px, calc(100vw - 24px))' zIndex={20}>
 								<PopoverBody maxH='min(70vh, 560px)' overflowY='auto' p='14px'>
-									<OptionsPanel lookId={current} />
+									{beta ? (
+											<Text fontSize='sm' opacity={0.8}>
+												Visualizer BETA has no settings yet.
+											</Text>
+										) : (
+											<OptionsPanel lookId={current} />
+										)}
 								</PopoverBody>
 							</PopoverContent>
 						</Portal>

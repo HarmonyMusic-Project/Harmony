@@ -5,7 +5,7 @@ import { useAtomValue } from 'jotai';
 import { useEffect, useState } from 'react';
 import { MdNotificationsActive, MdPersonAdd } from 'react-icons/md';
 import { accountAtom } from '../../atoms/AccountAtom';
-import { useAccountToast } from '../../hooks/useAccountToast';
+import { useFlash } from '../../hooks/useFlash';
 import { artistSubscription, canActAsAccount, setSubscription } from '../../util/account';
 
 /**
@@ -17,7 +17,7 @@ export default function SubscribeButton({ artistId }: Readonly<{ artistId: strin
 	const available = account.status === 'in' && canActAsAccount();
 	const [state, setState] = useState<{ subscribed: boolean; channelId: string } | null>(null);
 	const [working, setWorking] = useState(false);
-	const tell = useAccountToast();
+	const [failed, flashFailed] = useFlash();
 
 	useEffect(() => {
 		setState(null);
@@ -42,10 +42,9 @@ export default function SubscribeButton({ artistId }: Readonly<{ artistId: strin
 		setWorking(true);
 		const ok = await setSubscription(state.channelId, next);
 		setWorking(false);
-		if (ok) tell(next ? 'Subscribed' : 'Unsubscribed', 'success');
-		else {
+		if (!ok) {
 			setState({ ...state, subscribed: !next });
-			tell("YouTube didn't take that. Try again.", 'error');
+			flashFailed();
 		}
 	};
 
@@ -53,12 +52,13 @@ export default function SubscribeButton({ artistId }: Readonly<{ artistId: strin
 		<Button
 			variant={state.subscribed ? 'outline' : 'solid'}
 			borderRadius='full'
+			colorScheme={failed ? 'red' : undefined}
 			leftIcon={state.subscribed ? <MdNotificationsActive fontSize='20px' /> : <MdPersonAdd fontSize='20px' />}
 			aria-pressed={state.subscribed}
 			isLoading={working}
 			onClick={() => void toggle()}
 		>
-			{state.subscribed ? 'Subscribed' : 'Subscribe'}
+			{failed ? "Couldn't update. Try again" : state.subscribed ? 'Subscribed' : 'Subscribe'}
 		</Button>
 	);
 }

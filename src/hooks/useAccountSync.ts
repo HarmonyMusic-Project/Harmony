@@ -1,4 +1,3 @@
-import { useToast } from '@chakra-ui/react';
 import { useAtom } from 'jotai';
 import { useCallback, useEffect } from 'react';
 import { accountAtom } from '../atoms/AccountAtom';
@@ -11,7 +10,6 @@ import type { SessionCookie } from '../util/cookieParser';
  */
 export function useAccountSync() {
 	const [account, setAccount] = useAtom(accountAtom);
-	const toast = useToast();
 
 	const load = useCallback(async () => {
 		const bridge = accountBridge();
@@ -39,13 +37,12 @@ export function useAccountSync() {
 			setAccountSignedIn(false);
 			setAccount((previous) => {
 				if (previous.status !== 'in') return previous;
-				toast({ status: 'warning', variant: 'subtle', position: 'top', title: 'Your Google session ended. Sign in again.' });
 				return { ...previous, status: 'lapsed', info: null };
 			});
 		};
 		window.addEventListener(SESSION_LAPSED, onLapsed);
 		return () => window.removeEventListener(SESSION_LAPSED, onLapsed);
-	}, [setAccount, toast]);
+	}, [setAccount]);
 
 	return { account, reload: load };
 }

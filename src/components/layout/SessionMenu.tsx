@@ -12,18 +12,18 @@ import {
 	PopoverTrigger,
 	Portal,
 	Text,
-	useDisclosure,
-	useToast
+	useDisclosure
 } from '@chakra-ui/react';
 import { useAtomValue } from 'jotai';
 import { useRef, useState } from 'react';
-import { MdGroupAdd, MdLink, MdLogout, MdOpenInNew, MdStar } from 'react-icons/md';
+import { MdCheck, MdGroupAdd, MdLink, MdLogout, MdOpenInNew, MdStar } from 'react-icons/md';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { hostIDAtom } from '../../atoms/HostIDAtom';
 import { participantsAtom } from '../../atoms/ParticipantsAtom';
 import { sessionAtom } from '../../atoms/SessionAtom';
 import { userIDAtom } from '../../atoms/UserIDAtom';
 import { useCloseOnOutsideClick } from '../../hooks/useCloseOnOutsideClick';
+import { useFlash } from '../../hooks/useFlash';
 import { copyText, parseSessionCode, sessionUrl } from '../../util/sessionLink';
 import { menuSurface } from '../../util/surface';
 import { isHostAtom, session, socket } from '../general/AppFlow';
@@ -32,8 +32,18 @@ import { isHostAtom, session, socket } from '../general/AppFlow';
 const primary = { bg: 'white', color: 'black', borderRadius: 'full', _hover: { bg: '#E5E5E5' }, _active: { bg: '#D5D5D5' } };
 const secondary = { variant: 'outline', borderRadius: 'full' } as const;
 
-const avatarOf = (p: any) =>
-	p.avatarURL ? p.avatarURL : `https://api.dicebear.com/9.x/identicon/svg?seed=${p.id}&backgroundColor=111011`;
+// A person with no picture gets the plain person icon on a colour of their own, the same one every time.
+const AVATAR_COLORS = ['#1A73E8', '#188038', '#D93025', '#E37400', '#A142F4', '#129EAF', '#D01884', '#5F6368'];
+const colorOf = (id: string) => {
+	let hash = 0;
+	for (const char of String(id)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+	return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+};
+
+function ParticipantAvatar({ p }: { p: { id: string; name?: string; avatarURL?: string } }) {
+	// Without a name Chakra draws the person icon; with a picture the name is only the fallback if it doesn't load.
+	return <Avatar size='sm' src={p.avatarURL} name={p.avatarURL ? p.name : undefined} bg={colorOf(p.id)} color='white' />;
+}
 
 /** Listening is private until a session is started here, or someone else's is joined. */
 export default function SessionMenu() {
@@ -47,24 +57,21 @@ export default function SessionMenu() {
 	const [link, setLink] = useState('');
 	// Shown to be copied by hand when copying it for them fails.
 	const [manualLink, setManualLink] = useState('');
-	const toast = useToast();
+	const [copied, flashCopied] = useFlash();
+	const [invalidLink, setInvalidLink] = useState(false);
 	const { isOpen, onOpen, onClose } = useDisclosure();
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const contentRef = useRef<HTMLElement>(null);
 	// Pressing anywhere else closes it, whatever the page under the press does with it.
 	useCloseOnOutsideClick(isOpen, onClose, [triggerRef, contentRef]);
 
-	const notify = (status: 'success' | 'error', title: string) =>
-		toast({ status, title, variant: 'subtle', position: 'top' });
-
 	const share = async () => {
 		const url = sessionUrl(current ?? session.start(), isActivity);
 		if (await copyText(url)) {
 			setManualLink('');
-			notify('success', 'Session link copied');
+			flashCopied();
 		} else {
 			setManualLink(url);
-			notify('error', "Couldn't copy the link. You can select it in the menu.");
 		}
 	};
 
@@ -77,11 +84,12 @@ export default function SessionMenu() {
 		event.preventDefault();
 		const code = parseSessionCode(link);
 		if (!code) {
-			notify('error', "That isn't a session link or code");
+			setInvalidLink(true);
 			return;
 		}
 		session.join(code);
 		setLink('');
+		setInvalidLink(false);
 	};
 
 	return (
@@ -91,7 +99,7 @@ export default function SessionMenu() {
 					<Button ref={triggerRef} px='8px' aria-label='Session'>
 						<AvatarGroup size='sm' max={2} cursor='pointer'>
 							{participants.map((p) => (
-								<Avatar size='sm' key={p.id} src={avatarOf(p)} name={p.name} />
+								<ParticipantAvatar key={p.id} p={p} />
 							))}
 						</AvatarGroup>
 					</Button>
@@ -109,7 +117,7 @@ export default function SessionMenu() {
 								{participants?.map((p) => (
 									// A row like the ones in the queue.
 									<Flex key={p.id} align='center' gap='10px' p='8px' borderRadius='10px' bg='#FFFFFF10' flexShrink={0}>
-										<Avatar size='sm' src={avatarOf(p)} name={p.name} />
+										<ParticipantAvatar p={p} />
 										<Text fontSize='sm' fontWeight={600} noOfLines={1}>
 											{p.name ?? 'Anonymous'}
 											{userID === p.id && ' (you)'}
@@ -139,8 +147,8 @@ export default function SessionMenu() {
 								<Text fontSize='sm' opacity={0.65}>
 									Anyone with the link can join from a browser, without Discord.
 								</Text>
-								<Button size='sm' flexShrink={0} {...primary} leftIcon={<MdLink size={18} />} onClick={share}>
-									Copy link
+								<Button size='sm' flexShrink={0} {...primary} leftIcon={copied ? <MdCheck size={18} /> : <MdLink size={18} />} onClick={share}>
+									{copied ? 'Link copied' : 'Copy link'}
 								</Button>
 								<Button size='sm' flexShrink={0} {...secondary} leftIcon={<MdOpenInNew />} onClick={openInBrowser}>
 									Open in browser
@@ -149,6 +157,11 @@ export default function SessionMenu() {
 						)}
 
 						{manualLink && (
+								<Text fontSize='sm' color='red.300' role='alert'>
+									Couldn't copy the link. Select it below instead.
+								</Text>
+							)}
+							{manualLink && (
 							<Input
 								variant='filled'
 								size='sm'
@@ -163,8 +176,8 @@ export default function SessionMenu() {
 
 						{!isActivity && (
 							<>
-								<Button size='sm' flexShrink={0} {...primary} leftIcon={<MdLink size={18} />} onClick={share}>
-									{current ? 'Copy link' : 'Share session'}
+								<Button size='sm' flexShrink={0} {...primary} leftIcon={copied ? <MdCheck size={18} /> : <MdLink size={18} />} onClick={share}>
+									{copied ? 'Link copied' : current ? 'Copy link' : 'Share session'}
 								</Button>
 								<Flex as='form' onSubmit={join} gap='8px'>
 									<Input
@@ -174,12 +187,21 @@ export default function SessionMenu() {
 										focusBorderColor='#FFFFFF30'
 										placeholder={current ? 'Join another: link or code' : 'Paste a link or code'}
 										value={link}
-										onChange={(e) => setLink(e.target.value)}
+										isInvalid={invalidLink}
+										onChange={(e) => {
+											setLink(e.target.value);
+											setInvalidLink(false);
+										}}
 									/>
 									<Button size='sm' flexShrink={0} {...secondary} type='submit' isDisabled={!link.trim()}>
 										Join
 									</Button>
 								</Flex>
+								{invalidLink && (
+									<Text fontSize='sm' color='red.300' role='alert'>
+										That isn't a session link or code.
+									</Text>
+								)}
 								{current && (
 									<Button
 										size='sm'

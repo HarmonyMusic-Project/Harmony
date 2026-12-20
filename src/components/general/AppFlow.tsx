@@ -7,8 +7,7 @@ import {
 	ModalFooter,
 	ModalHeader,
 	ModalOverlay,
-	Text,
-	useToast
+	Text
 } from '@chakra-ui/react';
 import { DiscordSDK, Events } from '@discord/embedded-app-sdk';
 import { useAtom, useStore, useAtomValue, useSetAtom } from 'jotai';
@@ -93,7 +92,6 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 	const hasJoinedRef = useRef(false);
 	const setHostID = useSetAtom(hostIDAtom);
 	const setSession = useSetAtom(sessionAtom);
-	const toast = useToast();
 	// The session code, readable from event handlers.
 	const roomRef = useRef<string | null>(null);
 	// How the current session was entered: made here, joined from the menu, or opened by its link.
@@ -194,10 +192,6 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		// taking whatever the room holds (nothing, if it was forgotten meanwhile).
 		const local = store.get(currentMediaAtom);
 		const entry = entryRef.current;
-		if (!rejoining && entry === 'join' && data.participants?.length < 2) {
-			toast({ status: 'info', variant: 'subtle', position: 'top', title: 'Nobody else is in that session yet' });
-		}
-
 		if (isHost && ((entry === 'start' && !rejoining) || (local && (rejoining || !data.currentMedia)))) {
 			setParticipants(data.participants);
 			setIsModalOpen(false);

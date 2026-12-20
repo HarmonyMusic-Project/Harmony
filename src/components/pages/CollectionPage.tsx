@@ -30,7 +30,7 @@ import { MdDelete, MdEdit, MdLibraryAdd, MdLibraryAddCheck, MdPlayArrow, MdPlayl
 import { useSetAtom } from 'jotai';
 import { useEffect } from 'react';
 import { pageImageAtom } from '../../atoms/PageImageAtom';
-import { useAccountToast } from '../../hooks/useAccountToast';
+import { useFlash } from '../../hooks/useFlash';
 import { useNav } from '../../hooks/useNav';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
@@ -54,7 +54,13 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 	const { playMedia, addMedia } = useQueueActions();
 	const fade = useScrollFade<HTMLDivElement>({ axis: 'y', fade: 36 });
 	const isAlbum = data.type === 'ALBUM';
-	const tell = useAccountToast();
+	const [saveFailed, flashSaveFailed] = useFlash();
+	const [trackProblem, setTrackProblem] = useState<string | null>(null);
+	useEffect(() => {
+		if (!trackProblem) return;
+		const timer = setTimeout(() => setTrackProblem(null), 5000);
+		return () => clearTimeout(timer);
+	}, [trackProblem]);
 	const { back } = useNav();
 
 	// What can change on the page, as the account changes it: the tracks (taken out, moved), the name, whether it is saved.
@@ -74,6 +80,8 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 	const remove = useDisclosure();
 	const keepRef = useRef<HTMLButtonElement>(null);
 	const [working, setWorking] = useState(false);
+	// What went wrong in the open dialog, shown in it, so it can be tried again.
+	const [dialogProblem, setDialogProblem] = useState<string | null>(null);
 
 	const toggleSaved = async () => {
 		if (!data.saveId || working) return;
@@ -82,10 +90,9 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 		setWorking(true);
 		const ok = await saveToLibrary(data.saveId, next);
 		setWorking(false);
-		if (ok) tell(next ? 'Saved to your library' : 'Removed from your library', 'success');
-		else {
+		if (!ok) {
 			setSaved(!next);
-			tell("YouTube didn't take that. Try again.", 'error');
+			flashSaveFailed();
 		}
 	};
 
@@ -93,25 +100,25 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 		const title = draft.trim();
 		if (!title || working) return;
 		setWorking(true);
+		setDialogProblem(null);
 		const ok = await renamePlaylist(data.id, title);
 		setWorking(false);
 		if (ok) {
 			setName(title);
 			rename.onClose();
-			tell('Playlist renamed', 'success');
-		} else tell("YouTube didn't rename it. Try again.", 'error');
+		} else setDialogProblem("YouTube didn't rename it. Try again.");
 	};
 
 	const doDelete = async () => {
 		if (working) return;
 		setWorking(true);
+		setDialogProblem(null);
 		const ok = await deletePlaylist(data.id);
 		setWorking(false);
-		remove.onClose();
 		if (ok) {
-			tell('Playlist deleted', 'success');
+			remove.onClose();
 			back();
-		} else tell("YouTube didn't delete it. Try again.", 'error');
+		} else setDialogProblem("YouTube didn't delete it. Try again.");
 	};
 
 	// A track taken out, or moved, shows at once and is put back, with a message, if YouTube does not take it.
@@ -120,14 +127,13 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 			if (!track.setVideoId) return;
 			const before = tracks;
 			setTracks((now) => now.filter((t) => t.setVideoId !== track.setVideoId));
-			if (await removeFromPlaylist(data.id, [{ videoId: track.videoId, setVideoId: track.setVideoId }])) {
-				tell('Removed from the playlist', 'success');
-			} else {
+			setTrackProblem(null);
+			if (!(await removeFromPlaylist(data.id, [{ videoId: track.videoId, setVideoId: track.setVideoId }]))) {
 				setTracks(before);
-				tell("YouTube didn't remove it. Try again.", 'error');
+				setTrackProblem("YouTube didn't remove that song. It's back in the list.");
 			}
 		},
-		[tracks, data.id, tell]
+		[tracks, data.id]
 	);
 
 	const moveTrack = useCallback(
@@ -140,12 +146,13 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 			next.splice(from, 1);
 			next.splice(beforeIndex > from ? beforeIndex - 1 : beforeIndex, 0, moved);
 			setTracks(next);
+			setTrackProblem(null);
 			if (!(await moveInPlaylist(data.id, moved.setVideoId, successor))) {
 				setTracks(before);
-				tell("YouTube didn't move it. Try again.", 'error');
+				setTrackProblem("YouTube didn't move that song. It's back where it was.");
 			}
 		},
-		[tracks, data.id, tell]
+		[tracks, data.id]
 	);
 	const editing = useMemo(
 		() => (canEdit ? { playlistId: data.id, onRemove: (t: PageTrack) => void takeOut(t), onMove: (a: number, b: number) => void moveTrack(a, b) } : undefined),
@@ -247,12 +254,13 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 								<Button
 									variant='outline'
 									borderRadius='full'
+									colorScheme={saveFailed ? 'red' : undefined}
 									leftIcon={saved ? <MdLibraryAddCheck fontSize='20px' /> : <MdLibraryAdd fontSize='20px' />}
 									aria-pressed={saved}
 									isLoading={working}
 									onClick={() => void toggleSaved()}
 								>
-									{saved ? 'In your library' : 'Save to library'}
+									{saveFailed ? "Couldn't update. Try again" : saved ? 'In your library' : 'Save to library'}
 								</Button>
 							)}
 							{canEdit && (
@@ -265,6 +273,7 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 										icon={<MdEdit fontSize='20px' />}
 										onClick={() => {
 											setDraft(name);
+											setDialogProblem(null);
 											rename.onOpen();
 										}}
 									/>
@@ -274,7 +283,10 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 										aria-label='Delete playlist'
 										title='Delete playlist'
 										icon={<MdDelete fontSize='20px' />}
-										onClick={remove.onOpen}
+										onClick={() => {
+												setDialogProblem(null);
+												remove.onOpen();
+											}}
 									/>
 								</>
 							)}
@@ -283,6 +295,12 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 				</Flex>
 
 				<Expandable text={data.description} />
+
+				{trackProblem && (
+					<Text role='alert' fontSize='sm' color='red.300'>
+						{trackProblem}
+					</Text>
+				)}
 
 				<TrackTable
 					tracks={tracks}
@@ -315,7 +333,12 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 							_hover={{ bg: '#FFFFFF1A' }}
 							_focus={{ bg: '#FFFFFF1A' }}
 						/>
-					</ModalBody>
+					{dialogProblem && (
+								<Text role='alert' fontSize='sm' color='red.300' mt='8px'>
+									{dialogProblem}
+								</Text>
+							)}
+						</ModalBody>
 					<ModalFooter gap='8px'>
 						<Button variant='ghost' onClick={rename.onClose}>
 							Cancel
@@ -333,6 +356,11 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 						<AlertDialogHeader>Delete this playlist?</AlertDialogHeader>
 						<AlertDialogBody>
 							{name} will be deleted from your account. This can't be undone.
+							{dialogProblem && (
+								<Text role='alert' fontSize='sm' color='red.300' mt='8px'>
+									{dialogProblem}
+								</Text>
+							)}
 						</AlertDialogBody>
 						<AlertDialogFooter gap='8px'>
 							<Button ref={keepRef} variant='ghost' onClick={remove.onClose}>
