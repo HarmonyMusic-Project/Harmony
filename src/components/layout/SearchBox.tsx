@@ -112,7 +112,8 @@ export default function SearchBox({ value, onChange }: Readonly<{ value: string;
 							setFocused(true);
 							setActive((index) => {
 								const next = index + (event.key === 'ArrowDown' ? 1 : -1);
-								return (next + entries.length + 1) % (entries.length + 1) - 1;
+								// -1 is the box itself (nothing picked); the arrows go round it and the rows.
+									return ((next + 1 + entries.length + 1) % (entries.length + 1)) - 1;
 							});
 						} else if (event.key === 'Enter') {
 							const entry = entries[active];
