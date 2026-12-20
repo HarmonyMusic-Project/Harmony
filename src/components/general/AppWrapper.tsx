@@ -45,7 +45,10 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 	const tintMedia = mix && mix.to.id === currentMedia?.id && tint === null && !settled ? mix.from : currentMedia;
 	// An open artist / album / playlist page tints the background with its own image; otherwise the playing song does.
 	// The visualizer is the song's own, so the background is the song's colours whatever page is open under it.
-	const visualizer = (useAtomValue(visualizerModeAtom) && !!currentMedia) || useAtomValue(fullscreenPlayerAtom);
+	// Both are read every render (a hook can't be skipped by `||`).
+	const visualizerOn = useAtomValue(visualizerModeAtom);
+	const fullscreenOn = useAtomValue(fullscreenPlayerAtom);
+	const visualizer = (visualizerOn && !!currentMedia) || fullscreenOn;
 	const tintSource = visualizer
 		? (tintMedia?.thumbnail ?? null)
 		: (videoThumbnail ?? pageImage ?? tintMedia?.thumbnail ?? null);
