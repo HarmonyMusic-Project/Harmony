@@ -19,6 +19,7 @@ import {
 	extensionOf,
 	isKnownUnplayable,
 	isLocalId,
+	isVideoFile,
 	localIdFor,
 	looksLikeAudio,
 	namesFromFileName,
@@ -249,7 +250,8 @@ async function readSong(picked: Picked): Promise<Read> {
 		artist: { id: null, name: artist },
 		album: tags.album ? { id: '', name: tags.album } : null,
 		duration: probed.duration,
-		thumbnail: coverURL
+		thumbnail: coverURL,
+		video: isVideoFile(file) || undefined
 	};
 	entries.set(id, { file, song, cover: coverURL, coverData, handle, path });
 	return { song, cover };

@@ -4,13 +4,15 @@ import { Box, Center, CloseButton, IconButton, Spinner, Text } from '@chakra-ui/
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { MdPause, MdPlayArrow } from 'react-icons/md';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { mixSettledAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
 import { videoModeAtom } from '../../atoms/VideoModeAtom';
 import { videoThumbnailAtom } from '../../atoms/VideoThumbnailAtom';
 import { api, getImageUrl } from '../../util/api';
+import { isLocalId } from '../../util/localFiles';
+import { localObjectURL, sharedURL } from '../../util/localLibrary';
 import { player } from '../../util/playerElement';
 import { isHostAtom } from './AppFlow';
 import { PAGE_GAP } from './PageTransition';
@@ -41,6 +43,9 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 	const ref = useRef<HTMLVideoElement>(null);
 	const [state, setState] = useState<'loading' | 'buffering' | 'ready' | 'failed'>('loading');
 	const [attempt, setAttempt] = useState(0);
+	// A file from this device is played from the file itself, or, for what the host shares, from the server.
+	const local = isLocalId(id);
+	const source = useMemo(() => (local ? (localObjectURL(id) ?? sharedURL(id) ?? '') : api.getVideoURL(id)), [id, local]);
 	// The sound is loading or has run dry: the picture waits for it, so it would stand still without saying why.
 	const soundBusy = useAtomValue(isBusyAtom);
 	// Read from the audio itself: after a seek it stalls for a moment without the player's flags saying so.
@@ -54,7 +59,8 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 		const follow = () => {
 			const audio = player.element;
 			// Just after a change of song the player can still hold the previous one.
-			const isThisSong = audio?.currentSrc.includes(id) || audio?.currentSrc.startsWith('blob:');
+			const isThisSong =
+				audio?.currentSrc.includes(id) || audio?.currentSrc.startsWith('blob:') || (local && !!audio?.currentSrc.includes('/shared/'));
 			setSoundStalled(!!audio && !!isThisSong && (audio.seeking || audio.readyState < 3));
 			if (!audio || !isThisSong || video.readyState < 1) return;
 
@@ -79,7 +85,7 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 
 		const timer = setInterval(follow, 200);
 		return () => clearInterval(timer);
-	}, [id, attempt]);
+	}, [id, attempt, local]);
 
 	return (
 		<>
@@ -88,7 +94,7 @@ function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefin
 				key={attempt}
 				ref={ref}
 				poster={poster}
-				src={attempt ? `${api.getVideoURL(id)}?try=${attempt}` : api.getVideoURL(id)}
+				src={attempt && !local ? `${source}?try=${attempt}` : source}
 				muted
 				playsInline
 				disableRemotePlayback
@@ -244,7 +250,7 @@ export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 	// While the video is on screen the background takes the colours of the video's own thumbnail, which is often
 	// not the song's cover. The 16:9 size has no black bars to muddy them.
 	useEffect(() => {
-		if (!isShown || !media?.id) return;
+		if (!isShown || !media?.id || isLocalId(media.id)) return;
 		setThumbnail(`https://i.ytimg.com/vi/${media.id}/mqdefault.jpg`);
 		return () => setThumbnail(null);
 	}, [isShown, media?.id, setThumbnail]);
