@@ -11,7 +11,9 @@ const BANDS = [
 
 let context: AudioContext | null = null;
 let analyser: AnalyserNode | null = null;
-let source: MediaStreamAudioSourceNode | null = null;
+let source: AudioNode | null = null;
+// An element can only be turned into a source once, so each keeps its own.
+const elementSources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
 let bins: Uint8Array;
 // A finer one for the visualizer, which wants many more bins than the four ranges above (about 21 Hz a bin).
 let fine: AnalyserNode | null = null;
@@ -32,15 +34,24 @@ export const canReadAudio = () => {
 	return !desktop || !!desktop.readableAudio;
 };
 
+const isDesktopApp = () => typeof window !== 'undefined' && !!(window as { api?: unknown }).api;
+
 /** Starts listening to the element's current song. Call each time a song starts playing. */
 export function listenTo(element: unknown) {
 	const media = element as (HTMLMediaElement & { captureStream?: () => MediaStream }) | null;
-	// Firefox and Safari differ here and would need the audio rerouted, so they keep the plain animation.
-	if (!media?.captureStream || !canReadAudio()) return;
+	if (!media || !canReadAudio()) return;
+	// Firefox and Safari in the browser would need the audio rerouted, so they keep the plain animation. The desktop app's
+	// web view on Linux has no captureStream either, but there the song is served with the headers that let it be read, so
+	// it is read by routing it through the audio context.
+	const viaElement = !media.captureStream && isDesktopApp();
+	if (!media.captureStream && !viaElement) return;
 
 	try {
-		const stream = media.captureStream();
-		if (stream.getAudioTracks().length === 0) return;
+		let stream: MediaStream | null = null;
+		if (!viaElement) {
+			stream = media.captureStream?.() ?? null;
+			if (!stream || stream.getAudioTracks().length === 0) return;
+		}
 
 		context ??= new AudioContext();
 		void context.resume();
@@ -59,7 +70,18 @@ export function listenTo(element: unknown) {
 			fineDb = new Float32Array(fine.frequencyBinCount);
 			waveBins = new Uint8Array(fine.fftSize);
 		}
-		source = context.createMediaStreamSource(stream);
+		if (stream) {
+			source = context.createMediaStreamSource(stream);
+		} else {
+			let node = elementSources.get(media);
+			if (!node || node.context !== context) {
+				node = context.createMediaElementSource(media);
+				elementSources.set(media, node);
+			}
+			// The song now plays through here, so it has to be sent on to the speakers too.
+			node.connect(context.destination);
+			source = node;
+		}
 		source.connect(analyser);
 		source.connect(fine);
 	} catch {
