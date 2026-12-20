@@ -9,6 +9,7 @@ import { accountBridge } from '../../util/account';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { type Home, type Shelf, api } from '../../util/api';
 import { hiddenScrollbar } from './home/ShelfCard';
+import LocalShelf from './home/LocalShelf';
 import ShelfSectionView from './home/ShelfSection';
 import { CardShelfSkeleton, ChipsSkeleton, SongShelfSkeleton } from '../pages/Skeletons';
 
@@ -175,6 +176,8 @@ export default function HomeShelves() {
 				style={vFade.style}
 			>
 				<Greeting />
+
+				<LocalShelf />
 
 				{home && home.chips.length > 0 && (
 					<Flex

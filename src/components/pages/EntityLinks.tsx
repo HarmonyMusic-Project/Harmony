@@ -4,6 +4,7 @@ import { Text } from '@chakra-ui/react';
 import { Fragment, type ReactNode } from 'react';
 import { useNav } from '../../hooks/useNav';
 import type { Link } from '../../types/pages';
+import { isLocalId } from '../../util/localFiles';
 
 /** Where a link goes, from the id YouTube gave it: channels are artists, MPRE… are albums. */
 const isAlbumId = (id: string) => id.startsWith('MPRE');
@@ -44,7 +45,8 @@ export function EntityLink({ id, children }: Readonly<{ id: string; children: Re
 /** A song's title that opens its page. Stops the click so a surrounding row doesn't also play. */
 export function SongLink({ id, children }: Readonly<{ id: string; children: ReactNode }>) {
 	const { openSong } = useNav();
-	if (!id) return <>{children}</>;
+	// A local file has no page.
+	if (!id || isLocalId(id)) return <>{children}</>;
 
 	return (
 		<Text

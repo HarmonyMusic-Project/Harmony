@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { accountAtom } from '../atoms/AccountAtom';
 import type { Rating } from '../types/pages';
 import { canActAsAccount, rateSong, songRating } from '../util/account';
+import { isLocalId } from '../util/localFiles';
 import { useAccountToast } from './useAccountToast';
 
 /**
@@ -12,7 +13,8 @@ import { useAccountToast } from './useAccountToast';
  */
 export function useSongRating(videoId: string | undefined) {
 	const account = useAtomValue(accountAtom);
-	const available = account.status === 'in' && canActAsAccount();
+	// A file from this device is nobody's to like on YouTube.
+	const available = account.status === 'in' && canActAsAccount() && !isLocalId(videoId);
 	const [rating, setRating] = useState<Rating>('INDIFFERENT');
 	const tell = useAccountToast();
 

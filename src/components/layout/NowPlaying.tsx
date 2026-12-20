@@ -5,6 +5,8 @@ import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 're
 import { mixSettledAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
 import type { Media } from '../../types/content/Media';
 import { getImageUrl } from '../../util/api';
+import { isLocalId } from '../../util/localFiles';
+import LocalBadge from '../general/content/LocalBadge';
 import Image from '../general/FadeImage';
 import { EntityLink, SongLink } from '../pages/EntityLinks';
 import CoverBridge from './CoverBridge';
@@ -306,6 +308,7 @@ export default function NowPlaying({
 								</>
 							)}
 							<EntityLink id={titled.artist.id ?? ''}>{titled.artist.name}</EntityLink>
+							{isLocalId(titled.id) && <LocalBadge ml='8px' verticalAlign='middle' />}
 						</Text>
 					</Flex>
 					{/* Like and dislike come and go with the name. */}

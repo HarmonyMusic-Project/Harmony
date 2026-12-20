@@ -30,6 +30,7 @@ import { defaultMediaControls, isPlayingAtom, isSidePanelClosedAtom, mediaContro
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import type { SearchResult } from '../../types/SearchResult';
 import { type Related as RelatedData, type Word, api } from '../../util/api';
+import { UNKNOWN_ARTIST, isLocalId } from '../../util/localFiles';
 import { withMusicGaps } from '../../util/lyricGaps';
 import { LYRIC_SOURCES, type LyricsResult, loadLyrics } from '../../util/lyricsLoader';
 import SungWords from './SungWords';
@@ -359,6 +360,9 @@ const QueueLists = memo(function QueueLists() {
 	// Only once it is in the list: a song can start a moment before its row exists.
 	const playingId = songs.some((media) => media.id === currentMedia?.id) ? currentMedia?.id : undefined;
 	const playingRow = useFollowPlaying(playingId);
+	// The arrival runs on down from the first row in view (the one above the playing song), through the queue and on into
+	// Up Next without starting over.
+	const firstInView = Math.max(0, songs.findIndex((media) => media.id === playingId) - 1);
 
 	// Up Next holds what the queue doesn't. Going by the queue as it is drawn (not as it is stored), a song moved into the
 	// queue leaves Up Next in the same moment it shows up there, and isn't in neither for a beat.
@@ -503,20 +507,23 @@ const QueueLists = memo(function QueueLists() {
 	return (
 		<>
 			<Flex w='100%' direction='column' gap='0px'>
-				{songs.map((media, i) => row(media, i, i))}
+				{songs.map((media, i) => row(media, i, Math.max(0, i - firstInView)))}
 			</Flex>
 
 			{upNextShown.length > 0 && (
 				<Flex w='100%' direction='column' gap='10px' mt='20px'>
-					<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.600' px='10px'>
-						UP NEXT
-					</Text>
+					{/* Arrives where the queue's arrival has got to, just ahead of the rows it heads. */}
+					<Arrive delay={Math.min(songs.length - firstInView, 12) * 0.02}>
+						<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.600' px='10px'>
+							UP NEXT
+						</Text>
+					</Arrive>
 					<Flex w='100%' direction='column' gap='0px'>
 						{upNextShown.map((media, i) =>
 							row(
 								media,
 								inQueue + i,
-								i,
+								songs.length - firstInView + i,
 								canDrag ? () => setUpNext((previous) => previous.filter((entry) => entry.id !== media.id)) : undefined
 							)
 						)}
@@ -983,11 +990,20 @@ const Lyrics = memo(function Lyrics({
 			setIsLoading(true);
 		}
 		shown.current = { id: mediaId, result: sameSong ? shown.current!.result : null };
+		// A file from this device is not known to YouTube: only the source that looks a song up by its name and artist can find it.
+		const local = isLocalId(mediaId);
 		return loadLyrics({
 			showing: shown.current.result,
-			sources: LYRIC_SOURCES,
+			sources: local ? (['lrclib'] as const) : LYRIC_SOURCES,
 			fetchSource: (source) =>
-				api.content.lyricsFrom(source, mediaId, mediaName || undefined, mediaArtist || undefined, mediaAlbum || undefined, duration),
+				api.content.lyricsFrom(
+					source,
+					mediaId,
+					mediaName || undefined,
+					mediaArtist && mediaArtist !== UNKNOWN_ARTIST ? mediaArtist : undefined,
+					mediaAlbum || undefined,
+					duration
+				),
 			onResult: (result) => {
 				shown.current = { id: mediaId, result };
 				setLyricsRes(result);
@@ -1052,17 +1068,21 @@ const Lyrics = memo(function Lyrics({
 const Related = memo(function Related({ songId }: Readonly<{ songId: string }>) {
 	const [related, setRelated] = useState<RelatedData | null | undefined>(undefined);
 	const fade = useScrollFade({ axis: 'y', fade: 36 });
+	const local = isLocalId(songId);
 
 	useEffect(() => {
+		if (local) return;
 		let current = true;
 		setRelated(undefined);
 		void api.content.related(songId).then((data) => current && setRelated(data));
 		return () => {
 			current = false;
 		};
-	}, [songId]);
+	}, [songId, local]);
 
 	let arrival = 0;
+
+	if (local) return <Text opacity={0.7}>Related songs are only available for songs from YouTube Music, not for files from this device.</Text>;
 
 	return (
 		<Box ref={fade.ref} onScroll={fade.onScroll} style={fade.style} w='100%' h='100%' pr='10px' pb='24px' overflowY='auto'
@@ -1076,9 +1096,11 @@ const Related = memo(function Related({ songId }: Readonly<{ songId: string }>) 
 				<Flex direction='column' gap='24px'>
 					{related.shelves.map((shelf) => (
 						<Flex key={shelf.title} direction='column' gap='4px'>
-							<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.700' px='6px' pb='4px'>
-								{shelf.title}
-							</Text>
+							<Arrive delay={Math.min(arrival++, 12) * 0.02}>
+								<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.700' px='6px' pb='4px'>
+									{shelf.title}
+								</Text>
+							</Arrive>
 							{shelf.items.map((item) => (
 								// The same one-after-another arrival as the queue's rows.
 								<Arrive key={`${item.type}-${item.id}`} delay={Math.min(arrival++, 12) * 0.02}>
@@ -1088,6 +1110,7 @@ const Related = memo(function Related({ songId }: Readonly<{ songId: string }>) 
 						</Flex>
 					))}
 					{related.about && (
+						<Arrive delay={Math.min(arrival++, 12) * 0.02}>
 						<Flex direction='column' gap='6px' px='6px'>
 							<Text fontWeight='bold' fontSize='sm' color='whiteAlpha.700'>
 								{related.about.title}
@@ -1096,6 +1119,7 @@ const Related = memo(function Related({ songId }: Readonly<{ songId: string }>) 
 								{related.about.text}
 							</Text>
 						</Flex>
+						</Arrive>
 					)}
 				</Flex>
 			)}

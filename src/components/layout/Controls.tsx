@@ -45,6 +45,7 @@ import {
 import { useMiniPlayer } from '../../hooks/useMiniPlayer';
 import { useSongMenu } from '../../hooks/useSongMenu';
 import { api } from '../../util/api';
+import { isLocalId } from '../../util/localFiles';
 import { canFade } from '../../util/automix';
 import { menuSurface } from '../../util/surface';
 import { automixAtom } from '../../atoms/AutomixAtom';
@@ -103,6 +104,8 @@ export default memo(function Controls() {
 	const setAutomix = useSetAtom(automixAtom);
 	// The account's like of this song, and saving it to a playlist: only offered where there is an account to do it as.
 	const like = useSongRating(currentMedia?.id);
+	// A file from this device has no video and no download: it already is one.
+	const isLocal = isLocalId(currentMedia?.id);
 	const setSaving = useSetAtom(saveToPlaylistAtom);
 	// What is on: the host's own choice, or, in a session, the host's. Only the host changes it.
 	const automix = useAtomValue(automixOnAtom);
@@ -196,15 +199,17 @@ export default memo(function Controls() {
 					>
 						{mediaControls?.isLooping ? 'Stop repeating' : 'Repeat song'}
 					</MenuItem>
-					<MenuItem
-						bg='transparent'
-						_hover={{ bg: '#FFFFFF14' }}
-						_focus={{ bg: '#FFFFFF14' }}
-						icon={<MdOndemandVideo fontSize='20px' />}
-						onClick={toggleVideo}
-					>
-						{videoMode ? 'Hide video' : 'Show video'}
-					</MenuItem>
+					{!isLocal && (
+						<MenuItem
+							bg='transparent'
+							_hover={{ bg: '#FFFFFF14' }}
+							_focus={{ bg: '#FFFFFF14' }}
+							icon={<MdOndemandVideo fontSize='20px' />}
+							onClick={toggleVideo}
+						>
+							{videoMode ? 'Hide video' : 'Show video'}
+						</MenuItem>
+					)}
 {mini.supported && (
 <MenuItem bg='transparent' _hover={{ bg: '#FFFFFF14' }} _focus={{ bg: '#FFFFFF14' }} icon={<MdPictureInPictureAlt fontSize='20px' />} onClick={() => void mini.toggle()}>{mini.isOpen ? 'Close miniplayer' : 'Open miniplayer'}</MenuItem>
 )}
@@ -251,15 +256,17 @@ export default memo(function Controls() {
 							</MenuItem>
 						</>
 					)}
-					<MenuItem
-						bg='transparent'
-						_hover={{ bg: '#FFFFFF14' }}
-						_focus={{ bg: '#FFFFFF14' }}
-						icon={<MdDownload fontSize='20px' />}
-						onClick={download}
-					>
-						Download
-					</MenuItem>
+					{!isLocal && (
+						<MenuItem
+							bg='transparent'
+							_hover={{ bg: '#FFFFFF14' }}
+							_focus={{ bg: '#FFFFFF14' }}
+							icon={<MdDownload fontSize='20px' />}
+							onClick={download}
+						>
+							Download
+						</MenuItem>
+					)}
 				</MenuList>
 			</Portal>
 		</Menu>
@@ -436,14 +443,16 @@ export default memo(function Controls() {
 														/>
 													</>
 												)}
-												<IconButton
-													variant='ghost'
-													icon={<MdOndemandVideo fontSize='24px' />}
-													aria-label={videoMode ? 'Hide video' : 'Show video'}
-													aria-pressed={videoMode}
-													bg={videoMode ? 'whiteAlpha.400' : undefined}
-													onClick={toggleVideo}
-												/>
+												{!isLocal && (
+													<IconButton
+														variant='ghost'
+														icon={<MdOndemandVideo fontSize='24px' />}
+														aria-label={videoMode ? 'Hide video' : 'Show video'}
+														aria-pressed={videoMode}
+														bg={videoMode ? 'whiteAlpha.400' : undefined}
+														onClick={toggleVideo}
+													/>
+												)}
 {mini.supported && (
 <IconButton variant='ghost' icon={<MdPictureInPictureAlt fontSize='24px' />} aria-label={mini.isOpen ? 'Close miniplayer' : 'Open miniplayer'} aria-pressed={mini.isOpen} bg={mini.isOpen ? 'whiteAlpha.400' : undefined} onClick={() => void mini.toggle()} />
 )}
@@ -461,7 +470,7 @@ export default memo(function Controls() {
 													/>
 												)}
 												{loopButton}
-												<IconButton variant='ghost' icon={<MdDownload fontSize='24px' />} aria-label='Download' onClick={download} />
+												{!isLocal && <IconButton variant='ghost' icon={<MdDownload fontSize='24px' />} aria-label='Download' onClick={download} />}
 												{closeButton}
 											</>
 										) : (

@@ -1,0 +1,660 @@
+// The listener's own audio files, in the browser: reading their tags, putting them in the queue, and remembering them.
+// Nothing here leaves the device: a file is played from an object URL, and what is remembered is kept in this browser's own
+// storage (IndexedDB). The tag reader (mediabunny) is only loaded when a file is first added.
+
+import type { createStore } from 'jotai';
+import { currentMediaAtom } from '../atoms/CurrentMediaAtom';
+import { currentPlaylistAtom } from '../atoms/CurrentPlaylistAtom';
+import { defaultMediaControls, mediaControlsAtom } from '../atoms/MediaControlAtom';
+import { sessionAtom } from '../atoms/SessionAtom';
+import { upNextAtom } from '../atoms/UpNextAtom';
+import { ContentType } from '../types/content/ContentType';
+import type { Media } from '../types/content/Media';
+import type { Song } from '../types/content/Song';
+import {
+	AUDIO_ACCEPT,
+	UNKNOWN_ARTIST,
+	extensionOf,
+	isKnownUnplayable,
+	isLocalId,
+	localIdFor,
+	looksLikeAudio,
+	namesFromFileName,
+	usableDuration
+} from './localFiles';
+
+type Store = ReturnType<typeof createStore>;
+
+/** A file the listener gave, and, where the browser allows, the handle that lets it be opened again after a reload. */
+export type Picked = { file: File; handle?: FileSystemFileHandle };
+
+export type Notice = { status: 'info' | 'success' | 'warning' | 'error'; title: string; description?: string; id?: string };
+export type Notify = (notice: Notice) => void;
+
+/** How many files one go takes in: past it the rest are left, with a message. */
+const MAX_FILES = 1000;
+/** How many are read at once. */
+const READ_AT_ONCE = 4;
+/** How long a file may take to say what it is before it is taken as it is. */
+const PROBE_TIMEOUT = 10_000;
+const TAGS_TIMEOUT = 8_000;
+
+type Entry = { file: File; song: Song; cover: string | null; coverData: string | null; handle?: FileSystemFileHandle };
+const entries = new Map<string, Entry>();
+/** Songs read but not yet in the queue, which the sweep below must not let go of. */
+const holding = new Set<string>();
+
+export const localSong = (id: string): Song | undefined => entries.get(id)?.song;
+
+/**
+ * A fresh object URL for the song's file, for the player to load. A new one each time, since the player lets go of (revokes)
+ * the address it is done with. Null if the song's file isn't known (it was taken out of the queue).
+ */
+export function localObjectURL(id: string): string | null {
+	const entry = entries.get(id);
+	return entry ? URL.createObjectURL(entry.file) : null;
+}
+
+/**
+ * The cover as a data address, which a window of its own (the desktop app's miniplayer) can show: it can't open the address
+ * of a picture held by this window.
+ */
+export const localCoverData = (id: string): string | null => entries.get(id)?.coverData ?? null;
+
+/** The file itself, for reading it whole (Automix). */
+export const localFileOf = (id: string): File | undefined => entries.get(id)?.file;
+
+// ----------------------------------------------------------------------------------------------------------- reading
+
+const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | null> =>
+	new Promise((resolve) => {
+		const timer = setTimeout(() => resolve(null), ms);
+		promise.then(
+			(value) => {
+				clearTimeout(timer);
+				resolve(value);
+			},
+			() => {
+				clearTimeout(timer);
+				resolve(null);
+			}
+		);
+	});
+
+type Tags = { title?: string; artist?: string; album?: string; cover?: Blob };
+
+async function readTags(file: File): Promise<Tags> {
+	try {
+		const { Input, ALL_FORMATS, BlobSource } = await import('mediabunny');
+		const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+		try {
+			const tags = await withTimeout(input.getMetadataTags(), TAGS_TIMEOUT);
+			if (!tags) return {};
+			const image = tags.images?.find((entry) => entry.kind === 'coverFront') ?? tags.images?.[0];
+			return {
+				title: tags.title?.trim() || undefined,
+				artist: (tags.artist ?? tags.albumArtist)?.trim() || undefined,
+				album: tags.album?.trim() || undefined,
+				cover: image ? new Blob([image.data as BlobPart], { type: image.mimeType || 'image/jpeg' }) : undefined
+			};
+		} finally {
+			input.dispose();
+		}
+	} catch {
+		// A file whose tags can't be read is named after its file.
+		return {};
+	}
+}
+
+/**
+ * Loads the file's start in an audio element: that says whether the browser can play it at all, and how long it is.
+ * `duration` is 0 for audio that doesn't say (the player fills it in once it plays).
+ */
+function probe(file: File): Promise<{ playable: boolean; duration: number }> {
+	return new Promise((resolve) => {
+		const url = URL.createObjectURL(file);
+		const audio = new Audio();
+		let done = false;
+		const finish = (playable: boolean) => {
+			if (done) return;
+			done = true;
+			clearTimeout(timer);
+			const duration = playable ? usableDuration(audio.duration) : 0;
+			audio.removeAttribute('src');
+			audio.load();
+			URL.revokeObjectURL(url);
+			resolve({ playable, duration });
+		};
+		// A file that stays silent about itself is tried anyway when it is played.
+		const timer = setTimeout(() => finish(true), PROBE_TIMEOUT);
+		audio.preload = 'metadata';
+		audio.addEventListener('loadedmetadata', () => finish(true), { once: true });
+		audio.addEventListener('error', () => finish(false), { once: true });
+		audio.src = url;
+	});
+}
+
+/** A square cover for a file with none: its own colours, from its name, so the player bar and the background have something. */
+async function placeholderCover(seed: string, letter: string): Promise<Blob | null> {
+	if (typeof document === 'undefined') return null;
+	let hash = 0;
+	for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+	const hue = hash % 360;
+	const canvas = document.createElement('canvas');
+	canvas.width = canvas.height = 256;
+	const context = canvas.getContext('2d');
+	if (!context) return null;
+	const gradient = context.createLinearGradient(0, 0, 256, 256);
+	gradient.addColorStop(0, `hsl(${hue} 65% 42%)`);
+	gradient.addColorStop(1, `hsl(${(hue + 50) % 360} 70% 22%)`);
+	context.fillStyle = gradient;
+	context.fillRect(0, 0, 256, 256);
+	context.fillStyle = 'rgba(255,255,255,0.9)';
+	context.font = '600 120px system-ui, sans-serif';
+	context.textAlign = 'center';
+	context.textBaseline = 'middle';
+	context.fillText((letter || '♪').slice(0, 1).toUpperCase(), 128, 136);
+	return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
+}
+
+/** What a picture is kept as in the remembered files: small, since only the shelf shows it. */
+async function shrink(blob: Blob, size = 192): Promise<Blob | null> {
+	try {
+		const bitmap = await createImageBitmap(blob);
+		const scale = Math.min(1, size / Math.max(bitmap.width, bitmap.height));
+		const canvas = document.createElement('canvas');
+		canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+		canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+		canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+		bitmap.close();
+		return await new Promise((resolve) => canvas.toBlob((out) => resolve(out), 'image/jpeg', 0.82));
+	} catch {
+		return null;
+	}
+}
+
+const dataAddress = (blob: Blob): Promise<string | null> =>
+	new Promise((resolve) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+		reader.onerror = () => resolve(null);
+		reader.readAsDataURL(blob);
+	});
+
+/** Whether a picture can be drawn (some embedded art is in a format the browser can't show). */
+async function drawable(blob: Blob): Promise<boolean> {
+	try {
+		(await createImageBitmap(blob)).close();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+type Read = { song: Song; cover: Blob | null } | { error: 'unsupported' };
+
+/** Reads a file into a song: its tags (or its name), its length, and its cover. */
+async function readSong(picked: Picked): Promise<Read> {
+	const { file, handle } = picked;
+	const id = localIdFor(file);
+	const known = entries.get(id);
+	if (known) return { song: known.song, cover: null };
+
+	const [tags, probed] = await Promise.all([readTags(file), probe(file)]);
+	if (!probed.playable) return { error: 'unsupported' };
+
+	const named = namesFromFileName(file.name);
+	let cover = tags.cover && (await drawable(tags.cover)) ? tags.cover : null;
+	const title = tags.title || named.title;
+	const artist = tags.artist || named.artist || UNKNOWN_ARTIST;
+	cover ??= await placeholderCover(`${title}${artist}`, title);
+	const coverURL = cover ? URL.createObjectURL(cover) : null;
+	const small = cover ? await shrink(cover, 320) : null;
+	const coverData = small ? await dataAddress(small) : null;
+
+	const song: Song = {
+		type: ContentType.Song,
+		id,
+		videoId: id,
+		name: title,
+		artist: { id: null, name: artist },
+		album: tags.album ? { id: '', name: tags.album } : null,
+		duration: probed.duration,
+		thumbnail: coverURL
+	};
+	entries.set(id, { file, song, cover: coverURL, coverData, handle });
+	return { song, cover };
+}
+
+// ----------------------------------------------------------------------------------------------------------- queue
+
+const naturalOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/**
+ * Reads the files and puts them in the queue. The first one is played at once (and the rest follow it into the queue as they
+ * are read), as opening a file from the desktop would. Not while in a session: the others can't hear a file only this device has.
+ */
+export async function addLocalFiles(store: Store, picked: Picked[], notify: Notify): Promise<void> {
+	if (store.get(sessionAtom)) {
+		notify({
+			status: 'info',
+			title: "Local files can't be shared",
+			description: 'They only exist on this device, so they can only be played when you are not in a session. Leave the session to play them.'
+		});
+		return;
+	}
+
+	const audio: Picked[] = [];
+	const unplayable: string[] = [];
+	let ignored = 0;
+	for (const item of picked) {
+		if (looksLikeAudio(item.file)) audio.push(item);
+		else if (isKnownUnplayable(item.file)) unplayable.push(extensionOf(item.file.name));
+		else ignored++;
+	}
+	if (audio.length === 0) {
+		notify(
+			unplayable.length > 0
+				? {
+						status: 'error',
+						title: `.${[...new Set(unplayable)].join(', .')} files can't be played here`,
+						description: 'Browsers can play MP3, M4A/AAC, FLAC, Ogg/Opus, WAV and WebM.'
+					}
+				: { status: 'warning', title: ignored > 0 ? 'No audio files found' : 'Nothing to open' }
+		);
+		return;
+	}
+	audio.sort((a, b) => naturalOrder.compare(a.file.name, b.file.name));
+	let tooMany = 0;
+	if (audio.length > MAX_FILES) {
+		tooMany = audio.length - MAX_FILES;
+		audio.length = MAX_FILES;
+	}
+
+	const progress = `local-files-${Date.now()}`;
+	const failed: string[] = unplayable.map((extension) => `.${extension}`);
+	const total = audio.length;
+	let done = 0;
+	let started = false;
+	const pending: Song[] = [];
+
+	const flush = () => {
+		if (pending.length === 0) return;
+		const queue = { ...store.get(currentPlaylistAtom) };
+		const songs = pending.splice(0);
+		for (const song of songs) queue[song.id] ??= song;
+		store.set(currentPlaylistAtom, queue);
+		for (const song of songs) holding.delete(song.id);
+	};
+
+	const start = (song: Song) => {
+		const queue = store.get(currentPlaylistAtom);
+		if (!queue[song.id]) store.set(currentPlaylistAtom, { ...queue, [song.id]: song });
+		holding.delete(song.id);
+		const controls = store.get(mediaControlsAtom) ?? defaultMediaControls;
+		if (store.get(currentMediaAtom)?.id === song.id) {
+			store.set(mediaControlsAtom, { ...controls, isPlaying: true });
+			return;
+		}
+		store.set(mediaControlsAtom, { ...controls, isLoading: true, isPlaying: false });
+		store.set(currentMediaAtom, song);
+		holding.delete(song.id);
+	};
+
+	// Files are read a few at a time and finish in any order; they join the queue in the order they were given.
+	const finished: (Song | null | undefined)[] = [];
+	let cursor = 0;
+	const handle = async (item: Picked, index: number) => {
+		const result = await readSong(item).catch(() => ({ error: 'unsupported' as const }));
+		done++;
+		if ('error' in result) {
+			failed.push(item.file.name);
+			finished[index] = null;
+		} else {
+			holding.add(result.song.id);
+			finished[index] = result.song;
+			void remember(result.song, item.handle, result.cover);
+		}
+		while (finished[cursor] !== undefined) {
+			const song = finished[cursor++];
+			if (!song) continue;
+			if (!started) {
+				started = true;
+				start(song);
+			} else {
+				pending.push(song);
+				if (pending.length >= 12) flush();
+			}
+		}
+		if (total > 3 && done < total && done % 5 === 0) {
+			notify({ id: progress, status: 'info', title: `Reading your files… ${done} of ${total}` });
+		}
+	};
+
+	// The first one alone, so playback starts as soon as it can; the rest then, a few at a time.
+	await handle(audio[0] as Picked, 0);
+	let next = 1;
+	await Promise.all(
+		Array.from({ length: Math.min(READ_AT_ONCE, audio.length - 1) }, async () => {
+			while (next < audio.length) {
+				const index = next++;
+				await handle(audio[index] as Picked, index);
+			}
+		})
+	);
+	flush();
+
+	const added = done - failed.length;
+	if (failed.length > 0 || tooMany > 0) {
+		const names = failed.slice(0, 3).join(', ');
+		notify({
+			id: progress,
+			status: added > 0 ? 'warning' : 'error',
+			title: added > 0 ? `Added ${added} song${added === 1 ? '' : 's'}` : "These files can't be played",
+			description:
+				[
+					failed.length > 0 ? `${failed.length} couldn't be played (unsupported or damaged): ${names}${failed.length > 3 ? '…' : ''}` : '',
+					tooMany > 0 ? `${tooMany} more were left out: the limit is ${MAX_FILES} at a time.` : ''
+				]
+					.filter(Boolean)
+					.join(' ')
+		});
+	} else if (total > 1) {
+		notify({ id: progress, status: 'success', title: `Added ${added} songs to the queue` });
+	}
+}
+
+// -------------------------------------------------------------------------------------------------- cleaning up
+
+/**
+ * Lets go of what a local song holds (its cover's address, its file) once it has left the queue, and takes local songs out of
+ * a session's queue (the others can't play them). Returns the function that stops watching.
+ */
+export function watchLocalSongs(store: Store, notify: Notify): () => void {
+	const sweep = () => {
+		const inUse = new Set<string>([...Object.keys(store.get(currentPlaylistAtom))]);
+		const playing = store.get(currentMediaAtom)?.id;
+		if (playing) inUse.add(playing);
+		for (const song of store.get(upNextAtom)) inUse.add(song.id);
+		for (const id of holding) inUse.add(id);
+		for (const [id, entry] of entries) {
+			if (inUse.has(id)) continue;
+			if (entry.cover) URL.revokeObjectURL(entry.cover);
+			entries.delete(id);
+		}
+	};
+
+	// Setting the queue wakes this up again before it is done: it must not start over.
+	let leaving = false;
+	const leaveSession = () => {
+		if (leaving) return;
+		leaving = true;
+		try {
+			leave();
+		} finally {
+			leaving = false;
+		}
+	};
+	const leave = () => {
+		if (!store.get(sessionAtom)) return;
+		const queue = store.get(currentPlaylistAtom);
+		const local = Object.keys(queue).filter(isLocalId);
+		const current = store.get(currentMediaAtom);
+		if (local.length === 0 && !(current && isLocalId(current.id))) return;
+		const rest: Record<string, Media> = {};
+		for (const [id, media] of Object.entries(queue)) if (!isLocalId(id)) rest[id] = media;
+		store.set(currentPlaylistAtom, rest);
+		if (current && isLocalId(current.id)) {
+			// Whatever was playing from this device stops.
+			const controls = store.get(mediaControlsAtom) ?? defaultMediaControls;
+			store.set(mediaControlsAtom, { ...controls, isPlaying: false, isLoading: false });
+			store.set(currentMediaAtom, null);
+		}
+		notify({
+			status: 'info',
+			title: 'Local files left the queue',
+			description: 'Files from this device can’t be played in a session, since the others have no way to hear them.'
+		});
+	};
+
+	const unsubscribe = [
+		store.sub(currentPlaylistAtom, () => {
+			sweep();
+			leaveSession();
+		}),
+		store.sub(currentMediaAtom, sweep),
+		store.sub(upNextAtom, sweep),
+		store.sub(sessionAtom, leaveSession)
+	];
+	return () => {
+		for (const stop of unsubscribe) stop();
+	};
+}
+
+// -------------------------------------------------------------------------------------------------- finding files
+
+const hasPicker = () => typeof window !== 'undefined' && 'showOpenFilePicker' in window;
+
+/** Reads a folder's files (and its folders' files) in order. */
+async function walkDirectory(directory: any, out: Picked[], depth = 0): Promise<void> {
+	if (depth > 8) return;
+	const children: any[] = [];
+	for await (const [, child] of directory.entries()) children.push(child);
+	children.sort((a, b) => naturalOrder.compare(a.name, b.name));
+	for (const child of children) {
+		if (out.length >= MAX_FILES * 2) return;
+		if (child.kind === 'file') {
+			const file: File | null = await child.getFile().catch(() => null);
+			if (file) out.push({ file, handle: child });
+		} else {
+			await walkDirectory(child, out, depth + 1);
+		}
+	}
+}
+
+async function walkEntry(entry: any, out: Picked[], depth = 0): Promise<void> {
+	if (depth > 8 || out.length >= MAX_FILES * 2) return;
+	if (entry.isFile) {
+		const file: File | null = await new Promise((resolve) => entry.file(resolve, () => resolve(null)));
+		if (file) out.push({ file });
+		return;
+	}
+	const reader = entry.createReader();
+	const children: any[] = [];
+	// A reader hands over its entries in batches.
+	for (;;) {
+		const batch: any[] = await new Promise((resolve) => reader.readEntries(resolve, () => resolve([])));
+		if (batch.length === 0) break;
+		children.push(...batch);
+	}
+	children.sort((a, b) => naturalOrder.compare(a.name, b.name));
+	for (const child of children) await walkEntry(child, out, depth + 1);
+}
+
+/** Everything in a drop: files, and the files inside any folder. Must be called while the drop event is being handled. */
+export async function collectDropped(data: DataTransfer): Promise<Picked[]> {
+	// All of it is asked for before anything is awaited: the browser empties the drop once the event is over.
+	const asked = [...data.items]
+		.filter((item) => item.kind === 'file')
+		.map((item) => ({
+			handle: (item as any).getAsFileSystemHandle?.() as Promise<any> | undefined,
+			entry: (item as any).webkitGetAsEntry?.() as any,
+			file: item.getAsFile()
+		}));
+	const out: Picked[] = [];
+	for (const { handle, entry, file } of asked) {
+		const found = await handle?.catch(() => null);
+		if (found?.kind === 'directory') await walkDirectory(found, out);
+		else if (found?.kind === 'file') {
+			const real: File | null = await found.getFile().catch(() => null);
+			if (real) out.push({ file: real, handle: found });
+		} else if (entry) await walkEntry(entry, out);
+		else if (file) out.push({ file });
+	}
+	return out;
+}
+
+/** The old way to ask for files, for browsers without the file system picker (and no way to remember them). */
+function pickWithInput(directory: boolean): Promise<Picked[]> {
+	return new Promise((resolve) => {
+		const input = document.createElement('input');
+		input.type = 'file';
+		input.multiple = true;
+		if (directory) input.setAttribute('webkitdirectory', '');
+		else input.accept = AUDIO_ACCEPT;
+		input.style.display = 'none';
+		const finish = () => {
+			resolve([...(input.files ?? [])].map((file) => ({ file })));
+			input.remove();
+		};
+		input.addEventListener('change', finish, { once: true });
+		input.addEventListener('cancel', finish, { once: true });
+		document.body.append(input);
+		input.click();
+	});
+}
+
+const isAbort = (error: unknown) => (error as { name?: string })?.name === 'AbortError';
+
+/** Asks for audio files. Empty if the picker is closed without a choice. */
+export async function pickFiles(): Promise<Picked[]> {
+	if (!hasPicker()) return pickWithInput(false);
+	try {
+		const handles: any[] = await (window as any).showOpenFilePicker({
+			multiple: true,
+			id: 'harmony-local-audio',
+			types: [{ description: 'Audio', accept: { 'audio/*': AUDIO_ACCEPT.split(',').filter((entry) => entry.startsWith('.')) } }]
+		});
+		const out: Picked[] = [];
+		for (const handle of handles) {
+			const file: File | null = await handle.getFile().catch(() => null);
+			if (file) out.push({ file, handle });
+		}
+		return out;
+	} catch (error) {
+		if (isAbort(error)) return [];
+		return pickWithInput(false);
+	}
+}
+
+/** Asks for a folder, and takes the audio files in it (and in the folders in it). */
+export async function pickFolder(): Promise<Picked[]> {
+	if (typeof window === 'undefined' || !('showDirectoryPicker' in window)) return pickWithInput(true);
+	try {
+		const directory = await (window as any).showDirectoryPicker({ id: 'harmony-local-audio', mode: 'read' });
+		const out: Picked[] = [];
+		await walkDirectory(directory, out);
+		return out;
+	} catch (error) {
+		if (isAbort(error)) return [];
+		return pickWithInput(true);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------- remembering
+
+/** A song that was added before: what the "Local files" shelf shows, and the handle that opens its file again. */
+export type Recent = {
+	id: string;
+	title: string;
+	artist: string;
+	album: string | null;
+	duration: number;
+	cover: Blob | null;
+	handle: FileSystemFileHandle;
+	at: number;
+};
+
+const DATABASE = 'harmony-local';
+const STORE = 'recent';
+const KEEP = 30;
+const CHANGED = 'harmony-local-recents';
+
+function database(): Promise<IDBDatabase> {
+	return new Promise((resolve, reject) => {
+		const request = indexedDB.open(DATABASE, 1);
+		request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'id' });
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+}
+
+async function inStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
+	try {
+		const db = await database();
+		return await new Promise<T | undefined>((resolve) => {
+			const transaction = db.transaction(STORE, mode);
+			const request = run(transaction.objectStore(STORE));
+			transaction.oncomplete = () => {
+				resolve(request.result);
+				db.close();
+			};
+			transaction.onerror = transaction.onabort = () => {
+				resolve(undefined);
+				db.close();
+			};
+		});
+	} catch {
+		// No storage (a private window, a browser that refuses): nothing is remembered, and nothing else is affected.
+		return undefined;
+	}
+}
+
+async function remember(song: Song, handle: FileSystemFileHandle | undefined, cover: Blob | null): Promise<void> {
+	// Without a handle (a browser with no file system access) there is nothing that could open the file again.
+	if (!handle || typeof indexedDB === 'undefined') return;
+	// A song added again (no new cover read) keeps the picture it had.
+	const before = cover ? undefined : ((await inStore('readonly', (store) => store.get(song.id))) as Recent | undefined);
+	const small = cover ? ((await shrink(cover)) ?? cover) : (before?.cover ?? null);
+	const record: Recent = {
+		id: song.id,
+		title: song.name,
+		artist: song.artist.name,
+		album: song.album?.name ?? null,
+		duration: song.duration,
+		cover: small,
+		handle,
+		at: Date.now()
+	};
+	await inStore('readwrite', (store) => store.put(record));
+	const all = await listRecents();
+	for (const old of all.slice(KEEP)) await inStore('readwrite', (store) => store.delete(old.id));
+	window.dispatchEvent(new Event(CHANGED));
+}
+
+/** Newest first. */
+export async function listRecents(): Promise<Recent[]> {
+	const all = ((await inStore('readonly', (store) => store.getAll())) ?? []) as Recent[];
+	return all.sort((a, b) => b.at - a.at);
+}
+
+export async function forgetRecent(id: string): Promise<void> {
+	await inStore('readwrite', (store) => store.delete(id));
+	window.dispatchEvent(new Event(CHANGED));
+}
+
+export const onRecentsChanged = (listener: () => void) => {
+	window.addEventListener(CHANGED, listener);
+	return () => window.removeEventListener(CHANGED, listener);
+};
+
+/** Opens a remembered file again. The browser asks the listener before it lets a page read a file it had earlier. */
+export async function openRecent(store: Store, recent: Recent, notify: Notify): Promise<void> {
+	const handle = recent.handle as FileSystemFileHandle & {
+		queryPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;
+		requestPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;
+	};
+	try {
+		let state = (await handle.queryPermission?.({ mode: 'read' })) ?? 'granted';
+		if (state !== 'granted') state = (await handle.requestPermission?.({ mode: 'read' })) ?? 'denied';
+		if (state !== 'granted') {
+			notify({ status: 'warning', title: 'Harmony needs your permission to open that file again' });
+			return;
+		}
+		const file = await handle.getFile();
+		await addLocalFiles(store, [{ file, handle }], notify);
+	} catch {
+		await forgetRecent(recent.id);
+		notify({ status: 'error', title: 'That file has been moved or deleted', description: `${recent.title} was taken off the list.` });
+	}
+}

@@ -3,18 +3,50 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /** How long the pointer rests on a button before its tooltip comes up (ms). */
-const DELAY = 550;
-/** Once one has shown, the next one in reach comes up sooner, as in a toolbar. */
-const QUICK = 120;
-/** How long after one has gone the next still counts as being in the same stretch (ms). */
-const LINGER = 600;
-
+const DELAY = 800;
 /** Buttons everyone already knows by sight: the player's controls and the X that closes things. */
 const OBVIOUS = new Set(['play', 'pause', 'previous', 'next', 'close']);
 
 /** What an element says about itself, when it is a control worth a tooltip. */
 function labelOf(element: Element | null): { target: HTMLElement; text: string } | null {
-	const target = element?.closest<HTMLElement>('button, [role=button], [role=tab], a[aria-label], [title]') ?? null;
+	// The nearest control with something to say: an inner link or image with no label of its own defers to the card around it.
+	let from: Element | null = element;
+	while (from) {
+		const target = from.closest<HTMLElement>('button, [role=button], [role=tab], a[aria-label], [title], [data-tooltip-title]');
+		if (!target) return null;
+		const found = describe(target);
+		if (found) return found;
+		from = target.parentElement;
+	}
+	return null;
+}
+
+/** The text under the pointer that is cut short (an ellipsis or a line clamp), if it is: that is what gets a tooltip. */
+function cutTextAt(element: Element | null): { target: HTMLElement; text: string } | null {
+	let child = element as HTMLElement | null;
+	let node = child;
+	for (let depth = 0; node && depth < 4; depth++, child = node, node = node?.parentElement ?? null) {
+		const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+		if (!text) continue;
+		const style = getComputedStyle(node);
+		const clamps = style.textOverflow === 'ellipsis' || (style.webkitLineClamp && style.webkitLineClamp !== 'none');
+		if (!clamps) continue;
+		// Text that is cut loses at least a line; a few pixels of glyph overhang on a big heading is not that.
+		const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+		if (!(node.scrollWidth > node.clientWidth + 2 || node.scrollHeight > node.clientHeight + Math.max(6, line * 0.5))) continue;
+		// A line of several parts (an artist, then an album) is cut at its end: only a part that runs past the edge is the
+		// one that is incomplete, the others are whole.
+		if (child && child !== node) {
+			const inner = child.getBoundingClientRect();
+			const box = node.getBoundingClientRect();
+			if (inner.right <= box.right + 1 && inner.bottom <= box.bottom + 1) continue;
+		}
+		return { target: child ?? node, text: (child?.textContent ?? text).replace(/\s+/g, ' ').trim() };
+	}
+	return null;
+}
+
+function describe(target: HTMLElement): { target: HTMLElement; text: string } | null {
 	if (!target || target.hasAttribute('data-no-tooltip')) return null;
 	// Sliders and text boxes name themselves; the pointer is busy moving or typing there.
 	const role = target.getAttribute('role');
@@ -22,12 +54,15 @@ function labelOf(element: Element | null): { target: HTMLElement; text: string }
 	if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return null;
 	const stashed = target.getAttribute('data-tooltip-title');
 	const label = target.getAttribute('aria-label');
-	const text = (label || stashed || target.getAttribute('title') || '').trim();
+	const hint = (stashed || target.getAttribute('title') || '').trim();
+	const text = (hint || label || '').trim();
 	if (!text || OBVIOUS.has(text.toLowerCase())) return null;
 	// A control that already says it in words (a button reading "Play all") needs no second saying. A `title` is a hint
 	// that was written to be shown, so that one is shown whatever the control reads.
 	const visible = (target.textContent ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
-	if (label && visible && (visible === text.toLowerCase() || visible.length > 2)) return null;
+	if (!hint && label && visible && (visible === text.toLowerCase() || visible.length > 2)) return null;
+	// Words on the control are read as they are; only text that is cut short gets a tooltip (see cutTextAt), and only where it is.
+	if (visible) return null;
 	return { target, text };
 }
 
@@ -43,53 +78,59 @@ export default function ButtonTooltips() {
 	useEffect(() => {
 		let timer = 0;
 		let current: HTMLElement | null = null;
-		let lastShownAt = 0;
-		// The native `title` is taken off while the pointer is over the element, and put back after, or both would show.
-		const stash = (target: HTMLElement) => {
-			const title = target.getAttribute('title');
-			if (title) {
-				target.setAttribute('data-tooltip-title', title);
-				target.removeAttribute('title');
+		// Every title from the pointer's element up is taken off, since the browser would show the nearest one it finds.
+		let stashed: HTMLElement[] = [];
+		const stash = (target: HTMLElement, from: Element | null) => {
+			const chain = new Set<HTMLElement>([target]);
+			for (let el = from as HTMLElement | null; el; el = el.parentElement) chain.add(el);
+			for (const el of chain) {
+				const title = el.getAttribute('title');
+				if (title) {
+					el.setAttribute('data-tooltip-title', title);
+					el.removeAttribute('title');
+					stashed.push(el);
+				}
 			}
 		};
-		const restore = (target: HTMLElement | null) => {
-			const title = target?.getAttribute('data-tooltip-title');
-			if (target && title) {
-				target.setAttribute('title', title);
-				target.removeAttribute('data-tooltip-title');
+		const restore = () => {
+			for (const el of stashed) {
+				const title = el.getAttribute('data-tooltip-title');
+				if (title && el.isConnected) {
+					el.setAttribute('title', title);
+					el.removeAttribute('data-tooltip-title');
+				}
 			}
+			stashed = [];
 		};
 		const hide = () => {
 			window.clearTimeout(timer);
-			restore(current);
+			restore();
 			current = null;
-			setTip((shown) => {
-				if (shown) lastShownAt = Date.now();
-				return null;
-			});
+			setTip(null);
 		};
 
 		const over = (event: PointerEvent) => {
 			if (event.pointerType !== 'mouse') return;
-			const found = labelOf(event.target as Element | null);
+			const found = cutTextAt(event.target as Element | null) ?? labelOf(event.target as Element | null);
 			if (!found) {
-				if (current) hide();
+				// Nothing to add here, but the browser's own tooltip must not stand in for it: its titles come off until the next move.
+				hide();
+				stash(event.target as HTMLElement, event.target as Element | null);
 				return;
 			}
 			if (found.target === current) return;
 			hide();
 			current = found.target;
-			stash(found.target);
+			stash(found.target, event.target as Element | null);
 			const target = found.target;
-			const wait = Date.now() - lastShownAt < LINGER ? QUICK : DELAY;
-			timer = window.setTimeout(() => {
+						timer = window.setTimeout(() => {
 				// Gone, or the pointer has moved off while it waited.
 				if (!target.isConnected || !target.matches(':hover')) {
 					hide();
 					return;
 				}
 				setTip({ text: found.text, rect: target.getBoundingClientRect() });
-			}, wait);
+			}, DELAY);
 		};
 		const out = (event: PointerEvent) => {
 			if (!current) return;
