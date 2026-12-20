@@ -8,7 +8,7 @@ import { getImageUrl } from '../../util/api';
 import { isLocalId } from '../../util/localFiles';
 import LocalBadge from '../general/content/LocalBadge';
 import Image from '../general/FadeImage';
-import { EntityLink, SongLink } from '../pages/EntityLinks';
+import { EntityLink, LinkedText, SongLink } from '../pages/EntityLinks';
 import CoverBridge from './CoverBridge';
 
 const spring = { type: 'spring', stiffness: 260, damping: 28 } as const;
@@ -307,7 +307,12 @@ export default function NowPlaying({
 									{' - '}
 								</>
 							)}
-							<EntityLink id={titled.artist.id ?? ''}>{titled.artist.name}</EntityLink>
+							{titled.artists && titled.artists.length > 0 ? (
+								// Each artist of the song is its own link (the ones with no page are found by name).
+								<LinkedText text={titled.artist.name} links={titled.artists} namesAreArtists />
+							) : (
+								<EntityLink id={titled.artist.id ?? ''}>{titled.artist.name}</EntityLink>
+							)}
 							{isLocalId(titled.id) && <LocalBadge ml='8px' verticalAlign='middle' />}
 						</Text>
 					</Flex>

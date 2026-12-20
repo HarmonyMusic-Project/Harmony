@@ -2,7 +2,9 @@
 
 import { Text } from '@chakra-ui/react';
 import { Fragment, type ReactNode } from 'react';
+import { useRef } from 'react';
 import { useNav } from '../../hooks/useNav';
+import { api } from '../../util/api';
 import type { Link } from '../../types/pages';
 import { isLocalId } from '../../util/localFiles';
 
@@ -40,6 +42,77 @@ export function EntityLink({ id, children }: Readonly<{ id: string; children: Re
 			{children}
 		</Text>
 	);
+}
+
+/** The id a name carries when YouTube gave it no page: it is looked up by name when clicked. */
+const BY_NAME = 'name:';
+
+/** An artist YouTube listed without a page of their own in the line: found by searching for the name when it is clicked. */
+function ArtistByName({ name, children }: Readonly<{ name: string; children: ReactNode }>) {
+	const { openArtist } = useNav();
+	const busy = useRef(false);
+
+	const open = async () => {
+		if (busy.current) return;
+		busy.current = true;
+		try {
+			const page = await api.content.searchPage(name, 'artists');
+			const wanted = name.trim().toLowerCase();
+			const artists = [...(page?.results ?? []), ...(page?.sections.flatMap((section) => section.items) ?? [])].filter(
+				(item) => item.type === 'ARTIST'
+			);
+			const found = artists.find((item) => item.name.trim().toLowerCase() === wanted) ?? artists[0];
+			if (found) openArtist(found.id);
+		} finally {
+			busy.current = false;
+		}
+	};
+
+	return (
+		<Text
+			as='span'
+			role='link'
+			tabIndex={0}
+			cursor='pointer'
+			outline='none'
+			_hover={{ textDecoration: 'underline' }}
+			_focusVisible={{ textDecoration: 'underline' }}
+			onClick={(e) => {
+				e.stopPropagation();
+				void open();
+			}}
+			onKeyDown={(e) => {
+				if (e.key === 'Enter') {
+					e.stopPropagation();
+					e.preventDefault();
+					void open();
+				}
+			}}
+		>
+			{children}
+		</Text>
+	);
+}
+
+/**
+ * The artists of a line that have no link of their own. YouTube links the ones with a page, and leaves the rest as plain
+ * words ("KAROL G, Judeline & rusowsky" with Judeline bare): in a part of the text that names an artist, the names left over
+ * between the commas and ampersands are artists too.
+ */
+function unlinkedArtists(text: string, links: Link[]): Link[] {
+	const artists = links.filter((link) => link.id.startsWith('UC'));
+	if (artists.length === 0) return [];
+	const extra: Link[] = [];
+	for (const part of text.split(' • ')) {
+		if (!artists.some((artist) => part.includes(artist.name))) continue;
+		let rest = part;
+		for (const link of links.slice().sort((a, b) => b.name.length - a.name.length)) rest = rest.split(link.name).join('|');
+		for (const name of rest.split(/\||,| & | and /)) {
+			const clean = name.trim();
+			if (clean.length > 1 && /\p{L}/u.test(clean)) extra.push({ id: BY_NAME + clean, name: clean });
+		}
+	}
+	return extra;
 }
 
 /** A song's title that opens its page. Stops the click so a surrounding row doesn't also play. */
@@ -94,9 +167,26 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * Free text in which known artists/albums are clickable, e.g. "Album • Justice & Grand Theft Auto VI"
  * with the two artists linked. Names the text doesn't contain are ignored.
  */
-export function LinkedText({ text, links }: Readonly<{ text: string; links?: Link[] }>) {
-	const usable = (links ?? []).filter((l) => l.id && l.name);
-	if (usable.length === 0) return <>{text}</>;
+export function LinkedText({
+	text,
+	links,
+	namesAreArtists
+}: Readonly<{
+	text: string;
+	links?: Link[];
+	/** The whole text is a list of artists ("A, B and C", as a mix lists whose music it has), linked or not. */
+	namesAreArtists?: boolean;
+}>) {
+	const known = (links ?? []).filter((l) => l.id && l.name);
+	const listed: Link[] = namesAreArtists
+		? text
+				.split(/, | and | & /)
+				.map((name) => name.trim())
+				.filter((name) => name.length > 1 && !known.some((l) => l.name === name))
+				.map((name) => ({ id: BY_NAME + name, name }))
+		: [];
+	if (known.length === 0 && listed.length === 0) return <>{text}</>;
+	const usable = [...known, ...listed, ...unlinkedArtists(text, known)];
 
 	// Longest names first, so "Tame Impala" wins over a shorter name inside it.
 	const names = [...new Set(usable.map((l) => l.name))].sort((a, b) => b.length - a.length);
@@ -106,11 +196,15 @@ export function LinkedText({ text, links }: Readonly<{ text: string; links?: Lin
 		<>
 			{parts.map((part, i) => {
 				const link = usable.find((l) => l.name === part);
-				return link ? (
-					<EntityLink key={`${part}-${i}`} id={link.id}>
-						{part}
-					</EntityLink>
-				) : (
+				return link?.id.startsWith(BY_NAME) ? (
+	<ArtistByName key={`${part}-${i}`} name={part}>
+		{part}
+	</ArtistByName>
+) : link ? (
+	<EntityLink key={`${part}-${i}`} id={link.id}>
+		{part}
+	</EntityLink>
+) : (
 					<Fragment key={`${part}-${i}`}>{part}</Fragment>
 				);
 			})}

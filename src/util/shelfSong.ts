@@ -11,7 +11,8 @@ type Details = { duration?: unknown; artist?: { artistId?: string | null; name?:
  */
 export function shelfSong(item: ShelfItem, details: Details = null): Song {
 	const songId = item.videoId ?? item.id;
-	const artistLink = item.links?.find((l) => l.id.startsWith('UC'));
+	const artistLinks = (item.links ?? []).filter((l) => l.id.startsWith('UC'));
+	const artistLink = artistLinks[0];
 	const albumLink = item.links?.find((l) => l.id.startsWith('MPRE'));
 	return {
 		type: ContentType.Song,
@@ -20,8 +21,13 @@ export function shelfSong(item: ShelfItem, details: Details = null): Song {
 		name: item.name,
 		artist: {
 			id: details?.artist?.artistId ?? artistLink?.id ?? null,
-			name: details?.artist?.name ?? artistLink?.name ?? item.subtitle.split(' • ')[0] ?? ''
+			// All of the artists the item names, where there are several: the details only give the first.
+			name:
+				artistLinks.length > 1
+					? artistLinks.map((l) => l.name).join(', ')
+					: (details?.artist?.name ?? artistLink?.name ?? item.subtitle.split(' • ')[0] ?? '')
 		},
+		artists: artistLinks,
 		album:
 			details?.album?.name || albumLink
 				? { id: details?.album?.albumId ?? albumLink?.id ?? '', name: details?.album?.name ?? albumLink?.name ?? '' }

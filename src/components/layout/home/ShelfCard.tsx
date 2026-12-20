@@ -105,7 +105,12 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 				{item.name}
 			</Text>
 			<Text mt='2px' fontSize='sm' opacity={0.65} noOfLines={2} lineHeight='1.3'>
-				<LinkedText text={item.subtitle} links={item.links} />
+				<LinkedText
+					text={item.subtitle}
+					links={item.links}
+					// A mix lists the artists it has: "Apelislin, Ado, Old Soul and Danni".
+					namesAreArtists={item.type === 'PLAYLIST' && !item.subtitle.includes(' • ') && /, | and /.test(item.subtitle)}
+				/>
 			</Text>
 		</Box>
 	);

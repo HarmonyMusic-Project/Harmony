@@ -12,6 +12,7 @@ export function trackToMedia(track: PageTrack, fallback?: { thumbnail?: string; 
 		videoId: track.videoId,
 		name: track.name,
 		artist: { id: artists[0]?.id || null, name: artists.map((a) => a.name).join(', ') },
+		artists: artists.filter((a) => a.id),
 		album: track.album ?? fallback?.album ?? null,
 		duration: track.duration,
 		thumbnail: track.thumbnail ?? fallback?.thumbnail ?? null
@@ -41,6 +42,7 @@ export function shelfItemToMedia(item: {
 			id: artists[0]?.id ?? null,
 			name: artists.length > 0 ? artists.map((a) => a.name).join(', ') : (item.subtitle.split(' • ')[0] ?? '')
 		},
+		artists,
 		album,
 		duration: 0,
 		thumbnail: item.thumbnail
