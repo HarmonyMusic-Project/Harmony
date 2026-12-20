@@ -22,6 +22,7 @@ import EntityContextMenu from './EntityContextMenu';
 import ButtonTooltips from './ButtonTooltips';
 import Hotkeys from './Hotkeys';
 import DownloadModal from './DownloadModal';
+import ListeningTracker from './ListeningTracker';
 import SaveToPlaylistModal from './SaveToPlaylistModal';
 import SongContextMenu from './SongContextMenu';
 
@@ -114,6 +115,7 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 					<DownloadModal />
 					<ButtonTooltips />
 					<Hotkeys />
+					<ListeningTracker />
 					<Fade in style={{ zIndex: -1, height: '100%' }}>
 						<div
 							// Pinned to the screen as it is now. Sized in vh it was the height with a phone's address bar hidden,

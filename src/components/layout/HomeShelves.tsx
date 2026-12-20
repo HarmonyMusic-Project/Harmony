@@ -2,12 +2,16 @@
 
 import { PAGE_GAP } from '../general/PageTransition';
 import { Box, Button, Center, Flex, Heading, Text } from '@chakra-ui/react';
-import { useAtomValue } from 'jotai';
+import { useAtomValue, useStore } from 'jotai';
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react';
 import { accountAtom } from '../../atoms/AccountAtom';
+import { listeningAtom, moodsAtom } from '../../atoms/ListeningAtom';
 import { accountBridge } from '../../util/account';
+import { useForYou } from '../../hooks/useForYou';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { type Home, type Shelf, api } from '../../util/api';
+import { recordListen } from '../../util/listening';
+import { rankChips, rankShelves } from '../../util/taste';
 import { hiddenScrollbar } from './home/ShelfCard';
 import LocalShelf from './home/LocalShelf';
 import ShelfSectionView from './home/ShelfSection';
@@ -61,6 +65,7 @@ function Greeting() {
 
 export default function HomeShelves() {
 	const account = useAtomValue(accountAtom);
+	const store = useStore();
 	// In the desktop app the feed waits to hear whether there is an account, so it isn't fetched twice.
 	const waiting = account.status === 'unknown' && !!accountBridge();
 	const key = account.status === 'in' ? 'in' : 'out';
@@ -73,6 +78,8 @@ export default function HomeShelves() {
 	const chipsFade = useScrollFade();
 	// Vertical: the top edge only fades once you've scrolled, so the first shelf isn't dimmed at rest.
 	const vFade = useScrollFade({ axis: 'y', fade: 36 });
+	// An account's feed is already its own, and a mood asks for something in particular.
+	const forYou = useForYou(!waiting && key === 'out' && !activeChip);
 
 	const load = useCallback(async (params: string | null, background = false) => {
 		const id = ++requestId.current;
@@ -86,8 +93,16 @@ export default function HomeShelves() {
 			return;
 		}
 
-		// Keep the chip row when a mood is picked: its response doesn't include one.
-		const next = { ...data, chips: data.chips.length > 0 ? data.chips : (memory.home?.chips ?? []) };
+		// The public feed is put in this listener's order as it arrives, so nothing moves once it is on screen.
+		// An account's feed is already ordered for its owner.
+		const own = memory.key === 'out';
+		const chips = own && !params ? rankChips(data.chips, store.get(moodsAtom), Date.now()) : data.chips;
+		const next = {
+			...data,
+			// Keep the chip row when a mood is picked: its response doesn't include one.
+			chips: params || chips.length === 0 ? (memory.home?.chips ?? chips) : chips,
+			shelves: own ? rankShelves(data.shelves, store.get(listeningAtom), Date.now()) : data.shelves
+		};
 		Object.assign(memory, { home: next, chip: params, at: Date.now() });
 		setHome(next);
 		setStatus('ready');
@@ -141,9 +156,11 @@ export default function HomeShelves() {
 		try {
 			const next = await api.content.getHome({ continuation });
 			if (id === requestId.current && next) {
+				// Only what has just arrived is reordered: the shelves already there stay put.
+				const more = memory.key === 'out' ? rankShelves(next.shelves, store.get(listeningAtom), Date.now()) : next.shelves;
 				setHome((prev) => {
 					if (!prev) return prev;
-					const merged = { ...prev, shelves: [...prev.shelves, ...next.shelves], continuation: next.continuation };
+					const merged = { ...prev, shelves: [...prev.shelves, ...more], continuation: next.continuation };
 					memory.home = merged;
 					return merged;
 				});
@@ -199,18 +216,24 @@ export default function HomeShelves() {
 						style={chipsFade.style}
 						sx={hiddenScrollbar}
 					>
-						{home.chips.map((chip) => (
+						{/* First of all, the way back from a mood: the Home page as it opens, recommendations and all. */}
+						{[{ title: 'Made for you', params: null }, ...home.chips].map((chip) => (
 							<Button
-								key={chip.params}
+								key={chip.params ?? ''}
 								size='sm'
 								flexShrink={0}
 								borderRadius='full'
 								aria-pressed={activeChip === chip.params}
 								variant={activeChip === chip.params ? 'solid' : 'outline'}
 								onClick={() => {
-									const next = activeChip === chip.params ? null : chip.params;
-									setActiveChip(next);
-									load(next);
+									// Picking the one already showing changes nothing.
+									if (activeChip === chip.params) return;
+									setActiveChip(chip.params);
+									if (chip.params) {
+										const mood = { id: chip.title, name: chip.title, artistId: null };
+										store.set(moodsAtom, (list) => recordListen(list, mood, 1, Date.now()));
+									}
+									load(chip.params);
 								}}
 							>
 								{chip.title}
@@ -218,6 +241,10 @@ export default function HomeShelves() {
 						))}
 					</Flex>
 				)}
+
+				{forYou.map((shelf) => (
+					<ShelfSection key={`for-you-${shelf.title}`} shelf={shelf} />
+				))}
 
 				{status === 'loading' && (
 					<>
