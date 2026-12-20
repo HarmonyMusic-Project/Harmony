@@ -6,11 +6,13 @@ import type { createStore } from 'jotai';
 import { currentMediaAtom } from '../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../atoms/CurrentPlaylistAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../atoms/MediaControlAtom';
+import { isHostAtom } from '../components/general/AppFlow';
 import { sessionAtom } from '../atoms/SessionAtom';
 import { upNextAtom } from '../atoms/UpNextAtom';
 import { ContentType } from '../types/content/ContentType';
 import type { Media } from '../types/content/Media';
 import type { Song } from '../types/content/Song';
+import { getStreamBase } from './api';
 import {
 	AUDIO_ACCEPT,
 	UNKNOWN_ARTIST,
@@ -43,6 +45,33 @@ type Entry = { file: File; song: Song; cover: string | null; coverData: string |
 const entries = new Map<string, Entry>();
 /** Songs read but not yet in the queue, which the sweep below must not let go of. */
 const holding = new Set<string>();
+/** Where files shared by the host of the session are played from, by song (the host's own songs among them). */
+const shared = new Map<string, string>();
+
+export const sharedURL = (id: string): string | undefined => shared.get(id);
+
+/** The most a file may be to be shared (the streaming server's limit). */
+const MAX_SHARE_BYTES = 100 * 1024 * 1024;
+
+const shareBase = (room: string) => `${getStreamBase()}/shared/${encodeURIComponent(room)}`;
+
+/**
+ * Uploads a file to the streaming server, where everyone in the session can play it from. Held there only while the session
+ * lasts: it is let go of when the song leaves the queue, and the server drops what nobody asks for. Null if it couldn't be sent.
+ */
+async function shareFile(room: string, file: File): Promise<string | null> {
+	if (file.size > MAX_SHARE_BYTES) return null;
+	try {
+		const response = await fetch(shareBase(room), { method: 'PUT', headers: { 'content-type': file.type || 'audio/mpeg' }, body: file });
+		if (!response.ok) return null;
+		const { id } = (await response.json()) as { id?: string };
+		return id ? `${shareBase(room)}/${id}` : null;
+	} catch {
+		return null;
+	}
+}
+
+const unshare = (url: string) => void fetch(url, { method: 'DELETE' }).catch(() => undefined);
 
 export const localSong = (id: string): Song | undefined => entries.get(id)?.song;
 
@@ -235,11 +264,12 @@ const naturalOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 
  * are read), as opening a file from the desktop would. Not while in a session: the others can't hear a file only this device has.
  */
 export async function addLocalFiles(store: Store, picked: Picked[], notify: Notify): Promise<void> {
-	if (store.get(sessionAtom)) {
+	const room = store.get(sessionAtom);
+	if (room && !store.get(isHostAtom)) {
 		notify({
 			status: 'info',
-			title: "Local files can't be shared",
-			description: 'They only exist on this device, so they can only be played when you are not in a session. Leave the session to play them.'
+			title: 'Only the host can play local files',
+			description: 'A file from this device is shared with the session by whoever hosts it. Ask the host to play it, or leave the session.'
 		});
 		return;
 	}
@@ -273,6 +303,7 @@ export async function addLocalFiles(store: Store, picked: Picked[], notify: Noti
 
 	const progress = `local-files-${Date.now()}`;
 	const failed: string[] = unplayable.map((extension) => `.${extension}`);
+	const tooBig: string[] = [];
 	const total = audio.length;
 	let done = 0;
 	let started = false;
@@ -305,7 +336,21 @@ export async function addLocalFiles(store: Store, picked: Picked[], notify: Noti
 	const finished: (Song | null | undefined)[] = [];
 	let cursor = 0;
 	const handle = async (item: Picked, index: number) => {
-		const result = await readSong(item).catch(() => ({ error: 'unsupported' as const }));
+		let result: Read = await readSong(item).catch(() => ({ error: 'unsupported' as const }));
+		// In a session the others hear the file too: it goes to the server first, and the song carries where it is.
+		if (room && !('error' in result) && !result.song.sharedUrl?.startsWith(`${shareBase(room)}/`)) {
+			notify({ id: progress, status: 'info', title: `Sharing ${result.song.name}…` });
+			const url = await shareFile(room, item.file);
+			const entry = entries.get(result.song.id);
+			if (url && entry) {
+				entry.song = { ...entry.song, sharedUrl: url, thumbnail: entry.coverData ?? entry.song.thumbnail };
+				shared.set(entry.song.id, url);
+				result = { song: entry.song, cover: result.cover };
+			} else {
+				result = { error: 'unsupported' };
+				tooBig.push(item.file.name);
+			}
+		}
 		done++;
 		if ('error' in result) {
 			failed.push(item.file.name);
@@ -347,13 +392,15 @@ export async function addLocalFiles(store: Store, picked: Picked[], notify: Noti
 	const added = done - failed.length;
 	if (failed.length > 0 || tooMany > 0) {
 		const names = failed.slice(0, 3).join(', ');
+		const notShared = tooBig.length > 0 ? `${tooBig.length} couldn't be shared with the session (over 100 MB, or the server has no room).` : '';
 		notify({
 			id: progress,
 			status: added > 0 ? 'warning' : 'error',
 			title: added > 0 ? `Added ${added} song${added === 1 ? '' : 's'}` : "These files can't be played",
 			description:
 				[
-					failed.length > 0 ? `${failed.length} couldn't be played (unsupported or damaged): ${names}${failed.length > 3 ? '…' : ''}` : '',
+					failed.length > tooBig.length ? `${failed.length - tooBig.length} couldn't be played (unsupported or damaged): ${names}${failed.length > 3 ? '…' : ''}` : '',
+					notShared,
 					tooMany > 0 ? `${tooMany} more were left out: the limit is ${MAX_FILES} at a time.` : ''
 				]
 					.filter(Boolean)
@@ -380,7 +427,21 @@ export function watchLocalSongs(store: Store, notify: Notify): () => void {
 		for (const [id, entry] of entries) {
 			if (inUse.has(id)) continue;
 			if (entry.cover) URL.revokeObjectURL(entry.cover);
+			// What was shared with a session is let go of on the server too.
+			if (entry.song.sharedUrl) unshare(entry.song.sharedUrl);
 			entries.delete(id);
+		}
+		for (const id of [...shared.keys()]) if (!inUse.has(id)) shared.delete(id);
+	};
+
+	// A shared song that arrives (from the host) is remembered, so the player knows where to play it from.
+	const learn = () => {
+		const songs: Media[] = [...Object.values(store.get(currentPlaylistAtom)), ...store.get(upNextAtom)];
+		const current = store.get(currentMediaAtom);
+		if (current) songs.push(current);
+		for (const song of songs) {
+			const url = (song as Song).sharedUrl;
+			if (url && isLocalId(song.id)) shared.set(song.id, url);
 		}
 	};
 
@@ -398,13 +459,16 @@ export function watchLocalSongs(store: Store, notify: Notify): () => void {
 	const leave = () => {
 		if (!store.get(sessionAtom)) return;
 		const queue = store.get(currentPlaylistAtom);
-		const local = Object.keys(queue).filter(isLocalId);
+		// What the host shared can be played by everyone; only what is just on this device can't.
+		const stays = (media: Media | null | undefined) => !!media && !!(media as Song).sharedUrl;
+		const local = Object.keys(queue).filter((id) => isLocalId(id) && !stays(queue[id]));
 		const current = store.get(currentMediaAtom);
-		if (local.length === 0 && !(current && isLocalId(current.id))) return;
+		const dropCurrent = !!current && isLocalId(current.id) && !stays(current);
+		if (local.length === 0 && !dropCurrent) return;
 		const rest: Record<string, Media> = {};
-		for (const [id, media] of Object.entries(queue)) if (!isLocalId(id)) rest[id] = media;
+		for (const [id, media] of Object.entries(queue)) if (!local.includes(id)) rest[id] = media;
 		store.set(currentPlaylistAtom, rest);
-		if (current && isLocalId(current.id)) {
+		if (dropCurrent) {
 			// Whatever was playing from this device stops.
 			const controls = store.get(mediaControlsAtom) ?? defaultMediaControls;
 			store.set(mediaControlsAtom, { ...controls, isPlaying: false, isLoading: false });
@@ -419,11 +483,18 @@ export function watchLocalSongs(store: Store, notify: Notify): () => void {
 
 	const unsubscribe = [
 		store.sub(currentPlaylistAtom, () => {
+			learn();
 			sweep();
 			leaveSession();
 		}),
-		store.sub(currentMediaAtom, sweep),
-		store.sub(upNextAtom, sweep),
+		store.sub(currentMediaAtom, () => {
+			learn();
+			sweep();
+		}),
+		store.sub(upNextAtom, () => {
+			learn();
+			sweep();
+		}),
 		store.sub(sessionAtom, leaveSession)
 	];
 	return () => {

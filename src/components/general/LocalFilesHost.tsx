@@ -5,7 +5,12 @@ import { useStore } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
 import { MdAudioFile } from 'react-icons/md';
 import { useLocalFiles, useLocalNotify } from '../../hooks/useLocalFiles';
-import { collectDropped, watchLocalSongs } from '../../util/localLibrary';
+import { type Picked, collectDropped, watchLocalSongs } from '../../util/localLibrary';
+
+type OpenedFiles = {
+	take: () => Promise<{ token: string; name: string; size: number; modified: number }[]>;
+	read: (token: string) => Promise<ArrayBuffer>;
+};
 
 const hasFiles = (event: DragEvent) => !!event.dataTransfer && [...event.dataTransfer.types].includes('Files');
 
@@ -24,6 +29,35 @@ export default function LocalFilesHost() {
 	addRef.current = add;
 
 	useEffect(() => watchLocalSongs(store, notify), [store, notify]);
+
+	// The desktop app was asked to open audio files (a double click on one, "Open with"): the ones waiting are read and played
+	// as if they had been dropped, now and whenever the app says more have come.
+	useEffect(() => {
+		const opened = (window as { api?: { openedFiles?: OpenedFiles } }).api?.openedFiles;
+		if (!opened) return;
+		let busy = false;
+		const take = async () => {
+			if (busy) return;
+			busy = true;
+			try {
+				const waiting = await opened.take();
+				const picked: Picked[] = [];
+				for (const item of waiting) {
+					const bytes = await opened.read(item.token).catch(() => null);
+					if (bytes) picked.push({ file: new File([bytes], item.name, { lastModified: item.modified }) });
+				}
+				if (picked.length > 0) await addRef.current(picked);
+			} catch (error) {
+				console.error('Could not open the files:', error);
+			} finally {
+				busy = false;
+			}
+		};
+		void take();
+		const again = () => void take();
+		window.addEventListener('harmony-open-files', again);
+		return () => window.removeEventListener('harmony-open-files', again);
+	}, []);
 
 	useEffect(() => {
 		const enter = (event: DragEvent) => {

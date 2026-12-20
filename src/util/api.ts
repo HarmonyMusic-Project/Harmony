@@ -40,7 +40,7 @@ const getJson = <T = any>(path: string, maxAge: number) => cachedJson<T>(`${getP
 /** A CORS-enabled copy of a YouTube thumbnail, so its pixels can be read (some Google image hosts send no CORS headers). */
 export const getImageProxyURL = (url: string) => `${getPrefix()}/api/content/image?url=${encodeURIComponent(url)}`;
 
-const getStreamBase = () =>
+export const getStreamBase = () =>
 	isDiscordActivity
 		? `${getPrefix()}/streaming`
 		: process.env.NODE_ENV === 'development'
