@@ -29,7 +29,13 @@ const AUDIO_EXTENSIONS = new Set([
 	'mp2',
 	'aif',
 	'aiff',
-	'caf'
+	'caf',
+	// Videos play as their sound.
+	'mp4',
+	'm4v',
+	'mov',
+	'mkv',
+	'ogv'
 ]);
 
 /** Formats browsers can't play, named so the message can say what they are instead of just failing. */
