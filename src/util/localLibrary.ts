@@ -51,6 +51,12 @@ const shared = new Map<string, string>();
 
 export const sharedURL = (id: string): string | undefined => shared.get(id);
 
+/** Remembers where a song shared by the host is played from (the player asks for it by the song's id). */
+export function learnShared(media: Media | null | undefined): void {
+	const url = (media as Song | null | undefined)?.sharedUrl;
+	if (media && url && isLocalId(media.id)) shared.set(media.id, url);
+}
+
 /** The most a file may be to be shared (the streaming server's limit). */
 const MAX_SHARE_BYTES = 100 * 1024 * 1024;
 
@@ -341,6 +347,7 @@ export async function addLocalFiles(store: Store, picked: Picked[], notify: Noti
 		let result: Read = await readSong(item).catch(() => ({ error: 'unsupported' as const }));
 		// In a session the others hear the file too: it goes to the server first, and the song carries where it is.
 		if (room && !('error' in result) && !result.song.sharedUrl?.startsWith(`${shareBase(room)}/`)) {
+			holding.add(result.song.id);
 			notify({ id: progress, status: 'info', title: `Sharing ${result.song.name}…` });
 			const url = await shareFile(room, item.file);
 			const entry = entries.get(result.song.id);
@@ -350,6 +357,7 @@ export async function addLocalFiles(store: Store, picked: Picked[], notify: Noti
 				result = { song: entry.song, cover: result.cover };
 			} else {
 				result = { error: 'unsupported' };
+				holding.delete(item.file ? localIdFor(item.file) : '');
 				tooBig.push(item.file.name);
 			}
 		}
@@ -458,31 +466,105 @@ export function watchLocalSongs(store: Store, notify: Notify): () => void {
 			leaving = false;
 		}
 	};
-	const leave = () => {
-		if (!store.get(sessionAtom)) return;
-		const queue = store.get(currentPlaylistAtom);
-		// What the host shared can be played by everyone; only what is just on this device can't.
-		const stays = (media: Media | null | undefined) => !!media && !!(media as Song).sharedUrl;
-		const local = Object.keys(queue).filter((id) => isLocalId(id) && !stays(queue[id]));
-		const current = store.get(currentMediaAtom);
-		const dropCurrent = !!current && isLocalId(current.id) && !stays(current);
-		if (local.length === 0 && !dropCurrent) return;
+	// Songs being sent to the server, so one is not sent twice while it is on its way.
+	const sharing = new Set<string>();
+
+	/** Local songs in the queue that the session can't hear yet. */
+	const unshared = (room: string, media: Media | null | undefined) =>
+		!!media && isLocalId(media.id) && !(media as Song).sharedUrl?.startsWith(`${shareBase(room)}/`);
+
+	/** Takes songs that can't be played in the session out of the queue (and stops one that is playing). */
+	const drop = (ids: string[], stopCurrent: boolean) => {
+		if (ids.length === 0 && !stopCurrent) return;
 		const rest: Record<string, Media> = {};
-		for (const [id, media] of Object.entries(queue)) if (!local.includes(id)) rest[id] = media;
+		for (const [id, media] of Object.entries(store.get(currentPlaylistAtom))) if (!ids.includes(id)) rest[id] = media;
 		store.set(currentPlaylistAtom, rest);
-		if (dropCurrent) {
-			// Whatever was playing from this device stops.
+		if (stopCurrent) {
 			const controls = store.get(mediaControlsAtom) ?? defaultMediaControls;
 			store.set(mediaControlsAtom, { ...controls, isPlaying: false, isLoading: false });
 			store.set(currentMediaAtom, null);
 		}
+	};
+
+	/** The host's own files that were already in the queue go to the server, so the session hears them. */
+	const shareQueued = async (room: string, ids: string[]) => {
+		const failed: string[] = [];
+		let sent = 0;
+		for (const id of ids) {
+			const entry = entries.get(id);
+			sharing.add(id);
+			holding.add(id);
+			try {
+				const url = entry ? await shareFile(room, entry.file) : null;
+				// The queue may have changed, or the session ended, while it was on its way.
+				if (store.get(sessionAtom) !== room) {
+					if (url) unshare(url);
+					return;
+				}
+				const stillThere = !!store.get(currentPlaylistAtom)[id] || store.get(currentMediaAtom)?.id === id;
+				if (!entry || !url) {
+					failed.push(entry?.file.name ?? 'a file');
+					drop([id], store.get(currentMediaAtom)?.id === id);
+					continue;
+				}
+				entry.song = { ...entry.song, sharedUrl: url, thumbnail: entry.coverData ?? entry.song.thumbnail };
+				shared.set(id, url);
+				if (!stillThere) {
+					unshare(url);
+					continue;
+				}
+				sent++;
+				// Both are updated before the id stops counting as "being sent", or the second update would send it again.
+				const queue = store.get(currentPlaylistAtom);
+				if (queue[id]) store.set(currentPlaylistAtom, { ...queue, [id]: entry.song });
+				if (store.get(currentMediaAtom)?.id === id) store.set(currentMediaAtom, entry.song);
+			} finally {
+				sharing.delete(id);
+				holding.delete(id);
+			}
+		}
+		if (failed.length > 0) {
+			notify({
+				status: 'warning',
+				title: `${failed.length} local file${failed.length === 1 ? '' : 's'} couldn't be shared`,
+				description: 'Over 100 MB, or the server has no room: they left the queue.'
+			});
+		} else if (sent > 0) {
+			notify({ status: 'success', title: sent === 1 ? 'Your local file is shared with the session' : `${sent} local files are shared with the session` });
+		}
+	};
+
+	const leave = () => {
+		const room = store.get(sessionAtom);
+		if (!room) return;
+		const queue = store.get(currentPlaylistAtom);
+		const current = store.get(currentMediaAtom);
+		const local = Object.keys(queue).filter((id) => unshared(room, queue[id]) && !sharing.has(id));
+		const dropCurrent = unshared(room, current) && !!current && !sharing.has(current.id);
+		if (local.length === 0 && !dropCurrent) return;
+
+		// The host's files are sent to the server, so the session can hear them; anyone else's can't be.
+		if (store.get(isHostAtom)) {
+			const ids = [...new Set([...local, ...(dropCurrent && current ? [current.id] : [])])];
+			const known = ids.filter((id) => entries.has(id));
+			if (known.length > 0) {
+				for (const id of known) sharing.add(id);
+				notify({ id: 'local-share-queued', status: 'info', title: 'Sharing your local files with the session…' });
+				void shareQueued(room, known);
+			}
+			const unknown = ids.filter((id) => !entries.has(id));
+			drop(unknown.filter((id) => id in queue), dropCurrent && !!current && unknown.includes(current.id));
+			return;
+		}
+		drop(local, dropCurrent);
 		notify({
 			status: 'info',
 			title: 'Local files left the queue',
-			description: 'Files from this device can’t be played in a session, since the others have no way to hear them.'
+			description: 'Only the host can play files from their device in a session.'
 		});
 	};
 
+	learn();
 	const unsubscribe = [
 		store.sub(currentPlaylistAtom, () => {
 			learn();
@@ -497,7 +579,8 @@ export function watchLocalSongs(store: Store, notify: Notify): () => void {
 			learn();
 			sweep();
 		}),
-		store.sub(sessionAtom, leaveSession)
+		// Entering a session: whether this device is its host is known a moment later.
+		store.sub(sessionAtom, () => void setTimeout(leaveSession, 0))
 	];
 	return () => {
 		for (const stop of unsubscribe) stop();
