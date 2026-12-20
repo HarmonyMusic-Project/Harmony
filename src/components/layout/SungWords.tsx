@@ -11,7 +11,11 @@ const fill = keyframes`from { background-position: 100% 0; } to { background-pos
  * The line being sung, each word filling as it is sung. The fill is a CSS animation so it stays smooth between
  * the player's few time updates a second; it is only restarted when playback really jumps, pauses or resumes.
  */
-export default memo(function SungWords({ words, isPlaying }: Readonly<{ words: Word[]; isPlaying: boolean }>) {
+/**
+ * Where in the song the line's animations count from: the time the player reported last, kept until playback really
+ * jumps, pauses or resumes (and `run` changes, which restarts them).
+ */
+export function useLineClock(isPlaying: boolean) {
 	const seconds = useAtomValue(currentSecondsAtom);
 	const sync = useRef({ seconds, at: performance.now(), isPlaying, run: 0 });
 
@@ -20,10 +24,19 @@ export default memo(function SungWords({ words, isPlaying }: Readonly<{ words: W
 	if (current.isPlaying !== isPlaying || Math.abs(seconds - expected) > 0.35) {
 		sync.current = { seconds, at: performance.now(), isPlaying, run: current.run + 1 };
 	}
-	const { seconds: from, run } = sync.current;
+	return { from: sync.current.seconds, run: sync.current.run };
+}
+
+export default memo(function SungWords({
+	words,
+	isPlaying,
+	fontSize = '18px',
+	textAlign
+}: Readonly<{ words: Word[]; isPlaying: boolean; fontSize?: string; textAlign?: 'left' | 'center' }>) {
+	const { from, run } = useLineClock(isPlaying);
 
 	return (
-		<Text fontSize='18px' fontWeight='bold' whiteSpace='pre-wrap' wordBreak='break-word' position='relative'>
+		<Text fontSize={fontSize} fontWeight='bold' whiteSpace='pre-wrap' wordBreak='break-word' position='relative' textAlign={textAlign}>
 			{words.map(([start, end, text], i) => (
 				<Text
 					as='span'

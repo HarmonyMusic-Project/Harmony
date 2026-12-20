@@ -12,11 +12,12 @@ import {
 	TabPanel,
 	TabPanels,
 	Tabs,
-	Text
+	Text,
+	useBreakpointValue
 } from '@chakra-ui/react';
 import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MdContentCopy } from 'react-icons/md';
 import { useFollowPlaying } from '../../hooks/useFollowPlaying';
 import { useQueueActions } from '../../hooks/useQueueActions';
@@ -31,10 +32,13 @@ import { upNextAtom } from '../../atoms/UpNextAtom';
 import type { SearchResult } from '../../types/SearchResult';
 import { type Related as RelatedData, type Word, api } from '../../util/api';
 import { UNKNOWN_ARTIST, isLocalId } from '../../util/localFiles';
-import { withMusicGaps } from '../../util/lyricGaps';
+import { type SyncedLyric, lineAt, parseSyncedLyrics } from '../../util/syncedLyrics';
 import { type LyricsResult, loadLyrics } from '../../util/lyricsLoader';
 import { lyricsQuery, prefetchedLyrics } from '../../util/lyricsPrefetch';
 import SungWords from './SungWords';
+import LyricStylePicker from '../lyrics/LyricStylePicker';
+import StageLyrics from '../lyrics/StageLyrics';
+import { lyricsAlignAtom, lyricsSizeAtom, lyricsStyleAtom } from '../../atoms/LyricsStyleAtom';
 import { isHostAtom } from '../general/AppFlow';
 import Arrive from '../general/Arrive';
 import ContentItem from '../general/content/ContentItem';
@@ -535,7 +539,7 @@ const QueueLists = memo(function QueueLists() {
 	);
 });
 
-function Lyric({ l, timestamp }: Readonly<{ l: string; timestamp?: number }>) {
+function Lyric({ l, timestamp, scale = 1 }: Readonly<{ l: string; timestamp?: number; scale?: number }>) {
 	const [isHovering, setIsHovering] = useState(false);
 	const [isHost] = useAtom(isHostAtom);
 
@@ -566,7 +570,7 @@ function Lyric({ l, timestamp }: Readonly<{ l: string; timestamp?: number }>) {
 			onClick={handleClick}
 			cursor={timestamp !== undefined && isHost ? 'pointer' : 'default'}
 		>
-			<Text w='100%' wordBreak='break-word' overflowWrap='break-word' whiteSpace='pre-wrap' maxW='100%' mr='6px'>
+			<Text w='100%' fontSize={`${16 * scale}px`} wordBreak='break-word' overflowWrap='break-word' whiteSpace='pre-wrap' maxW='100%' mr='6px'>
 				{l}
 			</Text>
 			<Fade in={isHovering} delay={0.08}>
@@ -574,35 +578,6 @@ function Lyric({ l, timestamp }: Readonly<{ l: string; timestamp?: number }>) {
 			</Fade>
 		</Flex>
 	);
-}
-
-interface SyncedLyric {
-	timestamp: number;
-	text: string;
-	nextTimestamp?: number;
-	/** When each word is sung, where that is known. */
-	words?: Word[] | undefined;
-}
-
-function parseSyncedLyrics(lyrics: string[], words?: Word[][]): SyncedLyric[] {
-	const lines = lyrics
-		.map((line, index) => {
-			const match = line.match(/^\[(\d{2}):(\d{2})\.(\d{2})\]\s*(.+)$/);
-			if (match && match[1] && match[2] && match[3] && match[4]) {
-				const [, minutes, seconds, centiseconds, text] = match;
-				const timestamp = parseInt(minutes) * 60 + parseInt(seconds) + parseInt(centiseconds) / 100;
-				const lyric: SyncedLyric = { timestamp, text, words: words?.[index] };
-				return lyric;
-			}
-			return null;
-		})
-		.filter((lyric): lyric is SyncedLyric => lyric !== null)
-		.sort((a, b) => a.timestamp - b.timestamp);
-
-	return withMusicGaps(lines).map((lyric, index, array) => ({
-			...lyric,
-		nextTimestamp: array[index + 1]?.timestamp
-	}));
 }
 
 // The soft highlight that travels along the line being sung (same look as before: a faint, feathered bar).
@@ -631,9 +606,12 @@ const LyricLine = memo(function LyricLine({
 	sweepX,
 	setRef,
 	onSeek,
-	delay
-}: Readonly<{
-	/** Seconds before this line arrives, so the ones near the line being sung come first. */
+ delay,
+ scale
+ }: Readonly<{
+ /** How big the text is next to the side panel's usual. */
+ scale: number;
+ /** Seconds before this line arrives, so the ones near the line being sung come first. */
 	delay: number;
 	index: number;
 	text: string;
@@ -686,10 +664,10 @@ const LyricLine = memo(function LyricLine({
 						</Center>
 					</Fade>
 				) : isActive && words ? (
-					<SungWords words={words} isPlaying={isPlaying} />
+					<SungWords words={words} isPlaying={isPlaying} fontSize={`${18 * scale}px`} />
 				) : (
 					<Text
-						fontSize={isActive ? '18px' : '16px'}
+						fontSize={`${(isActive ? 18 : 16) * scale}px`}
 						fontWeight={isActive ? 'bold' : 'normal'}
 						wordBreak='break-word'
 						overflowWrap='break-word'
@@ -728,23 +706,11 @@ const LINE_LIFT = 80;
 const NO_LIFT_HEIGHT = 150;
 const LIFT_PER_PX = LINE_LIFT / (400 - NO_LIFT_HEIGHT);
 
-/** The line being sung at this time, or -1 before the first and in a gap after a line's end. */
-function lineAt(lyrics: SyncedLyric[], seconds: number) {
-	let index = -1;
-	for (let i = 0; i < lyrics.length; i++) {
-		const lyric = lyrics[i];
-		if (lyric && seconds >= lyric.timestamp) index = i;
-		else break;
-	}
-	const last = lyrics[index];
-	if (index >= 0 && last?.nextTimestamp && seconds >= last.nextTimestamp) return -1;
-	return index;
-}
-
 const SyncedLyrics = memo(function SyncedLyrics({
 	lyrics,
-	currentMedia
-}: Readonly<{ lyrics: SyncedLyric[]; currentMedia: any }>) {
+ currentMedia,
+ scale = 1
+}: Readonly<{ lyrics: SyncedLyric[]; currentMedia: any; scale?: number }>) {
 	const [currentSeconds] = useAtom(currentSecondsAtom);
 	const currentSecondsRef = useRef(currentSeconds);
 	currentSecondsRef.current = currentSeconds;
@@ -922,6 +888,7 @@ const SyncedLyrics = memo(function SyncedLyrics({
 					setRef={setLineRef}
 					onSeek={handleLyricClick}
 					delay={Math.min(Math.abs(index - openedAt), 10) * 0.025}
+ scale={scale}
 				/>
 			))}
 		</Flex>
@@ -930,8 +897,20 @@ const SyncedLyrics = memo(function SyncedLyrics({
 
 const SKELETON = { startColor: '#FFFFFF10', endColor: '#FFFFFF24' } as const;
 
-/** What the Lyrics tab shows while the lyrics load: lines of different lengths, where the sung ones will be. */
-function LyricsSkeleton() {
+/**
+ * What the Lyrics tab shows while the lyrics load: lines of different lengths where the sung ones will be, or, for the
+ * styles that show a few big lines in the middle, a couple of those.
+ */
+function LyricsSkeleton({ stage, center }: Readonly<{ stage?: boolean; center?: boolean }>) {
+	if (stage) {
+		return (
+			<Flex direction='column' gap='18px' w='100%' h='100%' justify='center' align={center ? 'center' : 'flex-start'} px='16px' overflow='hidden' aria-busy aria-label='Loading lyrics'>
+				<Skeleton {...SKELETON} h='44px' w='88%' borderRadius='10px' />
+				<Skeleton {...SKELETON} h='44px' w='62%' borderRadius='10px' />
+				<Skeleton {...SKELETON} h='24px' w='72%' borderRadius='8px' opacity={0.5} mt='6px' />
+			</Flex>
+		);
+	}
 	const widths = ['82%', '58%', '70%', '90%', '46%', '76%', '64%', '88%', '52%'];
 
 	return (
@@ -965,15 +944,30 @@ function RelatedSkeleton() {
 	);
 }
 
-const Lyrics = memo(function Lyrics({
+export const Lyrics = memo(function Lyrics({
 	mediaId,
 	mediaName,
 	mediaArtist,
-	mediaAlbum
-}: Readonly<{ mediaId?: string; mediaName?: string; mediaArtist?: string; mediaAlbum?: string }>) {
+	mediaAlbum,
+	large
+}: Readonly<{
+	mediaId?: string;
+	mediaName?: string;
+	mediaArtist?: string;
+	mediaAlbum?: string;
+	/** The full screen player's, where the lyrics have the room to be bigger. */
+	large?: boolean;
+}>) {
+	const style = useAtomValue(lyricsStyleAtom);
+	const size = useAtomValue(lyricsSizeAtom);
+	const align = useAtomValue(lyricsAlignAtom);
+	// The full screen player's room depends on the window: a phone has little, a big screen a lot.
+	const room = useBreakpointValue({ base: 0.6, md: 1, lg: 1.6 }) ?? 1;
+	const scale = size * (large ? room : 1);
 	// What has been found, and for which song: the last song's lyrics are never shown as this one's.
 	const [loaded, setLoaded] = useState<{ id: string; result: LyricsResult | null; done: boolean } | null>(null);
 	const [currentMedia] = useAtom(currentMediaAtom);
+	const isHost = useAtomValue(isHostAtom);
 	const shown = useRef<{ id: string; result: LyricsResult | null; done: boolean } | null>(null);
 
 	// The length picks which version of the lyrics to use; it can arrive a moment after the song does.
@@ -1012,49 +1006,93 @@ const Lyrics = memo(function Lyrics({
 		[lyricsRes]
 	);
 
-	if (isLoading) return <LyricsSkeleton />;
+	const seekTo = (seconds: number) => {
+		if (isHost) window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds } }));
+	};
+	const timed = syncedLyrics.length > 0;
+	const staged = timed && style !== 'list';
 
-	if (!lyricsRes?.lyrics) {
-		return (
+	// What shows under the row of buttons. Each is keyed, so one going and the next coming crossfade (a song's lyrics
+	// arriving, another style being chosen) instead of swapping in a frame.
+	let key: string;
+	let body: ReactNode;
+	if (isLoading) {
+		key = staged ? 'loading-stage' : 'loading-list';
+		body = <LyricsSkeleton stage={staged} center={align === 'center'} />;
+	} else if (!lyricsRes?.lyrics) {
+		key = 'none';
+		body = (
 			<Center w='100%' h='100%'>
 				<Text>This song does not have lyrics.</Text>
 			</Center>
 		);
-	}
-
-	if (syncedLyrics.length > 0) {
-		return <SyncedLyrics key={mediaId} lyrics={syncedLyrics} currentMedia={currentMedia} />;
-	}
-
-	// For plain lyrics, estimate timestamps based on line position and song duration
-	const estimatedTimestamps = lyricsRes.lyrics.map((_, index) => {
-		if (!currentMedia?.duration) return undefined;
-		const totalLines = lyricsRes.lyrics.length;
-		return (index / totalLines) * currentMedia.duration;
-	});
-
-	return (
-		<Flex
-			key={mediaId}
-			w='100%'
-			h='100%'
-			pr='10px'
-			pt='12px'
-			pb='24px'
-			direction='column'
-			overflowY='auto'
+	} else if (timed) {
+		key = style;
+		body =
+			style === 'list' ? (
+				<SyncedLyrics key={mediaId} lyrics={syncedLyrics} currentMedia={currentMedia} scale={scale} />
+			) : (
+				<StageLyrics
+					lyrics={syncedLyrics}
+					mode={style}
+					scale={scale}
+					align={align}
+					duration={currentMedia?.duration ?? 0}
+					onSeek={seekTo}
+				/>
+			);
+	} else {
+		// For plain lyrics, estimate timestamps based on line position and song duration
+		const lines = lyricsRes.lyrics;
+		key = 'plain';
+		body = (
+			<Flex
+				key={mediaId}
+				w='100%'
+				h='100%'
+				pr='10px'
+				pt='12px'
+				pb='24px'
+				direction='column'
+				overflowY='auto'
 				// Pulling down past the top of this list scrolls nothing else, so it can't refresh the page mid-song.
 				overscrollBehavior='contain'
-			overflowX='hidden'
-			userSelect='text'
-			style={{
-				mask: 'linear-gradient(to top, transparent 0%, #000000 5%, #000000 95%, transparent 100%)',
-				maskMode: 'alpha'
-			}}
-		>
-			{lyricsRes.lyrics.map((l, i) => (
-				<Lyric key={i + '-' + l} l={l} timestamp={estimatedTimestamps[i]} />
-			))}
+				overflowX='hidden'
+				userSelect='text'
+				style={{
+					mask: 'linear-gradient(to top, transparent 0%, #000000 5%, #000000 95%, transparent 100%)',
+					maskMode: 'alpha'
+				}}
+			>
+				{lines.map((l, i) => (
+					<Lyric
+						key={i + '-' + l}
+						l={l}
+						timestamp={currentMedia?.duration ? (i / lines.length) * currentMedia.duration : undefined}
+						scale={scale}
+					/>
+				))}
+			</Flex>
+		);
+	}
+
+	return (
+		<Flex direction='column' w='100%' h='100%' minH={0}>
+			{/* Always there, so the lyrics arriving don't push anything down. */}
+			<LyricStylePicker timed={timed || isLoading} inFullscreen={large} ready={!isLoading && !!lyricsRes?.lyrics} />
+			<Box flex='1' minH={0} position='relative'>
+				<AnimatePresence mode='wait' initial={false}>
+					<motion.div
+						key={key}
+						initial={{ opacity: 0 }}
+						animate={{ opacity: 1, transition: { duration: 0.2, ease: 'easeOut' } }}
+						exit={{ opacity: 0, transition: { duration: 0.14, ease: 'easeIn' } }}
+						style={{ position: 'absolute', inset: 0 }}
+					>
+						{body}
+					</motion.div>
+				</AnimatePresence>
+			</Box>
 		</Flex>
 	);
 });

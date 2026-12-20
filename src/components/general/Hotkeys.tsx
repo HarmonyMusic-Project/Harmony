@@ -4,6 +4,7 @@ import { useAtomValue, useSetAtom } from 'jotai';
 import { useEffect, useRef } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
+import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { isHostAtom } from './AppFlow';
 
@@ -29,6 +30,7 @@ export default function Hotkeys() {
 	const seconds = useAtomValue(currentSecondsAtom);
 	const isHost = useAtomValue(isHostAtom);
 	const setControls = useSetAtom(mediaControlsAtom);
+ const setFullscreen = useSetAtom(fullscreenPlayerAtom);
 	const latest = useRef({ media, seconds, isHost });
 	latest.current = { media, seconds, isHost };
 
@@ -60,7 +62,10 @@ export default function Hotkeys() {
 					const base = now.isMuted ? 0 : now.volume;
 					return { ...now, isMuted: false, volume: Math.round(Math.max(0, Math.min(1, base + step)) * 100) / 100 };
 				});
-			} else if (key === 'm' || key === 'M') {
+			} else if (key === 'f' || key === 'F') {
+ if (!media) return;
+ setFullscreen((on) => !on);
+ } else if (key === 'm' || key === 'M') {
 				setControls((controls) => ({ ...(controls ?? defaultMediaControls), isMuted: !controls?.isMuted }));
 			} else {
 				handled = false;
@@ -69,7 +74,7 @@ export default function Hotkeys() {
 		};
 		window.addEventListener('keydown', onKey);
 		return () => window.removeEventListener('keydown', onKey);
-	}, [setControls]);
+	}, [setControls, setFullscreen]);
 
 	return null;
 }

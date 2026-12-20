@@ -24,6 +24,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
 	MdClose,
 	MdDownload,
+	MdFullscreen,
 	MdMoreVert,
 	MdMultipleStop,
 	MdOndemandVideo,
@@ -55,6 +56,7 @@ import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import { videoModeAtom } from '../../atoms/VideoModeAtom';
 import { visualizerModeAtom } from '../../atoms/VisualizerModeAtom';
+import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { isHostAtom } from '../general/AppFlow';
@@ -90,6 +92,7 @@ export default memo(function Controls() {
 	const [isHost] = useAtom(isHostAtom);
 	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
 	const setVisualizerMode = useSetAtom(visualizerModeAtom);
+	const setFullscreenPlayer = useSetAtom(fullscreenPlayerAtom);
 	// Video and the visualizer both take the place of the pages, so only one is on at a time.
 	const toggleVideo = () => {
 		setVisualizerMode(false);
@@ -203,6 +206,7 @@ export default memo(function Controls() {
 							{videoMode ? 'Hide video' : 'Show video'}
 						</MenuItem>
 					)}
+<MenuItem bg='transparent' _hover={{ bg: '#FFFFFF14' }} _focus={{ bg: '#FFFFFF14' }} icon={<MdFullscreen fontSize='20px' />} onClick={() => setFullscreenPlayer(true)}>Full screen player</MenuItem>
 {mini.supported && (
 <MenuItem bg='transparent' _hover={{ bg: '#FFFFFF14' }} _focus={{ bg: '#FFFFFF14' }} icon={<MdPictureInPictureAlt fontSize='20px' />} onClick={() => void mini.toggle()}>{mini.isOpen ? 'Close miniplayer' : 'Open miniplayer'}</MenuItem>
 )}
@@ -446,6 +450,7 @@ export default memo(function Controls() {
 														onClick={toggleVideo}
 													/>
 												)}
+<IconButton variant='ghost' icon={<MdFullscreen fontSize='24px' />} aria-label='Full screen player' onClick={() => setFullscreenPlayer(true)} />
 {mini.supported && (
 <IconButton variant='ghost' icon={<MdPictureInPictureAlt fontSize='24px' />} aria-label={mini.isOpen ? 'Close miniplayer' : 'Open miniplayer'} aria-pressed={mini.isOpen} bg={mini.isOpen ? 'whiteAlpha.400' : undefined} onClick={() => void mini.toggle()} />
 )}

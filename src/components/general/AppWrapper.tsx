@@ -12,6 +12,7 @@ import { pageImageAtom } from '../../atoms/PageImageAtom';
 import { videoThumbnailAtom } from '../../atoms/VideoThumbnailAtom';
 import { paletteAtom } from '../../atoms/PaletteAtom';
 import { visualizerModeAtom } from '../../atoms/VisualizerModeAtom';
+import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
 import { useAccountSync } from '../../hooks/useAccountSync';
 import { getImageProxyURL } from '../../util/api';
 import IndexLoadingScreen from '../screens/LoadingScreen';
@@ -20,6 +21,7 @@ import ArtBackdrop from './ArtBackdrop';
 import Backdrop, { type Palette } from './Backdrop';
 import EntityContextMenu from './EntityContextMenu';
 import ButtonTooltips from './ButtonTooltips';
+import FullscreenPlayer from './FullscreenPlayer';
 import Hotkeys from './Hotkeys';
 import DownloadModal from './DownloadModal';
 import ListeningTracker from './ListeningTracker';
@@ -43,7 +45,7 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 	const tintMedia = mix && mix.to.id === currentMedia?.id && tint === null && !settled ? mix.from : currentMedia;
 	// An open artist / album / playlist page tints the background with its own image; otherwise the playing song does.
 	// The visualizer is the song's own, so the background is the song's colours whatever page is open under it.
-	const visualizer = useAtomValue(visualizerModeAtom) && !!currentMedia;
+	const visualizer = (useAtomValue(visualizerModeAtom) && !!currentMedia) || useAtomValue(fullscreenPlayerAtom);
 	const tintSource = visualizer
 		? (tintMedia?.thumbnail ?? null)
 		: (videoThumbnail ?? pageImage ?? tintMedia?.thumbnail ?? null);
@@ -116,6 +118,7 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 					<ButtonTooltips />
 					<Hotkeys />
 					<ListeningTracker />
+					<FullscreenPlayer />
 					<Fade in style={{ zIndex: -1, height: '100%' }}>
 						<div
 							// Pinned to the screen as it is now. Sized in vh it was the height with a phone's address bar hidden,
