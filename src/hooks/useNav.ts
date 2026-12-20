@@ -41,6 +41,7 @@ export function useNav() {
 			openArtist: (id: string) => open('artist', id),
 			openAlbum: (id: string) => open('album', id),
 			openPlaylist: (id: string) => open('playlist', id),
+			openSong: (id: string) => open('song', id),
 			openLibrary: () => open('library', 'main'),
 			back: () => {
 				setVideoMode(false);

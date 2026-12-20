@@ -41,6 +41,37 @@ export function EntityLink({ id, children }: Readonly<{ id: string; children: Re
 	);
 }
 
+/** A song's title that opens its page. Stops the click so a surrounding row doesn't also play. */
+export function SongLink({ id, children }: Readonly<{ id: string; children: ReactNode }>) {
+	const { openSong } = useNav();
+	if (!id) return <>{children}</>;
+
+	return (
+		<Text
+			as='span'
+			role='link'
+			tabIndex={0}
+			cursor='pointer'
+			outline='none'
+			_hover={{ textDecoration: 'underline' }}
+			_focusVisible={{ textDecoration: 'underline' }}
+			onClick={(e) => {
+				e.stopPropagation();
+				openSong(id);
+			}}
+			onKeyDown={(e) => {
+				if (e.key === 'Enter') {
+					e.stopPropagation();
+					e.preventDefault();
+					openSong(id);
+				}
+			}}
+		>
+			{children}
+		</Text>
+	);
+}
+
 /** "Daft Punk, Julian Casablancas": each artist opens its page. */
 export function ArtistLinks({ artists }: Readonly<{ artists: Link[] }>) {
 	return (

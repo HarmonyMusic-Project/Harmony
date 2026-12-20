@@ -23,6 +23,7 @@ const float SWIRL = 4.2;
 const float ZOOM = 1.9;
 const float BLUR = 1.8;
 const float DARK = 1.0;
+const float LIGHT = 0.42;
 
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 
@@ -76,10 +77,10 @@ void main(){
 	vec3 col = scene(to, p);
 	if (fade < 1.0) col = mix(scene(from, p), col, fade);
 
-	// Deep and low: the colours stay, the brightness is squeezed so even a white cover sits dark behind the text
+	// Deep, but not dim: the colours stay, the brightness is squeezed so even a white cover sits behind the text
 	float g = dot(col, vec3(0.299, 0.587, 0.114));
 	col = mix(vec3(g), col, 1.55);
-	col = 0.33 * (1.0 - exp(-col * 2.6 * DARK));
+	col = LIGHT * (1.0 - exp(-col * 2.6 * DARK));
 	vec2 uv = gl_FragCoord.xy / res - 0.5;
 	col *= 1.0 - 0.3 * smoothstep(0.3, 0.9, length(uv));
 	// Blacks are lifted to a dark shade of the cover's own colour, never pure black
@@ -99,6 +100,9 @@ const FRAME_MS = 33;
 const SPEED = 0.4;
 
 type Api = { load: (image: HTMLImageElement, fadeMs: number) => void; start: () => void; stop: () => void };
+
+/** What is drawn when there is no picture, as at first: the app's own background image, which the cover takes the place of. */
+const INITIAL = '/backdrop.webp';
 
 const loadImage = (src: string) =>
 	new Promise<HTMLImageElement | null>((resolve) => {
@@ -275,16 +279,17 @@ export default memo(function ArtBackdrop({
 		};
 	}, []);
 
+	// With no picture, the background is the app's own image, so it has the same look from the first moment.
+	const picture = src ?? INITIAL;
 	useEffect(() => {
-		if (!src) return;
 		let cancelled = false;
-		loadImage(src).then((image) => {
+		loadImage(picture).then((image) => {
 			if (!cancelled && image) api.current?.load(image, fade.current);
 		});
 		return () => {
 			cancelled = true;
 		};
-	}, [src]);
+	}, [picture]);
 
 	const shown = active && ready;
 	useEffect(() => {

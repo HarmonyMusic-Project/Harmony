@@ -23,9 +23,9 @@ import {
 	Switch,
 	Text
 } from '@chakra-ui/react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { type RefObject, useEffect, useMemo, useRef } from 'react';
+import { type CSSProperties, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { IconType } from 'react-icons';
 import {
 	MdApps,
@@ -77,6 +77,7 @@ import {
 	optionsOf,
 	PALETTES,
 	resolveOptions,
+	type Tone,
 	toneOf
 } from '../../util/visualizers';
 import { EntityLink } from '../pages/EntityLinks';
@@ -122,6 +123,52 @@ const ICONS: Record<string, IconType> = {
 const CHOICES = ['auto', ...LOOKS.map((look) => look.id)];
 
 /**
+ * A cover that never shows empty. A new picture is loaded and decoded first, and only then fades in over the one that was
+ * there, so a song change (or a slow picture) leaves the last cover up instead of a blank.
+ */
+function CoverArt({ src, style }: Readonly<{ src: string | null; style?: CSSProperties }>) {
+	const [shown, setShown] = useState<{ now: string | null; before: string | null }>({ now: null, before: null });
+	useEffect(() => {
+		if (!src) {
+			setShown((was) => ({ now: null, before: was.now }));
+			return;
+		}
+		let cancelled = false;
+		const image = new Image();
+		const ready = () => {
+			if (!cancelled) setShown((was) => (was.now === src ? was : { now: src, before: was.now }));
+		};
+		image.src = src;
+		if (image.decode) void image.decode().then(ready, ready);
+		else {
+			image.onload = ready;
+			image.onerror = ready;
+		}
+		return () => {
+			cancelled = true;
+		};
+	}, [src]);
+
+	const fill: CSSProperties = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', ...style };
+	return (
+		<div style={{ position: 'relative', width: '100%', height: '100%' }}>
+			{shown.before && shown.before !== shown.now && <img key={shown.before} src={shown.before} alt='' style={fill} />}
+			{shown.now && (
+				<motion.img
+					key={shown.now}
+					src={shown.now}
+					alt=''
+					initial={{ opacity: 0, scale: 0.94 }}
+					animate={{ opacity: 1, scale: 1 }}
+					transition={{ duration: 0.5, ease: 'easeOut' }}
+					style={fill}
+				/>
+			)}
+		</div>
+	);
+}
+
+/**
  * The canvas, and the cover in its middle for the looks that have one. One loop draws whichever look is chosen from the
  * same analysis of the sound, so changing look is only changing what is drawn.
  */
@@ -140,9 +187,9 @@ function Stage({
 }>) {
 	// The cover's colours, the same ones the background is made of; they change as the song does.
 	const palette = useAtomValue(paletteAtom);
-	const colors = useMemo(() => makeColors([toneOf(palette.a), toneOf(palette.b), toneOf(palette.c)]), [palette]);
-	const colorsRef = useRef(colors);
-	colorsRef.current = colors;
+	const tones = useMemo(() => [toneOf(palette.a), toneOf(palette.b), toneOf(palette.c)], [palette]);
+	const tonesRef = useRef(tones);
+	tonesRef.current = tones;
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const cover = useRef<HTMLDivElement>(null);
 	const live = useRef({ playing, style, mediaId, options });
@@ -184,6 +231,9 @@ function Stage({
 		let resolvedLook = '';
 		let o: any = {};
 		const customColors = new Map<string, ReturnType<typeof makeColors>>();
+		// The cover's colours as they are drawn: they glide to the new song's rather than jumping.
+		let blended: Tone[] | null = null;
+		let blendedColors = makeColors(tonesRef.current);
 		// Time as the look sees it: it runs faster or slower with the Speed option.
 		let clock = 0;
 
@@ -232,7 +282,27 @@ function Stage({
 				ctx.globalCompositeOperation = 'source-over';
 			} else ctx.clearRect(0, 0, width, height);
 
-			let colors = colorsRef.current;
+			const target = tonesRef.current;
+			if (!blended) {
+				blended = target.map((tone) => ({ ...tone }));
+				blendedColors = makeColors(blended);
+			} else {
+				const k = 1 - Math.exp(-dt * 3);
+				let moving = false;
+				blended.forEach((tone, i) => {
+					const to = target[i]!;
+					let dh = to.h - tone.h;
+					if (dh > 180) dh -= 360;
+					if (dh < -180) dh += 360;
+					if (Math.abs(dh) + Math.abs(to.s - tone.s) + Math.abs(to.l - tone.l) < 0.05) return;
+					moving = true;
+					tone.h = (tone.h + dh * k + 360) % 360;
+					tone.s += (to.s - tone.s) * k;
+					tone.l += (to.l - tone.l) * k;
+				});
+				if (moving) blendedColors = makeColors(blended);
+			}
+			let colors = blendedColors;
 			if (o.colors !== 'cover' && PALETTES[o.colors]) {
 				let custom = customColors.get(o.colors);
 				if (!custom) {
@@ -291,23 +361,10 @@ function Stage({
 					willChange='transform, opacity'
 					transition='opacity 0.35s'
 				>
-					{media?.thumbnail && (
-						<motion.img
-							key={media.id}
-							src={getImageUrl(media.thumbnail)}
-							alt=''
-							initial={{ opacity: 0 }}
-							animate={{ opacity: 1 }}
-							transition={{ duration: 0.4 }}
-							style={{
-								width: '100%',
-								height: '100%',
-								objectFit: 'cover',
-								borderRadius: '50%',
-								boxShadow: '0 8px 40px #00000080'
-							}}
-						/>
-					)}
+					<CoverArt
+						src={media?.thumbnail ? getImageUrl(media.thumbnail) : null}
+						style={{ borderRadius: '50%', boxShadow: '0 8px 40px #00000080' }}
+					/>
 				</Box>
 			</Box>
 		</Box>
@@ -534,23 +591,32 @@ export default function VisualizerView() {
 						<Flex position='absolute' left={0} right={0} bottom='18px' px='24px' justify='center' align='center' gap='14px' pointerEvents='none'>
 							{/* The small cover: seen while the look has none in the middle. */}
 							<Box ref={smallCover} flexShrink={0} transition='opacity 0.35s' opacity={0}>
-								{media.thumbnail && (
-									<img
-										src={getImageUrl(media.thumbnail)}
-										alt=''
-										style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 8, boxShadow: '0 4px 18px #00000080' }}
+								<Box w='52px' h='52px'>
+									<CoverArt
+										src={media.thumbnail ? getImageUrl(media.thumbnail) : null}
+										style={{ borderRadius: 8, boxShadow: '0 4px 18px #00000080' }}
 									/>
-								)}
+								</Box>
 							</Box>
+							{/* The name and artist leave and come in with the song, as the player bar's do. */}
 							<Box minW={0} textAlign='left'>
-								<Heading size='md' noOfLines={1}>
-									{media.name}
-								</Heading>
-								<Text noOfLines={1} opacity={0.8}>
-									<Box as='span' pointerEvents='auto'>
-										<EntityLink id={media.artist.id ?? ''}>{media.artist.name}</EntityLink>
-									</Box>
-								</Text>
+								<AnimatePresence initial={false} mode='wait'>
+									<motion.div
+										key={media.id}
+										initial={{ opacity: 0, y: 8 }}
+										animate={{ opacity: 1, y: 0, transition: { duration: 0.28, ease: 'easeOut' } }}
+										exit={{ opacity: 0, y: -8, transition: { duration: 0.16, ease: 'easeIn' } }}
+									>
+										<Heading size='md' noOfLines={1}>
+											{media.name}
+										</Heading>
+										<Text noOfLines={1} opacity={0.8}>
+											<Box as='span' pointerEvents='auto'>
+												<EntityLink id={media.artist.id ?? ''}>{media.artist.name}</EntityLink>
+											</Box>
+										</Text>
+									</motion.div>
+								</AnimatePresence>
 							</Box>
 						</Flex>
 					)}

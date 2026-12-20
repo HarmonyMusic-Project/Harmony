@@ -126,7 +126,7 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 							}}
 						>
 							<Backdrop palette={palette} fadeMs={tint ?? undefined} />
-							<ArtBackdrop src={tintSource} active={!!currentMedia && !!tintSource} fadeMs={tint ?? undefined} />
+							<ArtBackdrop src={tintSource} active fadeMs={tint ?? undefined} />
 							<div
 								style={{
 									position: 'absolute',
