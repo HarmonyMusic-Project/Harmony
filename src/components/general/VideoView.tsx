@@ -25,6 +25,10 @@ const HEAD_START = 0.4;
 const MIX_UNKNOWN_FOR = 250;
 // How often a video that arrives unable to seek is loaded again before it is left as it is.
 const RELOADS = 3;
+// How long a resting mouse keeps the video's controls (and its pointer) up (ms).
+const IDLE_AFTER = 2500;
+// How far the mouse has to go to count as moved: a hand resting on it, or a desk that is nudged, doesn't (px).
+const MOVED_BY = 8;
 
 /** Whether the browser can jump around in this video. Now and then it loads one it can't, and jumping restarts it. */
 const canSeek = (video: HTMLVideoElement) => video.seekable.length > 0 && video.seekable.end(video.seekable.length - 1) > 1;
@@ -125,6 +129,25 @@ function Controls() {
 	const setVideoMode = useSetAtom(videoModeAtom);
 	const [shown, setShown] = useState(false);
 	const hideLater = useRef<number>();
+	const idleTimer = useRef<number>();
+	// Whether the mouse is at rest over the video: the controls and the pointer go, and come back when it moves.
+	const [resting, setResting] = useState(false);
+
+	const anchor = useRef<{ x: number; y: number } | null>(null);
+	const wake = (event?: React.PointerEvent) => {
+		if (event) anchor.current = { x: event.clientX, y: event.clientY };
+		setShown(true);
+		setResting(false);
+		window.clearTimeout(idleTimer.current);
+		idleTimer.current = window.setTimeout(() => setResting(true), IDLE_AFTER);
+	};
+	useEffect(
+		() => () => {
+			window.clearTimeout(idleTimer.current);
+			window.clearTimeout(hideLater.current);
+		},
+		[]
+	);
 
 	const toggle = () =>
 		setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }));
@@ -134,17 +157,30 @@ function Controls() {
 			position='absolute'
 			inset={0}
 			// A touch has no pointer to rest on the video, so a tap brings the controls up for a few seconds.
-			onPointerEnter={(event) => event.pointerType === 'mouse' && setShown(true)}
-			onPointerLeave={(event) => event.pointerType === 'mouse' && setShown(false)}
+			onPointerEnter={(event) => event.pointerType === 'mouse' && wake(event)}
+			onPointerMove={(event) => {
+				if (event.pointerType !== 'mouse') return;
+				// Small shakes of the pointer leave it resting; the distance is from where it last woke the controls.
+				const from = anchor.current;
+				if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) < MOVED_BY) return;
+				wake(event);
+			}}
+			onPointerLeave={(event) => {
+				if (event.pointerType !== 'mouse') return;
+				window.clearTimeout(idleTimer.current);
+				setShown(false);
+				setResting(false);
+			}}
 			onClick={(event) => {
 				window.clearTimeout(hideLater.current);
 				if ((event as unknown as PointerEvent).pointerType === 'touch' || !window.matchMedia('(hover: hover)').matches) {
 					setShown(true);
+					setResting(false);
 					hideLater.current = window.setTimeout(() => setShown(false), 3000);
 				} else if (isHost) toggle();
 			}}
-			cursor={isHost ? 'pointer' : 'default'}
-			opacity={shown ? 1 : 0}
+			cursor={shown && resting ? 'none' : isHost ? 'pointer' : 'default'}
+			opacity={shown && !resting ? 1 : 0}
 			transition='opacity 0.2s'
 			// Dimmed enough to read the buttons over any picture, and no more.
 			bg='linear-gradient(to bottom, #00000099 0%, #00000033 30%, #00000033 70%, #00000066 100%)'
