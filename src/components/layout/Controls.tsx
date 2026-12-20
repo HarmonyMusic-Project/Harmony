@@ -44,7 +44,7 @@ import {
 } from 'react-icons/md';
 import { useMiniPlayer } from '../../hooks/useMiniPlayer';
 import { useSongMenu } from '../../hooks/useSongMenu';
-import { api } from '../../util/api';
+import { isDiscord } from '../../util/discord';
 import { isLocalId } from '../../util/localFiles';
 import { canFade } from '../../util/automix';
 import { menuSurface } from '../../util/surface';
@@ -104,8 +104,9 @@ export default memo(function Controls() {
 	const setAutomix = useSetAtom(automixAtom);
 	// The account's like of this song, and saving it to a playlist: only offered where there is an account to do it as.
 	const like = useSongRating(currentMedia?.id);
-	// A file from this device has no video and no download: it already is one.
+	// A file from this device has no video and no download: it already is one. Discord can't save files.
 	const isLocal = isLocalId(currentMedia?.id);
+	const canDownload = !isLocal && !isDiscord();
 	const setSaving = useSetAtom(saveToPlaylistAtom);
 	// What is on: the host's own choice, or, in a session, the host's. Only the host changes it.
 	const automix = useAtomValue(automixOnAtom);
@@ -153,15 +154,7 @@ export default memo(function Controls() {
 		setMediaControls({ ...(mediaControls ?? defaultMediaControls), isMuted: !mediaControls?.isMuted });
 	const setDownloading = useSetAtom(downloadAtom);
 	const download = () => {
-		if (!currentMedia) return;
-		// In a Discord activity the file is handed to the browser outside it; elsewhere the user picks the format.
-		if (typeof window === 'undefined' || !window.discordSDK) return setDownloading(currentMedia);
-		const url = api.getDownloadURL(currentMedia.id, `${currentMedia.artist.name} - ${currentMedia.name}`);
-		if (typeof window !== 'undefined' && window.discordSDK) {
-			window.discordSDK.commands.openExternalLink({ url });
-		} else {
-			open(url);
-		}
+		if (currentMedia) setDownloading(currentMedia);
 	};
 
 	const volumeSlider = (
@@ -256,7 +249,7 @@ export default memo(function Controls() {
 							</MenuItem>
 						</>
 					)}
-					{!isLocal && (
+					{canDownload && (
 						<MenuItem
 							bg='transparent'
 							_hover={{ bg: '#FFFFFF14' }}
@@ -470,7 +463,7 @@ export default memo(function Controls() {
 													/>
 												)}
 												{loopButton}
-												{!isLocal && <IconButton variant='ghost' icon={<MdDownload fontSize='24px' />} aria-label='Download' onClick={download} />}
+												{canDownload && <IconButton variant='ghost' icon={<MdDownload fontSize='24px' />} aria-label='Download' onClick={download} />}
 												{closeButton}
 											</>
 										) : (

@@ -26,7 +26,7 @@ import { songMenuAtom } from '../../atoms/SongMenuAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
 import { useNav } from '../../hooks/useNav';
 import { useQueueActions } from '../../hooks/useQueueActions';
-import { api } from '../../util/api';
+import { isDiscord } from '../../util/discord';
 import { isLocalId } from '../../util/localFiles';
 import { copyText } from '../../util/sessionLink';
 import { isHostAtom } from './AppFlow';
@@ -64,14 +64,6 @@ export default function SongContextMenu() {
 	const close = () => setOpen(null);
 	const togglePlaying = () =>
 		setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }));
-
-	const download = () => {
-		// In a Discord activity the file is handed to the browser outside it; elsewhere the user picks the format.
-		if (typeof window === 'undefined' || !window.discordSDK) return setDownloading(media);
-		const url = api.getDownloadURL(media.id, `${media.artist.name} - ${media.name}`);
-		if (typeof window !== 'undefined' && window.discordSDK) void window.discordSDK.commands.openExternalLink({ url });
-		else window.open(url);
-	};
 
 	return (
 		// Remounted for each place it opens at, so it is positioned afresh.
@@ -169,9 +161,12 @@ export default function SongContextMenu() {
 							<MenuItem {...item} icon={<MdContentCopy fontSize='18px' />} onClick={() => void copyText(`https://music.youtube.com/watch?v=${media.id}`)}>
 								Copy link
 							</MenuItem>
-							<MenuItem {...item} icon={<MdDownload fontSize='20px' />} onClick={download}>
-								Download
-							</MenuItem>
+							{/* Discord can't save files. */}
+							{!isDiscord() && (
+								<MenuItem {...item} icon={<MdDownload fontSize='20px' />} onClick={() => setDownloading(media)}>
+									Download
+								</MenuItem>
+							)}
 						</>
 					)}
 				</MenuList>

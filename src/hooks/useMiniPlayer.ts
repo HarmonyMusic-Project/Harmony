@@ -1,6 +1,7 @@
 import { useAtom } from 'jotai';
 import { useCallback, useEffect, useState } from 'react';
 import { miniPlayerAtom } from '../atoms/MiniPlayerAtom';
+import { isDiscord } from '../util/discord';
 
 type PictureInPicture = { requestWindow: (options?: { width?: number; height?: number }) => Promise<Window> };
 /** What the desktop app offers: its own small window on top of the others. */
@@ -34,12 +35,13 @@ export const nativeMini = () => (window as unknown as { api?: { miniPlayer?: Nat
 /**
  * Opens and closes the miniplayer: a small window that stays on top of everything else. The desktop app has its own;
  * in a browser it is the Picture in Picture for pages (Chrome and Edge), so `supported` says whether to offer it.
+ * Never offered inside Discord, which doesn't let an activity open windows.
  */
 export function useMiniPlayer() {
 	const [win, setWin] = useAtom(miniPlayerAtom);
 	// Decided on the device, after the first draw, so the page is the same on the server and in the browser.
 	const [supported, setSupported] = useState(false);
-	useEffect(() => setSupported(!!nativeMini() || !!pipApi()), []);
+	useEffect(() => setSupported(!isDiscord() && (!!nativeMini() || !!pipApi())), []);
 
 	const toggle = useCallback(async () => {
 		const native = nativeMini();
