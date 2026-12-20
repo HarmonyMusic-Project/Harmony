@@ -12,7 +12,7 @@ const STALE_AFTER_MS = 5 * 60 * 1000;
 
 const keyOf = (ref: PageRef) => `${ref.kind}:${ref.id}`;
 // The library has no data of its own to fetch: it loads itself.
-const fetchPage = (ref: PageRef) => api.content.page[ref.kind as Exclude<PageKind, 'library'>](ref.id) as Promise<PageData | null>;
+const fetchPage = (ref: PageRef) => api.content.page[ref.kind as Exclude<PageKind, 'library' | 'song'>](ref.id) as Promise<PageData | null>;
 
 export function usePage(ref: PageRef): State & { retry: () => void } {
 	const key = keyOf(ref);

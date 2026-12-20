@@ -8,6 +8,7 @@ import {
 	MdDownload,
 	MdFavorite,
 	MdFavoriteBorder,
+	MdMusicNote,
 	MdPerson,
 	MdPause,
 	MdPlayArrow,
@@ -41,7 +42,7 @@ export default function SongContextMenu() {
 	const playing = useAtomValue(isPlayingAtom);
 	const setControls = useSetAtom(mediaControlsAtom);
 	const { playNow, playNext, addMedia, removeMedia, moveMedia } = useQueueActions();
-	const { openArtist, openAlbum } = useNav();
+	const { openArtist, openAlbum, openSong } = useNav();
 	const [upNext, setUpNext] = useAtom(upNextAtom);
 	const setSaving = useSetAtom(saveToPlaylistAtom);
 	const setDownloading = useSetAtom(downloadAtom);
@@ -145,6 +146,9 @@ export default function SongContextMenu() {
 					)}
 					{/* Only between two groups: a guest on a queued song has nothing above it. */}
 					{(hasAbove || like.available) && <MenuDivider borderColor='#FFFFFF1A' />}
+					<MenuItem {...item} icon={<MdMusicNote fontSize='20px' />} onClick={() => openSong(media.id)}>
+						Go to song
+					</MenuItem>
 					{media.artist.id && (
 						<MenuItem {...item} icon={<MdPerson fontSize='20px' />} onClick={() => openArtist(media.artist.id as string)}>
 							Go to artist

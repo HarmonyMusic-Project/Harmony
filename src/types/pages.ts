@@ -67,5 +67,24 @@ export type PlaylistOption = { id: string; title: string; contains: boolean };
 
 export type Rating = 'LIKE' | 'DISLIKE' | 'INDIFFERENT';
 
-export type PageKind = 'artist' | 'album' | 'playlist' | 'library';
+/** What the API's /page/song says about one song, video or episode. */
+export type SongPageData = {
+	type: 'SONG';
+	videoId: string;
+	/** "SONG" for the audio track, "VIDEO" for a music video or upload, "PODCAST" for an episode. */
+	kind: 'SONG' | 'VIDEO' | 'PODCAST';
+	name: string;
+	artists: Link[];
+	album: Link | null;
+	year?: string;
+	views?: string;
+	likes?: string;
+	/** Seconds; 0 when it isn't said. */
+	duration: number;
+	thumbnail: string | null;
+	explicit: boolean;
+	hasLyrics: boolean;
+};
+
+export type PageKind = 'artist' | 'album' | 'playlist' | 'song' | 'library';
 export type PageRef = { kind: PageKind; id: string };

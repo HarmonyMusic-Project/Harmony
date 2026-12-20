@@ -274,7 +274,6 @@ export default memo(function Controls() {
 					icon={like.rating === 'LIKE' ? <MdThumbUp fontSize='22px' /> : <MdThumbUpOffAlt fontSize='22px' />}
 					aria-label={like.rating === 'LIKE' ? 'Remove from Liked songs' : 'Add to Liked songs'}
 					aria-pressed={like.rating === 'LIKE'}
-					bg={like.rating === 'LIKE' ? 'whiteAlpha.400' : undefined}
 					onClick={() => void like.toggleLike()}
 				/>
 				<IconButton
@@ -282,7 +281,6 @@ export default memo(function Controls() {
 					icon={like.rating === 'DISLIKE' ? <MdThumbDown fontSize='22px' /> : <MdThumbDownOffAlt fontSize='22px' />}
 					aria-label={like.rating === 'DISLIKE' ? 'Remove dislike' : 'Dislike'}
 					aria-pressed={like.rating === 'DISLIKE'}
-					bg={like.rating === 'DISLIKE' ? 'whiteAlpha.400' : undefined}
 					onClick={() => void like.toggleDislike()}
 				/>
 			</Flex>

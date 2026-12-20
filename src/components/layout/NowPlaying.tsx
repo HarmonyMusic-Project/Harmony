@@ -6,7 +6,7 @@ import { mixSettledAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom
 import type { Media } from '../../types/content/Media';
 import { getImageUrl } from '../../util/api';
 import Image from '../general/FadeImage';
-import { EntityLink } from '../pages/EntityLinks';
+import { EntityLink, SongLink } from '../pages/EntityLinks';
 import CoverBridge from './CoverBridge';
 
 const spring = { type: 'spring', stiffness: 260, damping: 28 } as const;
@@ -295,8 +295,8 @@ export default function NowPlaying({
 					style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: '12px' }}
 				>
 					<Flex gap='4px' direction='column' minW={0}>
-						<Heading size={isOverlay ? 'xs' : isTight ? 'sm' : 'md'} noOfLines={1} cursor={onOpenVisualizer ? 'pointer' : undefined} {...openProps}>
-							{titled.name}
+						<Heading size={isOverlay ? 'xs' : isTight ? 'sm' : 'md'} noOfLines={1} cursor={onOpenVisualizer ? 'pointer' : undefined} onClick={onOpenVisualizer}>
+							<SongLink id={titled.id}>{titled.name}</SongLink>
 						</Heading>
 						<Text fontSize={isOverlay || isTight ? 'sm' : undefined} noOfLines={1}>
 							{titled.album && (

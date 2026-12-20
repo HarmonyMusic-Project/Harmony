@@ -1,11 +1,13 @@
-import { useAtom } from 'jotai';
+import { useAtom, useSetAtom } from 'jotai';
 import { useEffect, useState } from 'react';
 import { pageStackAtom } from '../atoms/PageAtom';
+import { videoModeAtom } from '../atoms/VideoModeAtom';
+import { visualizerModeAtom } from '../atoms/VisualizerModeAtom';
 import type { PageKind, PageRef } from '../types/pages';
 
 // Pages live in the query string (/?artist=…) rather than in the path, so the app still works as a
 // static export, and the room hash (#…) is left untouched.
-const KINDS: PageKind[] = ['artist', 'album', 'playlist', 'library'];
+const KINDS: PageKind[] = ['artist', 'album', 'playlist', 'song', 'library'];
 
 const stackFromUrl = (): PageRef[] => {
 	const params = new URLSearchParams(window.location.search);
@@ -30,6 +32,8 @@ const urlFor = (page: PageRef | undefined) => {
 export function usePageUrlSync(enabled: boolean) {
 	const [stack, setStack] = useAtom(pageStackAtom);
 	const [ready, setReady] = useState(false);
+	const setVideoMode = useSetAtom(videoModeAtom);
+	const setVisualizerMode = useSetAtom(visualizerModeAtom);
 
 	// On load: open whatever the URL asks for, and follow the browser's back / forward.
 	useEffect(() => {
@@ -40,10 +44,15 @@ export function usePageUrlSync(enabled: boolean) {
 		window.history.replaceState({ stack: initial }, '', window.location.href);
 		setReady(true);
 
-		const onPop = (event: PopStateEvent) => setStack(event.state?.stack ?? stackFromUrl());
+		const onPop = (event: PopStateEvent) => {
+			// Video and the visualizer sit where the pages are: going back (or forward) puts them away, as in-app navigation does.
+			setVideoMode(false);
+			setVisualizerMode(false);
+			setStack(event.state?.stack ?? stackFromUrl());
+		};
 		window.addEventListener('popstate', onPop);
 		return () => window.removeEventListener('popstate', onPop);
-	}, [enabled, setStack]);
+	}, [enabled, setStack, setVideoMode, setVisualizerMode]);
 
 	// When the open page changes: add a history entry, unless the URL already shows it.
 	useEffect(() => {

@@ -1,5 +1,6 @@
 import { accountCollection, accountHome, isAccountSignedIn } from './account';
 import { cachedJson } from './cachedJson';
+import type { SongPageData } from '../types/pages';
 import type { LyricSource, LyricsResult } from './lyricsLoader';
 
 let isDiscordActivity = false;
@@ -177,6 +178,19 @@ export const api = {
 			artist: (id: string) => getPage('artist', id),
 			album: (id: string) => getPage('album', id),
 			playlist: (id: string) => getPage('playlist', id)
+		},
+		/** A song's own page. `missing` is a song YouTube Music has no page for (removed, private, or never existed). */
+		songPage: async (videoId: string): Promise<{ song: SongPageData | null; missing: boolean }> => {
+			if (!videoId) return { song: null, missing: true };
+			const url = `${getPrefix()}/api/content/page/song?id=${encodeURIComponent(videoId)}`;
+			const song = await cachedJson<SongPageData>(url, FRESH_FOR.details);
+			if (song?.videoId) return { song, missing: false };
+			// Nothing cached or served: ask once more to tell a song that is gone from a server that is down.
+			try {
+				return { song: null, missing: (await fetch(url)).status === 404 };
+			} catch {
+				return { song: null, missing: false };
+			}
 		},
 		album: async (albumId: string) =>
 			albumId ? getJson(`album?id=${encodeURIComponent(albumId)}`, FRESH_FOR.page) : null,
