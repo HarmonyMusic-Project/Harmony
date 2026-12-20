@@ -1,8 +1,7 @@
 import { useSetAtom } from 'jotai';
 import { useCallback, useMemo } from 'react';
+import { closeViewsAtom } from '../atoms/CloseViewsAtom';
 import { pageStackAtom } from '../atoms/PageAtom';
-import { videoModeAtom } from '../atoms/VideoModeAtom';
-import { visualizerModeAtom } from '../atoms/VisualizerModeAtom';
 import type { PageKind } from '../types/pages';
 
 /**
@@ -12,28 +11,20 @@ import type { PageKind } from '../types/pages';
  */
 export function useNav() {
 	const setStack = useSetAtom(pageStackAtom);
-	const setVideoModeOnly = useSetAtom(videoModeAtom);
-	const setVisualizerMode = useSetAtom(visualizerModeAtom);
 	// Video and the visualizer both sit where the pages are, so going anywhere puts them away.
-	const setVideoMode = useCallback(
-		(on: boolean) => {
-			setVideoModeOnly(on);
-			setVisualizerMode(on);
-		},
-		[setVideoModeOnly, setVisualizerMode]
-	);
+	const closeViews = useSetAtom(closeViewsAtom);
 
 	const open = useCallback(
 		(kind: PageKind, id: string) => {
 			if (!id) return;
-			setVideoMode(false);
+			closeViews();
 			setStack((prev) => {
 				const top = prev.at(-1);
 				// Re-opening the page you're already on shouldn't pile up history.
 				return top?.kind === kind && top.id === id ? prev : [...prev, { kind, id }];
 			});
 		},
-		[setStack, setVideoMode]
+		[setStack, closeViews]
 	);
 
 	return useMemo(
@@ -44,7 +35,7 @@ export function useNav() {
 			openSong: (id: string) => open('song', id),
 			openLibrary: () => open('library', 'main'),
 			back: () => {
-				setVideoMode(false);
+				closeViews();
 				// When the previous history entry is one of ours, go back through the browser so the URL and
 				// history stay in step; otherwise (e.g. the page was opened directly) just step the stack back.
 				if (typeof window !== 'undefined' && (window.history.state?.stack?.length ?? 0) > 1) window.history.back();
@@ -52,10 +43,10 @@ export function useNav() {
 			},
 			/** Back to Home. */
 			clear: () => {
-				setVideoMode(false);
+				closeViews();
 				setStack([]);
 			}
 		}),
-		[open, setStack, setVideoMode]
+		[open, setStack, closeViews]
 	);
 }
