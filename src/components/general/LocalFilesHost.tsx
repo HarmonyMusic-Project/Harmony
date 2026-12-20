@@ -5,10 +5,10 @@ import { useStore } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
 import { MdAudioFile } from 'react-icons/md';
 import { useLocalFiles, useLocalNotify } from '../../hooks/useLocalFiles';
-import { type Picked, collectDropped, watchLocalSongs } from '../../util/localLibrary';
+import { type OpenedFile, collectDropped, readOpened, watchLocalSongs } from '../../util/localLibrary';
 
 type OpenedFiles = {
-	take: () => Promise<{ token: string; name: string; size: number; modified: number }[]>;
+	take: () => Promise<OpenedFile[]>;
 	read: (token: string) => Promise<ArrayBuffer>;
 };
 
@@ -41,11 +41,7 @@ export default function LocalFilesHost() {
 			busy = true;
 			try {
 				const waiting = await opened.take();
-				const picked: Picked[] = [];
-				for (const item of waiting) {
-					const bytes = await opened.read(item.token).catch(() => null);
-					if (bytes) picked.push({ file: new File([bytes], item.name, { lastModified: item.modified }) });
-				}
+				const picked = await readOpened(waiting, opened.read);
 				if (picked.length > 0) await addRef.current(picked);
 			} catch (error) {
 				console.error('Could not open the files:', error);
