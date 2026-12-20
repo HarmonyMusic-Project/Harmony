@@ -32,8 +32,18 @@ import { isHostAtom, session, socket } from '../general/AppFlow';
 const primary = { bg: 'white', color: 'black', borderRadius: 'full', _hover: { bg: '#E5E5E5' }, _active: { bg: '#D5D5D5' } };
 const secondary = { variant: 'outline', borderRadius: 'full' } as const;
 
-const avatarOf = (p: any) =>
-	p.avatarURL ? p.avatarURL : `https://api.dicebear.com/9.x/identicon/svg?seed=${p.id}&backgroundColor=111011`;
+// A person with no picture gets the plain person icon on a colour of their own, the same one every time.
+const AVATAR_COLORS = ['#1A73E8', '#188038', '#D93025', '#E37400', '#A142F4', '#129EAF', '#D01884', '#5F6368'];
+const colorOf = (id: string) => {
+	let hash = 0;
+	for (const char of String(id)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+	return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+};
+
+function ParticipantAvatar({ p }: { p: { id: string; name?: string; avatarURL?: string } }) {
+	// Without a name Chakra draws the person icon; with a picture the name is only the fallback if it doesn't load.
+	return <Avatar size='sm' src={p.avatarURL} name={p.avatarURL ? p.name : undefined} bg={colorOf(p.id)} color='white' />;
+}
 
 /** Listening is private until a session is started here, or someone else's is joined. */
 export default function SessionMenu() {
@@ -89,7 +99,7 @@ export default function SessionMenu() {
 					<Button ref={triggerRef} px='8px' aria-label='Session'>
 						<AvatarGroup size='sm' max={2} cursor='pointer'>
 							{participants.map((p) => (
-								<Avatar size='sm' key={p.id} src={avatarOf(p)} name={p.name} />
+								<ParticipantAvatar key={p.id} p={p} />
 							))}
 						</AvatarGroup>
 					</Button>
@@ -107,7 +117,7 @@ export default function SessionMenu() {
 								{participants?.map((p) => (
 									// A row like the ones in the queue.
 									<Flex key={p.id} align='center' gap='10px' p='8px' borderRadius='10px' bg='#FFFFFF10' flexShrink={0}>
-										<Avatar size='sm' src={avatarOf(p)} name={p.name} />
+										<ParticipantAvatar p={p} />
 										<Text fontSize='sm' fontWeight={600} noOfLines={1}>
 											{p.name ?? 'Anonymous'}
 											{userID === p.id && ' (you)'}
