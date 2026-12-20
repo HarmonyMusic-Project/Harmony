@@ -130,8 +130,10 @@ export default memo(function StageLyrics({
 									// Every line is laid out at the same size and only drawn smaller, so none re-wraps as it moves up.
 									scale: current ? 1 : shape.side
 								}}
-								exit={{ opacity: 0, y: -28, scale: shape.side, transition: { duration: 0.3, ease: 'easeIn' } }}
-								transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}
+								// Gone in place and quickly: moving up as it fades put it across the line coming up to take its place.
+								exit={{ opacity: 0, transition: { duration: 0.12, ease: 'easeOut' } }}
+								// The lines start moving once the one leaving has mostly gone.
+								transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1], delay: 0.1 }}
 								style={{
 									fontSize: base,
 									// Framer scales from its own origin, not a transform-origin style: left for left-aligned lines, or they'd shrink toward the middle.
