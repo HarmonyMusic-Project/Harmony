@@ -428,7 +428,7 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 				currentSeconds: store.get(currentSecondsAtom)
 			});
 		}
-	}, [currentMedia?.id, isPlaying, isLooping, isHost, automix]);
+	}, [currentMedia?.id, (currentMedia as { sharedUrl?: string } | null)?.sharedUrl, isPlaying, isLooping, isHost, automix]);
 
 	const upNext = useAtomValue(upNextAtom);
 	useEffect(() => {

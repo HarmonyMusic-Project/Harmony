@@ -27,7 +27,7 @@ import {
 	study
 } from '../../util/automix';
 import { isLocalId } from '../../util/localFiles';
-import { localObjectURL, sharedURL } from '../../util/localLibrary';
+import { learnShared, localObjectURL, sharedURL } from '../../util/localLibrary';
 import { lyricsQuery, prefetchLyrics } from '../../util/lyricsPrefetch';
 import { roomPlayback, roomPosition } from '../../util/roomSync';
 import MediaSlider from '../layout/MediaSlider';
@@ -676,6 +676,7 @@ export default memo(function MediaPlayer() {
 			const newURL = URL.createObjectURL(blob);
 			setActiveURL(newURL, currentMedia.id);
 		} else {
+			learnShared(currentMedia);
 			const url = playbackURL(currentMedia.id);
 			if (!url) {
 				// A local song whose file is no longer held (it left the queue while loading).
