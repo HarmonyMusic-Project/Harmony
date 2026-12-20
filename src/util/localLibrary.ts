@@ -588,7 +588,38 @@ function pickWithInput(directory: boolean): Promise<Picked[]> {
 const isAbort = (error: unknown) => (error as { name?: string })?.name === 'AbortError';
 
 /** Asks for audio files. Empty if the picker is closed without a choice. */
+/**
+ * In the desktop app the system's own dialog is used: the web view's pickers ask "let this site view files?" (or "upload these
+ * files to this site?") and keep asking. Null where there is no such dialog.
+ */
+async function pickNatively(folder: boolean): Promise<Picked[] | null> {
+	const opened = (window as { api?: { openedFiles?: { pick?: (folder: boolean) => Promise<OpenedFile[]>; read: (token: string) => Promise<ArrayBuffer> } } })
+		.api?.openedFiles;
+	if (!opened?.pick) return null;
+	try {
+		return await readOpened(await opened.pick(folder), opened.read);
+	} catch {
+		return null;
+	}
+}
+
+export type OpenedFile = { token: string; name: string; size: number; modified: number };
+
+/** Reads what the desktop app answered with into files. */
+export async function readOpened(list: OpenedFile[], read: (token: string) => Promise<ArrayBuffer>): Promise<Picked[]> {
+	const out: Picked[] = [];
+	for (const item of list) {
+		const bytes = await read(item.token).catch(() => null);
+		if (bytes) out.push({ file: new File([bytes], item.name, { lastModified: item.modified }) });
+	}
+	return out;
+}
+
 export async function pickFiles(): Promise<Picked[]> {
+	if (typeof window !== 'undefined') {
+		const native = await pickNatively(false);
+		if (native) return native;
+	}
 	if (!hasPicker()) return pickWithInput(false);
 	try {
 		const handles: any[] = await (window as any).showOpenFilePicker({
@@ -610,6 +641,10 @@ export async function pickFiles(): Promise<Picked[]> {
 
 /** Asks for a folder, and takes the audio files in it (and in the folders in it). */
 export async function pickFolder(): Promise<Picked[]> {
+	if (typeof window !== 'undefined') {
+		const native = await pickNatively(true);
+		if (native) return native;
+	}
 	if (typeof window === 'undefined' || !('showDirectoryPicker' in window)) return pickWithInput(true);
 	try {
 		const directory = await (window as any).showDirectoryPicker({ id: 'harmony-local-audio', mode: 'read' });
