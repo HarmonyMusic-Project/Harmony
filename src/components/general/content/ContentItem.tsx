@@ -13,12 +13,14 @@ import { ContentType } from '../../../types/content/ContentType';
 import type { Media } from '../../../types/content/Media';
 import { api, getImageUrl, sizedImage } from '../../../util/api';
 import { fillDuration } from '../../../util/fillDuration';
+import { isLocalId } from '../../../util/localFiles';
 import formatDuration from '../../../util/formatDuration';
 import { useNav } from '../../../hooks/useNav';
 import { useEntityMenu } from '../../../hooks/useEntityMenu';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { EntityLink } from '../../pages/EntityLinks';
 import { isHostAtom, socket } from '../AppFlow';
+import LocalBadge from './LocalBadge';
 import SoundWave, { coverTreatment } from './SoundWave';
 
 // Lists hold many rows, so a row follows only what it shows about the player, not every change to it.
@@ -78,9 +80,10 @@ export default memo(function ContentItem({
 						<>
 							{' - '}
 							{name(item.album.id, item.album.name)}
-						</>
-					)}
-				</Text>
+							</>
+							)}
+							{isLocalId(item.id) && <LocalBadge ml='8px' verticalAlign='middle' />}
+							</Text>
 			);
 			break;
 		case ContentType.Video:

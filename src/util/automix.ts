@@ -11,6 +11,8 @@
 // What is not here: EQ swaps (taking the bass out of one song as it comes into the other) and stem separation.
 
 import { api } from './api';
+import { isLocalId } from './localFiles';
+import { localFileOf } from './localLibrary';
 import { type Analysis, type Key, analyse } from './automixDsp';
 import { mixLive } from './mixLive';
 import { MixOutput, bassFor } from './mixOutput';
@@ -80,6 +82,8 @@ function analyseAway(channels: Float32Array[], sampleRate: number): Promise<Anal
 }
 
 const RATE = 22050;
+/** The biggest local file read whole for Automix: past it the song just plays, with a plain fade. */
+const LOCAL_READ_LIMIT = 80 * 1024 * 1024;
 const reading = new Map<string, Promise<Analysis | null>>();
 
 /** Decodes the sound to a low-rate mono copy (all the analysis needs) and has it read. */
@@ -115,6 +119,13 @@ function read(id: string, bytes: ArrayBuffer): Promise<Analysis | null> {
  * Null if it can't be fetched, in which case the song simply streams as usual.
  */
 export async function prepare(id: string): Promise<{ url: string; analysis: Analysis | null } | null> {
+	if (isLocalId(id)) {
+		// A file from this device is played from the file itself; it is only read, and only if it is not too big to hold in memory.
+		const file = localFileOf(id);
+		if (!file) return null;
+		const analysis = file.size <= LOCAL_READ_LIMIT ? await read(id, await file.arrayBuffer()).catch(() => null) : null;
+		return { url: URL.createObjectURL(file), analysis };
+	}
 	try {
 		const response = await fetch(api.getStreamURL(id));
 		if (!response.ok) return null;
@@ -136,6 +147,10 @@ export async function study(id: string): Promise<Analysis | null> {
 	if (known) return known;
 	const pending = reading.get(id);
 	if (pending) return pending;
+	if (isLocalId(id)) {
+		const file = localFileOf(id);
+		return file && file.size <= LOCAL_READ_LIMIT ? await read(id, await file.arrayBuffer()).catch(() => null) : null;
+	}
 	try {
 		const response = await fetch(api.getStreamURL(id));
 		return response.ok ? await read(id, await response.arrayBuffer()) : null;

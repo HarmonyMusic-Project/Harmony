@@ -13,6 +13,7 @@ import { upNextAtom } from '../../atoms/UpNextAtom';
 import { type MiniState, nativeMini } from '../../hooks/useMiniPlayer';
 import { getImageUrl } from '../../util/api';
 import formatDuration from '../../util/formatDuration';
+import { localCoverData } from '../../util/localLibrary';
 import { isHostAtom } from './AppFlow';
 
 // The window is a page of its own with none of the app's styles, so this is all plain CSS, written for it.
@@ -63,7 +64,8 @@ function useMiniState(): MiniState | null {
 		id: media.id,
 		name: media.name,
 		artist: media.artist.name,
-		cover: media.thumbnail ? getImageUrl(media.thumbnail) : null,
+		// The miniplayer can be a window of its own, which can't open the address of a local cover held by this one.
+		cover: localCoverData(media.id) ?? (media.thumbnail && !media.thumbnail.startsWith('blob:') ? getImageUrl(media.thumbnail) : null),
 		duration: media.duration,
 		seconds,
 		playing,

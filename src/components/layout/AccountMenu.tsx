@@ -1,6 +1,7 @@
 import {
 	Avatar,
 	Button,
+	Divider,
 	Flex,
 	Heading,
 	IconButton,
@@ -14,8 +15,11 @@ import {
 } from '@chakra-ui/react';
 import { useAtomValue } from 'jotai';
 import { useRef, useState } from 'react';
-import { MdAccountCircle, MdLibraryMusic, MdLogout } from 'react-icons/md';
+import { MdAccountCircle, MdAudioFile, MdFolderOpen, MdLibraryMusic, MdLogout } from 'react-icons/md';
 import { accountAtom } from '../../atoms/AccountAtom';
+import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
+import { sessionAtom } from '../../atoms/SessionAtom';
+import { useLocalFiles } from '../../hooks/useLocalFiles';
 import { useAccountActions } from '../../hooks/useAccountSync';
 import { useCloseOnOutsideClick } from '../../hooks/useCloseOnOutsideClick';
 import { useNav } from '../../hooks/useNav';
@@ -32,6 +36,9 @@ const secondary = { variant: 'outline', borderRadius: 'full' } as const;
  */
 export default function AccountMenu() {
 	const account = useAtomValue(accountAtom);
+	const { openFiles, openFolder } = useLocalFiles();
+	const inSession = !!useAtomValue(sessionAtom);
+	const isActivity = useAtomValue(discordActivityStatusAtom).isActivity;
 	const { signIn, signOut } = useAccountActions();
 	const { openLibrary } = useNav();
 	const [busy, setBusy] = useState(false);
@@ -42,8 +49,9 @@ export default function AccountMenu() {
 	// Pressing anywhere else closes it, whatever the page under the press does with it.
 	useCloseOnOutsideClick(isOpen, onClose, [triggerRef, contentRef]);
 
-	// A browser, a version of the app from before accounts, or a computer the app can't sign in on.
-	if (!accountBridge() || (account.status !== 'in' && !account.canSignIn && !canSignInWithCookies())) return null;
+	// A browser, a version of the app from before accounts, or a computer the app can't sign in on: only the local files are here.
+	const hasAccount = !!accountBridge() && (account.status === 'in' || account.canSignIn || canSignInWithCookies());
+	if (!hasAccount && isActivity) return null;
 
 	const signedIn = account.status === 'in';
 	const run = async (action: () => Promise<unknown>) => {
@@ -72,7 +80,22 @@ export default function AccountMenu() {
 					<Portal>
 						<PopoverContent ref={contentRef} {...menuSurface} w='300px'>
 							<PopoverBody display='flex' flexDirection='column' gap='12px' p='14px'>
-								{signedIn ? (
+								<Heading size='sm'>Local files</Heading>
+								<Flex gap='8px'>
+									<Button size='sm' {...secondary} flex={1} leftIcon={<MdAudioFile size={18} />} isDisabled={inSession} onClick={() => { onClose(); void openFiles(); }}>
+										Open files
+									</Button>
+									<Button size='sm' {...secondary} flex={1} leftIcon={<MdFolderOpen size={18} />} isDisabled={inSession} onClick={() => { onClose(); void openFolder(); }}>
+										Open folder
+									</Button>
+								</Flex>
+								<Text fontSize='xs' opacity={0.5}>
+									{inSession
+										? 'Local files only exist on this device, so they can’t be played in a session. Leave the session to open them.'
+										: 'Or drop files or folders on the window. They are played from this device and never uploaded.'}
+								</Text>
+								{hasAccount && <Divider borderColor='#FFFFFF1A' />}
+								{!hasAccount ? null : signedIn ? (
 									<>
 										<Flex align='center' gap='10px' p='8px' borderRadius='10px' bg='#FFFFFF10'>
 											<Avatar size='sm' src={account.info?.photo} name={account.info?.name} />

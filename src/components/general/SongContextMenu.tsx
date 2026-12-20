@@ -27,6 +27,7 @@ import { upNextAtom } from '../../atoms/UpNextAtom';
 import { useNav } from '../../hooks/useNav';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { api } from '../../util/api';
+import { isLocalId } from '../../util/localFiles';
 import { copyText } from '../../util/sessionLink';
 import { isHostAtom } from './AppFlow';
 import { menuSurface } from '../../util/surface';
@@ -58,6 +59,8 @@ export default function SongContextMenu() {
 	const inUpNext = upNext.some((item) => item.id === media.id);
 	// Whether the menu has anything above its account and link groups: a guest on a queued song has not.
 	const hasAbove = isHost || !queued;
+	// A file from this device has no page, link or download of YouTube's.
+	const local = isLocalId(media.id);
 	const close = () => setOpen(null);
 	const togglePlaying = () =>
 		setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }));
@@ -145,10 +148,12 @@ export default function SongContextMenu() {
 						</>
 					)}
 					{/* Only between two groups: a guest on a queued song has nothing above it. */}
-					{(hasAbove || like.available) && <MenuDivider borderColor='#FFFFFF1A' />}
-					<MenuItem {...item} icon={<MdMusicNote fontSize='20px' />} onClick={() => openSong(media.id)}>
-						Go to song
-					</MenuItem>
+					{!local && (hasAbove || like.available) && <MenuDivider borderColor='#FFFFFF1A' />}
+					{!local && (
+						<MenuItem {...item} icon={<MdMusicNote fontSize='20px' />} onClick={() => openSong(media.id)}>
+							Go to song
+						</MenuItem>
+					)}
 					{media.artist.id && (
 						<MenuItem {...item} icon={<MdPerson fontSize='20px' />} onClick={() => openArtist(media.artist.id as string)}>
 							Go to artist
@@ -159,12 +164,16 @@ export default function SongContextMenu() {
 							Go to album
 						</MenuItem>
 					)}
-					<MenuItem {...item} icon={<MdContentCopy fontSize='18px' />} onClick={() => void copyText(`https://music.youtube.com/watch?v=${media.id}`)}>
-						Copy link
-					</MenuItem>
-					<MenuItem {...item} icon={<MdDownload fontSize='20px' />} onClick={download}>
-						Download
-					</MenuItem>
+					{!local && (
+						<>
+							<MenuItem {...item} icon={<MdContentCopy fontSize='18px' />} onClick={() => void copyText(`https://music.youtube.com/watch?v=${media.id}`)}>
+								Copy link
+							</MenuItem>
+							<MenuItem {...item} icon={<MdDownload fontSize='20px' />} onClick={download}>
+								Download
+							</MenuItem>
+						</>
+					)}
 				</MenuList>
 			</Portal>
 		</Menu>

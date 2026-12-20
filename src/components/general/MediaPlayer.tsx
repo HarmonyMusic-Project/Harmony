@@ -25,11 +25,16 @@ import {
 	prepare,
 	study
 } from '../../util/automix';
+import { isLocalId } from '../../util/localFiles';
+import { localObjectURL } from '../../util/localLibrary';
 import { roomPlayback, roomPosition } from '../../util/roomSync';
 import MediaSlider from '../layout/MediaSlider';
 import { canReadAudio, listenTo } from '../../util/audioLevels';
 import { player } from '../../util/playerElement';
 import { hasRequestedSyncRef, isHostAtom, socket } from './AppFlow';
+
+/** Where a song's sound comes from: the streaming server, or, for a file from this device, an address for the file itself. */
+const playbackURL = (id: string) => (isLocalId(id) ? (localObjectURL(id) ?? '') : api.getStreamURL(id));
 
 /** One of the two audio elements. One plays the song; the other is made ready with the next, so they can overlap. */
 type Deck = { url?: string; mediaId?: string };
@@ -157,7 +162,8 @@ export default memo(function MediaPlayer() {
 				instance: true,
 				details: media.name,
 				state: media.album?.name ? `${media.album.name} - ${media.artist.name}` : media.artist.name,
-				assets: { large_image: media.thumbnail },
+				// A cover from a file on this device is an address only this window can open.
+				assets: { large_image: isLocalId(media.id) ? undefined : media.thumbnail },
 				...(playing
 					? {
 							timestamps: length > 0 ? { start, end: Math.round(start + length * 1000) } : { start }
@@ -264,7 +270,7 @@ export default memo(function MediaPlayer() {
 				const deck = 1 - activeRef.current;
 				// A song that couldn't be fetched whole still streams, so the next one at least starts without a gap.
 				setDecks((prev) =>
-					prev.map((d, i) => (i === deck ? { url: result?.url ?? api.getStreamURL(id), mediaId: id } : d))
+					prev.map((d, i) => (i === deck ? { url: result?.url ?? playbackURL(id), mediaId: id } : d))
 				);
 				armedRef.current = {
 					id,
@@ -572,7 +578,7 @@ export default memo(function MediaPlayer() {
 			const idle = 1 - activeRef.current;
 			const id = currentMedia.id;
 			discardArmed();
-			setDecks((prev) => prev.map((deck, i) => (i === idle ? { url: api.getStreamURL(id), mediaId: id } : deck)));
+			setDecks((prev) => prev.map((deck, i) => (i === idle ? { url: playbackURL(id), mediaId: id } : deck)));
 			// The song going is not stopped to load the next: it plays on until that can play.
 			patchControls({ isPlaying: true });
 			const began = performance.now();
@@ -609,7 +615,7 @@ export default memo(function MediaPlayer() {
 
 		setCurrentSeconds(0);
 
-		if (discordActivityStatus.isActivity) {
+		if (discordActivityStatus.isActivity && !isLocalId(currentMedia.id)) {
 			const res = await api.getMediaStream(currentMedia.id).catch(() => null);
 
 			if (currentSetup !== setupCountRef.current) {
@@ -666,7 +672,13 @@ export default memo(function MediaPlayer() {
 			const newURL = URL.createObjectURL(blob);
 			setActiveURL(newURL, currentMedia.id);
 		} else {
-			setActiveURL(api.getStreamURL(currentMedia.id), currentMedia.id);
+			const url = playbackURL(currentMedia.id);
+			if (!url) {
+				// A local song whose file is no longer held (it left the queue while loading).
+				setMediaControls((prev) => ({ ...(prev ?? defaultMediaControls), isLoading: false, isPlaying: false }));
+				return;
+			}
+			setActiveURL(url, currentMedia.id);
 		}
 
 		// Still loading: the player says when the audio can actually start.
@@ -714,6 +726,11 @@ export default memo(function MediaPlayer() {
 			return;
 		}
 		const seed = currentMedia ?? Object.values(currentPlaylist)[0];
+		// YouTube has no suggestions for a file from this device: its queue ends where it ends.
+		if (seed && isLocalId(seed.id)) {
+			if (upNext.length > 0) setUpNext([]);
+			return;
+		}
 		// In a shared session the host's suggestions are the ones that count; a guest receives them rather than fetching its own.
 		if (hasSuggestion || !seed || !store.get(isHostAtom)) return;
 
@@ -758,7 +775,7 @@ export default memo(function MediaPlayer() {
 	const heard = useCallback(
 		(seconds: number) => {
 			const id = store.get(currentMediaAtom)?.id;
-			if (!id || seconds < 10 || reportedRef.current === id || !canActAsAccount()) return;
+			if (!id || isLocalId(id) || seconds < 10 || reportedRef.current === id || !canActAsAccount()) return;
 			reportedRef.current = id;
 			void reportPlay(id);
 		},
@@ -822,7 +839,7 @@ export default memo(function MediaPlayer() {
 			if (!media || !audio || !(audio.duration > 0) || audio.duration - seconds > 20) return;
 			const queue = Object.keys(store.get(currentPlaylistAtom));
 			const nextId = queue[queue.indexOf(media.id) + 1];
-			if (!nextId || warmedRef.current === nextId) return;
+			if (!nextId || isLocalId(nextId) || warmedRef.current === nextId) return;
 			warmedRef.current = nextId;
 			// Lets the server work out the next song's stream now, so it starts at once when this one ends.
 			const probe = new Audio();
@@ -1021,7 +1038,9 @@ export default memo(function MediaPlayer() {
 						status: 'error',
 						variant: 'subtle',
 						position: 'top',
-						title: 'Unable to load media. Please try again later.'
+						title: isLocalId(store.get(currentMediaAtom)?.id)
+							? "This file can't be played. Its format may not be supported by this browser."
+							: 'Unable to load media. Please try again later.'
 					});
 				})}
 			/>

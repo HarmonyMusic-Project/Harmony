@@ -17,12 +17,14 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { useIsWide } from '../../hooks/useIsWide';
 import { useNav } from '../../hooks/useNav';
 import { usePageUrlSync } from '../../hooks/usePageUrl';
+import { isLocalId } from '../../util/localFiles';
 import FullLogoIcon from '../icons/FullLogoIcon';
 import Controls from '../layout/Controls';
 import HomeShelves from '../layout/HomeShelves';
 import LeftMenu from '../layout/LeftMenu';
 import Navbar from '../layout/Navbar';
 import SearchView from '../layout/SearchView';
+import LocalFilesHost from '../general/LocalFilesHost';
 import PageTransition from '../general/PageTransition';
 import MiniPlayer from '../general/MiniPlayer';
 import VideoView from '../general/VideoView';
@@ -57,7 +59,8 @@ export default function IndexScreen() {
 	const isLg = useIsWide();
 	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
 	const [visualizerMode, setVisualizerMode] = useAtom(visualizerModeAtom);
-	const showVideo = videoMode && hasMedia;
+	// A file from this device has no video.
+	const showVideo = videoMode && hasMedia && !isLocalId(currentMediaId);
 	const showVisualizer = visualizerMode && hasMedia;
 	// Either one takes the place of the pages.
 	const coversPage = showVideo || showVisualizer;
@@ -118,6 +121,7 @@ export default function IndexScreen() {
 
 	return (
 		<Flex w='100%' h='100%' direction='column' overflow='hidden'>
+			<LocalFilesHost />
 			<Navbar searchInput={searchInput} setSearchInput={setSearchInput} />
 			{!discordActivityStatus.isOverlay && (
 				<Flex w='100%' h='100%' maxH='100%' overflow='hidden' position='relative'>

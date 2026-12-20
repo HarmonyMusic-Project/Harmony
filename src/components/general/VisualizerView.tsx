@@ -134,18 +134,28 @@ function CoverArt({ src, style }: Readonly<{ src: string | null; style?: CSSProp
 			return;
 		}
 		let cancelled = false;
-		const image = new Image();
-		const ready = () => {
-			if (!cancelled) setShown((was) => (was.now === src ? was : { now: src, before: was.now }));
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		// A picture that fails (the image host rate-limits now and then) is never shown: the last cover stays up and the
+		// load is tried again a little later.
+		const attempt = (tries: number) => {
+			const image = new Image();
+			image.src = src;
+			const ready = () => {
+				if (!cancelled) setShown((was) => (was.now === src ? was : { now: src, before: was.now }));
+			};
+			const failed = () => {
+				if (!cancelled && tries < 4) timer = setTimeout(() => attempt(tries + 1), 1500 * (tries + 1));
+			};
+			if (image.decode) void image.decode().then(ready, failed);
+			else {
+				image.onload = ready;
+				image.onerror = failed;
+			}
 		};
-		image.src = src;
-		if (image.decode) void image.decode().then(ready, ready);
-		else {
-			image.onload = ready;
-			image.onerror = ready;
-		}
+		attempt(0);
 		return () => {
 			cancelled = true;
+			clearTimeout(timer);
 		};
 	}, [src]);
 
