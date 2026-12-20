@@ -57,8 +57,8 @@ export default function IndexScreen() {
 	const debouncedSearchInput = searchInput ? settledSearchInput : '';
 	const hadMediaRef = useRef(false);
 	const isLg = useIsWide();
-	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
-	const [visualizerMode, setVisualizerMode] = useAtom(visualizerModeAtom);
+	const videoMode = useAtomValue(videoModeAtom);
+	const visualizerMode = useAtomValue(visualizerModeAtom);
 	// A file from this device has no video.
 	const showVideo = videoMode && hasMedia && !isLocalId(currentMediaId);
 	const showVisualizer = visualizerMode && hasMedia;
@@ -96,18 +96,10 @@ export default function IndexScreen() {
 		}
 	}, [debouncedSearchInput]);
 
-	// Nothing playing, nothing to watch.
-	useEffect(() => {
-		if (!hasMedia) {
-			setVideoMode(false);
-			setVisualizerMode(false);
-		}
-	}, [hasMedia]);
-
 	// In a narrow window the queue panel covers the page, and the video with it.
 	useEffect(() => {
-		if ((videoMode || visualizerMode) && isLg === false) closeSidePanel();
-	}, [videoMode, visualizerMode]);
+		if ((showVideo || showVisualizer) && isLg === false) closeSidePanel();
+	}, [showVideo, showVisualizer]);
 
 	// Opening a search leaves whatever page was showing.
 	useEffect(() => {
