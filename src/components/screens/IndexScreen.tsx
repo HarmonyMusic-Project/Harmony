@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { currentPageAtom } from '../../atoms/PageAtom';
 import { pageImageAtom } from '../../atoms/PageImageAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
+import type { Song } from '../../types/content/Song';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { videoModeAtom } from '../../atoms/VideoModeAtom';
 import { visualizerModeAtom } from '../../atoms/VisualizerModeAtom';
@@ -59,8 +60,9 @@ export default function IndexScreen() {
 	const isLg = useIsWide();
 	const videoMode = useAtomValue(videoModeAtom);
 	const visualizerMode = useAtomValue(visualizerModeAtom);
-	// A file from this device has no video.
-	const showVideo = videoMode && hasMedia && !isLocalId(currentMediaId);
+	// A file from this device has a video only if it is a video file.
+	const currentVideo = useAtomValue(currentMediaAtom);
+	const showVideo = videoMode && hasMedia && (!isLocalId(currentMediaId) || !!(currentVideo as Song | null)?.video);
 	const showVisualizer = visualizerMode && hasMedia;
 	// Either one takes the place of the pages.
 	const coversPage = showVideo || showVisualizer;

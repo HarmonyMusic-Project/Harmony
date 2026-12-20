@@ -19,4 +19,6 @@ export type Song = {
 	thumbnail: string | null;
 	/** A file from the host's device, shared in a session: where everyone in it plays the file from. */
 	sharedUrl?: string;
+	/** A local file that has a picture (a video file): video mode can show it. */
+	video?: boolean;
 };

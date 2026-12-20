@@ -38,6 +38,12 @@ const AUDIO_EXTENSIONS = new Set([
 	'ogv'
 ]);
 
+const VIDEO_EXTENSIONS = new Set(['mp4', 'm4v', 'mov', 'mkv', 'ogv', 'webm']);
+
+/** Whether a file has a picture to show in video mode (a .webm may be only sound, and then shows nothing). */
+export const isVideoFile = (file: { name: string; type: string }): boolean =>
+	file.type.startsWith('video/') || (!file.type.startsWith('audio/') && VIDEO_EXTENSIONS.has(extensionOf(file.name)));
+
 /** Formats browsers can't play, named so the message can say what they are instead of just failing. */
 const UNPLAYABLE_EXTENSIONS = new Set(['wma', 'ape', 'wv', 'mpc', 'tta', 'dsf', 'dff', 'mid', 'midi', 'amr', 'ra']);
 

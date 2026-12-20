@@ -46,6 +46,7 @@ import {
 import { useMiniPlayer } from '../../hooks/useMiniPlayer';
 import { useSongMenu } from '../../hooks/useSongMenu';
 import { isDiscord } from '../../util/discord';
+import type { Song } from '../../types/content/Song';
 import { isLocalId } from '../../util/localFiles';
 import { canFade } from '../../util/automix';
 import { menuSurface } from '../../util/surface';
@@ -110,6 +111,8 @@ export default memo(function Controls() {
 	// A file from this device has no video and no download: it already is one. Discord can't save files.
 	const isLocal = isLocalId(currentMedia?.id);
 	const canDownload = !isLocal && !isDiscord();
+	// A video file has a picture to show; any other file from this device has none.
+	const hasVideo = !isLocal || !!(currentMedia as Song | null)?.video;
 	const setSaving = useSetAtom(saveToPlaylistAtom);
 	// What is on: the host's own choice, or, in a session, the host's. Only the host changes it.
 	const automix = useAtomValue(automixOnAtom);
@@ -195,7 +198,7 @@ export default memo(function Controls() {
 					>
 						{mediaControls?.isLooping ? 'Stop repeating' : 'Repeat song'}
 					</MenuItem>
-					{!isLocal && (
+					{hasVideo && (
 						<MenuItem
 							bg='transparent'
 							_hover={{ bg: '#FFFFFF14' }}
@@ -440,7 +443,7 @@ export default memo(function Controls() {
 														/>
 													</>
 												)}
-												{!isLocal && (
+												{hasVideo && (
 													<IconButton
 														variant='ghost'
 														icon={<MdOndemandVideo fontSize='24px' />}
