@@ -13,6 +13,15 @@ import { EARLY_HOME_SCRIPT } from '../util/earlyHome';
 import { MOTION_OK } from '../util/motion';
 import { floatingSurface } from '../util/surface';
 
+// Fetched along with the page. Left to the stylesheet, a weight is only asked for once text using it is drawn, and that
+// text (the mood tags, for one) changes width when it arrives.
+const FONTS = [
+	new URL('@fontsource/hanken-grotesk/files/hanken-grotesk-latin-400-normal.woff2', import.meta.url),
+	new URL('@fontsource/hanken-grotesk/files/hanken-grotesk-latin-600-normal.woff2', import.meta.url),
+	new URL('@fontsource/hanken-grotesk/files/hanken-grotesk-latin-700-normal.woff2', import.meta.url),
+	new URL('@fontsource/hanken-grotesk/files/hanken-grotesk-latin-800-normal.woff2', import.meta.url)
+];
+
 const config = {
 	initialColorMode: 'dark',
 	useSystemColorMode: false
@@ -81,6 +90,9 @@ export default function RootLayout({
 				<title>Harmony</title>
 				<link rel='icon' href='/favicon.ico?v=2' sizes='any' />
 				<link rel='apple-touch-icon' href='/icon.png?v=2' />
+				{FONTS.map((font) => (
+					<link key={font.pathname} rel='preload' as='font' type='font/woff2' href={font.pathname} crossOrigin='anonymous' />
+				))}
 				{/* The page shrinks to what is left when the on-screen keyboard opens, instead of being covered by it. */}
 				<meta name='viewport' content='interactive-widget=resizes-content' />
 				<script dangerouslySetInnerHTML={{ __html: EARLY_HOME_SCRIPT }} />
