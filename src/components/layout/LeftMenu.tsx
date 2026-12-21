@@ -949,13 +949,18 @@ function RelatedSkeleton() {
 	);
 }
 
+/** Where the lyrics of the song are at: still being looked for, found or not, and whether they have times. */
+export type LyricsStatus = { loading: boolean; found: boolean; timed: boolean };
+
 export const Lyrics = memo(function Lyrics({
 	mediaId,
 	mediaName,
 	mediaArtist,
 	mediaAlbum,
 	large,
-	alignTo
+	alignTo,
+	picker = true,
+	onStatus
 }: Readonly<{
 	mediaId?: string;
 	mediaName?: string;
@@ -965,6 +970,10 @@ export const Lyrics = memo(function Lyrics({
 	large?: boolean;
 	/** For the styles with a stage: what the line being sung is lined up with (the full screen player's cover). */
 	alignTo?: RefObject<HTMLElement | null>;
+	/** False when the style buttons are shown somewhere else (the full screen player has them in its top bar). */
+	picker?: boolean;
+	/** Told whether the lyrics are loading, found and timed, for whoever shows the style buttons or lays out around them. */
+	onStatus?: (status: LyricsStatus) => void;
 }>) {
 	const style = useAtomValue(lyricsStyleAtom);
 	const size = useAtomValue(lyricsSizeAtom);
@@ -1019,6 +1028,11 @@ export const Lyrics = memo(function Lyrics({
 	};
 	const timed = syncedLyrics.length > 0;
 	const staged = timed && style !== 'list';
+	const found = !!lyricsRes?.lyrics;
+
+	useEffect(() => {
+		onStatus?.({ loading: isLoading, found, timed });
+	}, [onStatus, isLoading, found, timed]);
 
 	// What shows under the row of buttons. Each is keyed, so one going and the next coming crossfade (a song's lyrics
 	// arriving, another style being chosen) instead of swapping in a frame.
@@ -1088,7 +1102,7 @@ export const Lyrics = memo(function Lyrics({
 	return (
 		<Flex direction='column' w='100%' h='100%' minH={0}>
 			{/* Always there, so the lyrics arriving don't push anything down. */}
-			<LyricStylePicker timed={timed || isLoading} inFullscreen={large} ready={!isLoading && !!lyricsRes?.lyrics} />
+			{picker && <LyricStylePicker timed={timed || isLoading} inFullscreen={large} ready={!isLoading && found} />}
 			<Box flex='1' minH={0} position='relative'>
 				<AnimatePresence mode='wait' initial={false}>
 					<motion.div

@@ -1,24 +1,52 @@
 'use client';
 
-import { Box, Flex, IconButton, Image, Slider, SliderFilledTrack, SliderThumb, SliderTrack, Spinner, Text } from '@chakra-ui/react';
+import {
+	Box,
+	Flex,
+	IconButton,
+	Image,
+	Slider,
+	SliderFilledTrack,
+	SliderThumb,
+	SliderTrack,
+	Spinner,
+	Text,
+	useBreakpointValue
+} from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom, useAtomValue } from 'jotai';
-import { useEffect, useRef, useState } from 'react';
-import { MdFullscreen, MdFullscreenExit, MdKeyboardArrowDown, MdPause, MdPlayArrow, MdSkipNext, MdSkipPrevious } from 'react-icons/md';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+	MdFullscreen,
+	MdFullscreenExit,
+	MdKeyboardArrowDown,
+	MdPause,
+	MdPlayArrow,
+	MdSkipNext,
+	MdSkipPrevious,
+	MdVolumeDown,
+	MdVolumeMute,
+	MdVolumeOff,
+	MdVolumeUp
+} from 'react-icons/md';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
+import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { paletteAtom } from '../../atoms/PaletteAtom';
-import { isBusyAtom, isPlayingAtom } from '../../atoms/MediaControlAtom';
 import { getImageUrl } from '../../util/api';
 import formatDuration from '../../util/formatDuration';
 import { localCoverData } from '../../util/localLibrary';
-import { Lyrics } from '../layout/LeftMenu';
+import { Lyrics, type LyricsStatus } from '../layout/LeftMenu';
+import LyricStylePicker from '../lyrics/LyricStylePicker';
+import { isHostAtom } from './AppFlow';
 import ArtBackdrop from './ArtBackdrop';
 import Backdrop from './Backdrop';
-import { isHostAtom } from './AppFlow';
 
 const command = (detail: string) => window.dispatchEvent(new CustomEvent('harmony-command', { detail }));
+
+/** How long the lyrics take to make room, or give it back, when a song has them or not. */
+const MAKE_ROOM = '0.45s cubic-bezier(0.2, 0.8, 0.2, 1)';
 
 /** The song's position, a slider the host can drag. Alone, so the time ticking does not draw the rest of the screen again. */
 function Progress({ duration }: Readonly<{ duration: number }>) {
@@ -58,10 +86,172 @@ function Progress({ duration }: Readonly<{ duration: number }>) {
 	);
 }
 
+/** How long the volume bar takes to slide out of the speaker, or back into it. */
+const SLIDE = '0.22s cubic-bezier(0.2, 0.8, 0.2, 1)';
+
+/**
+ * The volume, at the right end under the song's bar: a click on the speaker slides a bar for it out to the left, and it
+ * goes back once the pointer leaves (or a press lands elsewhere, or Escape). With the bar out, the speaker mutes. The
+ * wheel over it turns the volume up or down. A phone has no room for the bar, so there the speaker only mutes. Each
+ * listener's own volume, so it works in a session too.
+ */
+function Volume() {
+	const [controls, setControls] = useAtom(mediaControlsAtom);
+	const roomy = useBreakpointValue({ base: false, sm: true }) ?? false;
+	const [open, setOpen] = useState(false);
+	const area = useRef<HTMLDivElement>(null);
+	const hovering = useRef(false);
+	const dragging = useRef(false);
+	const closing = useRef<number | undefined>(undefined);
+
+	const muted = !!controls?.isMuted;
+	const volume = controls?.volume ?? defaultMediaControls.volume;
+	const Icon =
+		muted || volume === 0 ? MdVolumeOff : volume < 0.15 ? MdVolumeMute : volume < 0.6 ? MdVolumeDown : MdVolumeUp;
+
+	const setVolume = (value: number) =>
+		setControls((previous) => ({ ...(previous ?? defaultMediaControls), isMuted: false, volume: value / 100 }));
+	const toggleMute = () =>
+		setControls((previous) => ({ ...(previous ?? defaultMediaControls), isMuted: !previous?.isMuted }));
+
+	const stayOpen = useCallback(() => window.clearTimeout(closing.current), []);
+	// A moment's grace, so the pointer slipping off the edge and straight back doesn't fold it away.
+	const closeSoon = useCallback(() => {
+		window.clearTimeout(closing.current);
+		closing.current = window.setTimeout(() => setOpen(false), 400);
+	}, []);
+	useEffect(() => () => window.clearTimeout(closing.current), []);
+
+	// A press anywhere else puts it away, and so does Escape, which then leaves the player itself open.
+	useEffect(() => {
+		if (!open) return;
+		const onPress = (event: PointerEvent) => {
+			if (!(event.target instanceof Node) || !area.current?.contains(event.target)) setOpen(false);
+		};
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape' || event.defaultPrevented) return;
+			event.preventDefault();
+			setOpen(false);
+		};
+		document.addEventListener('pointerdown', onPress, true);
+		window.addEventListener('keydown', onKey, true);
+		return () => {
+			document.removeEventListener('pointerdown', onPress, true);
+			window.removeEventListener('keydown', onKey, true);
+		};
+	}, [open]);
+
+	// The wheel over the speaker or the bar: a mouse's notch is 5, a trackpad goes as smoothly as it moves. Listened to
+	// by hand, as React's wheel listener can't keep the page from scrolling.
+	useEffect(() => {
+		const element = area.current;
+		if (!element) return;
+		const onWheel = (event: WheelEvent) => {
+			const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 33 : event.deltaY;
+			if (!pixels) return;
+			event.preventDefault();
+			setControls((previous) => {
+				const now = previous ?? defaultMediaControls;
+				const next = Math.max(0, Math.min(1, (now.isMuted ? 0 : now.volume) - pixels / 2000));
+				return { ...now, isMuted: false, volume: Math.round(next * 1000) / 1000 };
+			});
+			// It shows how loud it has got, and goes again when the pointer leaves.
+			if (roomy) {
+				stayOpen();
+				setOpen(true);
+			}
+		};
+		element.addEventListener('wheel', onWheel, { passive: false });
+		return () => element.removeEventListener('wheel', onWheel);
+	}, [setControls, roomy, stayOpen]);
+
+	const shown = open && roomy;
+
+	return (
+		<Flex justify='flex-end' minW={0}>
+			<Flex
+				ref={area}
+				align='center'
+				justify='flex-end'
+				minW={0}
+				onPointerEnter={(event) => {
+					if (event.pointerType !== 'mouse') return;
+					hovering.current = true;
+					stayOpen();
+				}}
+				onPointerLeave={(event) => {
+					if (event.pointerType !== 'mouse') return;
+					hovering.current = false;
+					if (!dragging.current) closeSoon();
+				}}
+				onBlur={(event) => {
+					// Only when focus went somewhere else: a press on the bar's track takes it from the speaker to nothing.
+					const to = event.relatedTarget as Node | null;
+					if (to && !event.currentTarget.contains(to)) setOpen(false);
+				}}
+			>
+				{/* Grows out of the speaker to the left, as far as the room beside the play buttons allows. */}
+				<Box
+					w={shown ? '150px' : '0px'}
+					flexShrink={1}
+					minW={0}
+					overflow='hidden'
+					opacity={shown ? 1 : 0}
+					visibility={shown ? 'visible' : 'hidden'}
+					transition={
+						shown
+							? `width ${SLIDE}, opacity 0.16s ease`
+							: `width ${SLIDE}, opacity 0.16s ease, visibility 0s 0.22s`
+					}
+					aria-hidden={!shown}
+				>
+					<Box px='10px'>
+						<Slider
+							aria-label='Volume'
+							min={0}
+							max={100}
+							value={muted ? 0 : volume * 100}
+							focusThumbOnChange={false}
+							onChange={setVolume}
+							onChangeStart={() => {
+								dragging.current = true;
+							}}
+							onChangeEnd={() => {
+								dragging.current = false;
+								if (!hovering.current) closeSoon();
+							}}
+						>
+							<SliderTrack bg='whiteAlpha.300' h='4px' borderRadius='full'>
+								<SliderFilledTrack bg='white' />
+							</SliderTrack>
+							<SliderThumb boxSize='12px' />
+						</Slider>
+					</Box>
+				</Box>
+				<IconButton
+					variant='ghost'
+					aria-label={shown || !roomy ? (muted ? 'Unmute' : 'Mute') : 'Volume'}
+					aria-expanded={roomy ? shown : undefined}
+					icon={<Icon size={24} />}
+					flexShrink={0}
+					onClick={() => {
+						if (shown || !roomy) toggleMute();
+						else {
+							stayOpen();
+							setOpen(true);
+						}
+					}}
+				/>
+			</Flex>
+		</Flex>
+	);
+}
+
 /**
  * The song on its own, filling the window: the cover, its name and the controls on one side and the lyrics, big, on the
- * other (the cover above the lyrics in a narrow window). It has no background of its own; the app's, which takes the
- * song's colours, shows through. Escape or the arrow puts it away, and the screen button makes the browser itself full screen.
+ * other (the cover above the lyrics in a narrow window). A song without lyrics has the cover and controls in the middle.
+ * It has no background of its own; the app's, which takes the song's colours, shows through. Escape or the arrow puts it
+ * away, and the screen button makes the browser itself full screen.
  */
 export default function FullscreenPlayer() {
 	const [open, setOpen] = useAtom(fullscreenPlayerAtom);
@@ -75,6 +265,14 @@ export default function FullscreenPlayer() {
 	// Decided after the first render: the server has no document, and an iPhone's pages can't be made full screen.
 	const [canFullscreen, setCanFullscreen] = useState(false);
 	useEffect(() => setCanFullscreen(!!document.documentElement.requestFullscreen), []);
+	const [lyrics, setLyrics] = useState<LyricsStatus>({ loading: true, found: false, timed: false });
+	// Whether the lyrics have their half of the screen. While the next song's load, it stays as it was, so the cover
+	// doesn't slide to the middle and back for a song that has them.
+	const [withLyrics, setWithLyrics] = useState(true);
+	useEffect(() => {
+		if (lyrics.found) setWithLyrics(true);
+		else if (!lyrics.loading) setWithLyrics(false);
+	}, [lyrics]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -82,7 +280,9 @@ export default function FullscreenPlayer() {
 			if (event.key !== 'Escape' || event.defaultPrevented) return;
 			// A menu or dialog open over it takes the key first.
 			const over = [...document.querySelectorAll<HTMLElement>('[role=menu], [role=dialog]')].some(
-				(element) => element.getAttribute('aria-label') !== 'Full screen player' && getComputedStyle(element).visibility !== 'hidden'
+				(element) =>
+					element.getAttribute('aria-label') !== 'Full screen player' &&
+					getComputedStyle(element).visibility !== 'hidden'
 			);
 			if (over) return;
 			setOpen(false);
@@ -111,6 +311,8 @@ export default function FullscreenPlayer() {
 	// The cover, which the lyrics are lined up with.
 	const coverRef = useRef<HTMLDivElement>(null);
 	const cover = media ? (localCoverData(media.id) ?? (media.thumbnail ? getImageUrl(media.thumbnail) : null)) : null;
+	// Without lyrics a phone has the room for a bigger cover.
+	const coverSize = { base: withLyrics ? '22vh' : 'min(100%, 42vh)', lg: 'min(100%, 56vh)' };
 
 	return (
 		<AnimatePresence>
@@ -122,30 +324,79 @@ export default function FullscreenPlayer() {
 					exit={{ opacity: 0, y: 24 }}
 					transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
 					// Above the page and the player bar, under the menus and dialogs that open from it.
-					style={{ position: 'fixed', inset: 0, zIndex: 1300, display: 'flex', flexDirection: 'column', background: '#000000' }}
+					style={{
+						position: 'fixed',
+						inset: 0,
+						zIndex: 1300,
+						display: 'flex',
+						flexDirection: 'column',
+						background: '#000000'
+					}}
 					role='dialog'
 					aria-label='Full screen player'
 				>
 					<div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
 						<Backdrop palette={palette} />
 						<ArtBackdrop src={media.thumbnail ?? null} active />
-						<div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.4) 50%)' }} />
+						<div
+							style={{
+								position: 'absolute',
+								inset: 0,
+								background: 'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.4) 50%)'
+							}}
+						/>
 					</div>
-					<Flex position='relative' justify='space-between' align='center' px={{ base: '14px', md: '24px' }} pt={{ base: '12px', md: '18px' }}>
+					{/* One row for everything that isn't playing the song: put away on the left, how it is shown on the right. */}
+					<Flex
+						position='relative'
+						zIndex={1}
+						justify='space-between'
+						align='center'
+						gap='8px'
+						px={{ base: '14px', md: '24px' }}
+						pt={{ base: '12px', md: '18px' }}
+					>
 						<IconButton
 							variant='ghost'
 							aria-label='Close full screen player'
 							icon={<MdKeyboardArrowDown size={30} />}
 							onClick={() => setOpen(false)}
 						/>
-						{canFullscreen && (
-							<IconButton
-								variant='ghost'
-								aria-label={browserFull ? 'Leave full screen' : 'Make the window full screen'}
-								icon={browserFull ? <MdFullscreenExit size={26} /> : <MdFullscreen size={26} />}
-								onClick={toggleBrowserFullscreen}
-							/>
-						)}
+						<Flex align='center' gap='4px' minW={0}>
+							<AnimatePresence initial={false} mode='wait'>
+								{withLyrics ? (
+									<motion.div
+										key='picker'
+										initial={{ opacity: 0 }}
+										animate={{ opacity: 1 }}
+										exit={{ opacity: 0 }}
+										transition={{ duration: 0.18 }}
+									>
+										<LyricStylePicker timed={lyrics.timed || lyrics.loading} inFullscreen />
+									</motion.div>
+								) : (
+									<motion.div
+										key='none'
+										initial={{ opacity: 0 }}
+										animate={{ opacity: 1 }}
+										exit={{ opacity: 0 }}
+										transition={{ duration: 0.18 }}
+									>
+										<Text fontSize='sm' opacity={0.6} px='8px' whiteSpace='nowrap'>
+											No lyrics for this song
+										</Text>
+									</motion.div>
+								)}
+							</AnimatePresence>
+							{canFullscreen && (
+								<IconButton
+									variant='ghost'
+									aria-label={browserFull ? 'Leave full screen' : 'Make the window full screen'}
+									icon={browserFull ? <MdFullscreenExit size={26} /> : <MdFullscreen size={26} />}
+									onClick={toggleBrowserFullscreen}
+								/>
+							)}
+						</Flex>
 					</Flex>
 
 					<Flex
@@ -154,7 +405,9 @@ export default function FullscreenPlayer() {
 						minH={0}
 						direction={{ base: 'column', lg: 'row' }}
 						align='stretch'
-						gap={{ base: '16px', lg: '56px' }}
+						// No gap once the lyrics are gone, so the cover sits right in the middle.
+						gap={withLyrics ? { base: '16px', lg: '56px' } : 0}
+						transition={`gap ${MAKE_ROOM}`}
 						px={{ base: '20px', md: '48px', xl: '96px' }}
 						pb={{ base: '20px', md: '36px' }}
 						pt={{ base: '4px', md: '10px' }}
@@ -166,7 +419,9 @@ export default function FullscreenPlayer() {
 							w={{ base: '100%', lg: '42%' }}
 							maxW={{ lg: '560px' }}
 							flexShrink={0}
+							// The auto margins take whatever room the lyrics leave, which puts this in the middle as they go.
 							mx={{ lg: 'auto' }}
+							my={{ base: 'auto', lg: 0 }}
 						>
 							<Flex
 								ref={coverRef}
@@ -175,23 +430,37 @@ export default function FullscreenPlayer() {
 								flex={{ base: '0 0 auto', lg: '0 1 auto' }}
 								minH={0}
 							>
-								{cover ? (
-									<Image
-										src={cover}
-										alt=''
-										draggable={false}
-										borderRadius='14px'
-										boxShadow='0 18px 60px #000A'
-										objectFit='cover'
-										w='100%'
-										maxW={{ base: '22vh', lg: 'min(100%, 56vh)' }}
-										sx={{ aspectRatio: '1' }}
-									/>
-								) : (
-									<Box w='100%' maxW='22vh' borderRadius='14px' bg='whiteAlpha.200' sx={{ aspectRatio: '1' }} />
-								)}
+								<Box
+									position='relative'
+									w='100%'
+									maxW={coverSize}
+									transition={`max-width ${MAKE_ROOM}`}
+									sx={{ aspectRatio: '1' }}
+								>
+									{cover ? (
+										<Image
+											src={cover}
+											alt=''
+											draggable={false}
+											position='relative'
+											borderRadius='14px'
+											boxShadow='0 18px 60px #000A'
+											objectFit='cover'
+											w='100%'
+											h='100%'
+										/>
+									) : (
+										<Box
+											position='relative'
+											w='100%'
+											h='100%'
+											borderRadius='14px'
+											bg='whiteAlpha.200'
+										/>
+									)}
+								</Box>
 							</Flex>
-							<Box minW={0}>
+							<Box minW={0} textAlign={withLyrics ? undefined : 'center'}>
 								<Text fontSize={{ base: 'xl', lg: '2xl' }} fontWeight='800' noOfLines={2}>
 									{media.name}
 								</Text>
@@ -200,35 +469,62 @@ export default function FullscreenPlayer() {
 								</Text>
 							</Box>
 							<Progress duration={media.duration ?? 0} />
-							<Flex justify='center' align='center' gap='18px'>
-								<IconButton
-									variant='ghost'
-									aria-label='Previous'
-									isDisabled={!isHost}
-									icon={<MdSkipPrevious size={34} />}
-									onClick={() => command('previous')}
-								/>
-								<IconButton
-									aria-label={playing ? 'Pause' : 'Play'}
-									isDisabled={!isHost || busy}
-									boxSize='64px'
-									borderRadius='full'
-									bg='whiteAlpha.300'
-									_hover={{ bg: 'whiteAlpha.400' }}
-									icon={busy ? <Spinner /> : playing ? <MdPause size={40} /> : <MdPlayArrow size={40} />}
-									onClick={() => command('play-pause')}
-								/>
-								<IconButton
-									variant='ghost'
-									aria-label='Next'
-									isDisabled={!isHost}
-									icon={<MdSkipNext size={34} />}
-									onClick={() => command('next')}
-								/>
-							</Flex>
+							{/* The play buttons in the middle, the volume at the right end without pushing them off centre. */}
+							<Box
+								display='grid'
+								gridTemplateColumns='minmax(0, 1fr) auto minmax(0, 1fr)'
+								alignItems='center'
+							>
+								<Box />
+								<Flex justify='center' align='center' gap='18px'>
+									<IconButton
+										variant='ghost'
+										aria-label='Previous'
+										isDisabled={!isHost}
+										icon={<MdSkipPrevious size={34} />}
+										onClick={() => command('previous')}
+									/>
+									<IconButton
+										aria-label={playing ? 'Pause' : 'Play'}
+										isDisabled={!isHost || busy}
+										boxSize='64px'
+										borderRadius='full'
+										bg='whiteAlpha.300'
+										_hover={{ bg: 'whiteAlpha.400' }}
+										icon={
+											busy ? (
+												<Spinner />
+											) : playing ? (
+												<MdPause size={40} />
+											) : (
+												<MdPlayArrow size={40} />
+											)
+										}
+										onClick={() => command('play-pause')}
+									/>
+									<IconButton
+										variant='ghost'
+										aria-label='Next'
+										isDisabled={!isHost}
+										icon={<MdSkipNext size={34} />}
+										onClick={() => command('next')}
+									/>
+								</Flex>
+								<Volume />
+							</Box>
 						</Flex>
 
-						<Box flex='1' minH={0} minW={0} h={{ base: '100%', lg: 'auto' }}>
+						<Box
+							// Kept even without lyrics, only shrunk away, so the next song's are looked for without starting again.
+							flex={withLyrics ? '1 1 0%' : '0 1 0%'}
+							transition={`flex-grow ${MAKE_ROOM}, opacity 0.25s ease`}
+							opacity={withLyrics ? 1 : 0}
+							pointerEvents={withLyrics ? undefined : 'none'}
+							aria-hidden={!withLyrics}
+							overflow={withLyrics ? undefined : 'hidden'}
+							minH={0}
+							minW={0}
+						>
 							<Lyrics
 								mediaId={media.id}
 								mediaName={media.name}
@@ -236,6 +532,8 @@ export default function FullscreenPlayer() {
 								mediaAlbum={media.album?.name}
 								large
 								alignTo={coverRef}
+								picker={false}
+								onStatus={setLyrics}
 							/>
 						</Box>
 					</Flex>
