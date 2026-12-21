@@ -14,7 +14,7 @@ import {
 } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom, useAtomValue } from 'jotai';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
 	MdFullscreen,
 	MdFullscreenExit,
@@ -33,16 +33,14 @@ import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
 import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { paletteAtom } from '../../atoms/PaletteAtom';
-import { getImageProxyURL, getImageUrl } from '../../util/api';
+import { getImageUrl } from '../../util/api';
 import formatDuration from '../../util/formatDuration';
 import { localCoverData } from '../../util/localLibrary';
-import { menuSurface } from '../../util/surface';
 import { Lyrics, type LyricsStatus } from '../layout/LeftMenu';
 import LyricStylePicker from '../lyrics/LyricStylePicker';
 import { isHostAtom } from './AppFlow';
 import ArtBackdrop from './ArtBackdrop';
 import Backdrop from './Backdrop';
-import CoverAura from './CoverAura';
 
 const command = (detail: string) => window.dispatchEvent(new CustomEvent('harmony-command', { detail }));
 
@@ -88,20 +86,14 @@ function Progress({ duration }: Readonly<{ duration: number }>) {
 }
 
 /**
- * The speaker button: a click mutes, and resting the pointer on it (or tabbing to it) opens a bar for the volume above it.
- * On a touch screen the first tap only opens the bar. Each listener's own volume, so it works in a session too.
+ * The volume, beside the play buttons: a click on the speaker mutes, and the bar beside it sets how loud. Each
+ * listener's own volume, so it works in a session too. A phone only has room for the speaker.
  */
 function Volume() {
 	const [controls, setControls] = useAtom(mediaControlsAtom);
-	const [hover, setHover] = useState(false);
-	const [focus, setFocus] = useState(false);
-	const [dragging, setDragging] = useState(false);
-	const pointer = useRef('mouse');
-	const open = hover || focus || dragging;
 
 	const muted = !!controls?.isMuted;
-	const volume = controls?.volume ?? 1;
-	const shown = muted ? 0 : volume * 100;
+	const volume = controls?.volume ?? defaultMediaControls.volume;
 	const Icon =
 		muted || volume === 0 ? MdVolumeOff : volume < 0.15 ? MdVolumeMute : volume < 0.6 ? MdVolumeDown : MdVolumeUp;
 
@@ -111,84 +103,28 @@ function Volume() {
 		setControls((previous) => ({ ...(previous ?? defaultMediaControls), isMuted: !previous?.isMuted }));
 
 	return (
-		<Flex
-			justify='flex-end'
-			w='100%'
-			onPointerEnter={(event) => event.pointerType === 'mouse' && setHover(true)}
-			onPointerLeave={(event) => event.pointerType === 'mouse' && setHover(false)}
-			onFocus={() => setFocus(true)}
-			onBlur={(event) => {
-				if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocus(false);
-			}}
-		>
-			<Box position='relative'>
-				{/* Floats above the speaker, so it is as long in a narrow window as in a wide one. The padding under it
-				    bridges the gap to the button, so the pointer crossing it doesn't close it. */}
-				<Box
-					position='absolute'
-					bottom='100%'
-					left='50%'
-					pb='8px'
-					transform={open ? 'translate(-50%, 0)' : 'translate(-50%, 6px)'}
-					opacity={open ? 1 : 0}
-					visibility={open ? 'visible' : 'hidden'}
-					transition={
-						open
-							? 'opacity 0.16s ease, transform 0.16s ease'
-							: 'opacity 0.16s ease, transform 0.16s ease, visibility 0s 0.16s'
-					}
-					zIndex={1}
+		<Flex align='center' gap='6px' pl={{ base: '8px', md: '14px' }} minW={0}>
+			<IconButton
+				variant='ghost'
+				aria-label={muted ? 'Unmute' : 'Mute'}
+				icon={<Icon size={24} />}
+				flexShrink={0}
+				onClick={toggleMute}
+			/>
+			<Box display={{ base: 'none', sm: 'block' }} flex='1' minW='40px' maxW='120px' pr='8px'>
+				<Slider
+					aria-label='Volume'
+					min={0}
+					max={100}
+					value={muted ? 0 : volume * 100}
+					focusThumbOnChange={false}
+					onChange={setVolume}
 				>
-					<Flex
-						{...menuSurface}
-						direction='column'
-						align='center'
-						gap='8px'
-						w='44px'
-						pt='16px'
-						pb='10px'
-						borderRadius='full'
-						border='1px solid'
-						boxShadow='0 12px 32px #00000080'
-					>
-						<Slider
-							aria-label='Volume'
-							orientation='vertical'
-							h='120px'
-							min={0}
-							max={100}
-							value={shown}
-							focusThumbOnChange={false}
-							onChange={setVolume}
-							onChangeStart={() => setDragging(true)}
-							onChangeEnd={() => setDragging(false)}
-						>
-							<SliderTrack bg='whiteAlpha.300' w='4px' borderRadius='full'>
-								<SliderFilledTrack bg='white' />
-							</SliderTrack>
-							<SliderThumb boxSize='12px' />
-						</Slider>
-						<Text fontSize='10px' opacity={0.7} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-							{Math.round(shown)}
-						</Text>
-					</Flex>
-				</Box>
-				<IconButton
-					variant='ghost'
-					aria-label={muted ? 'Unmute' : 'Mute'}
-					// The bar above it is where a tooltip would come up, and it already shows what the button is for.
-					data-no-tooltip
-					icon={<Icon size={24} />}
-					flexShrink={0}
-					onPointerDown={(event) => {
-						pointer.current = event.pointerType;
-					}}
-					onClick={() => {
-						// A finger can't rest on the button, so its first tap shows the bar instead of muting.
-						if (pointer.current !== 'mouse' && !open) setFocus(true);
-						else toggleMute();
-					}}
-				/>
+					<SliderTrack bg='whiteAlpha.300' h='4px' borderRadius='full'>
+						<SliderFilledTrack bg='white' />
+					</SliderTrack>
+					<SliderThumb boxSize='12px' />
+				</Slider>
 			</Box>
 		</Flex>
 	);
@@ -381,12 +317,6 @@ export default function FullscreenPlayer() {
 									transition={`max-width ${MAKE_ROOM}`}
 									sx={{ aspectRatio: '1' }}
 								>
-									<CoverAura
-										src={cover}
-										fallback={media.thumbnail ? getImageProxyURL(media.thumbnail) : null}
-										palette={palette}
-										radius={14}
-									/>
 									{cover ? (
 										<Image
 											src={cover}
@@ -394,7 +324,7 @@ export default function FullscreenPlayer() {
 											draggable={false}
 											position='relative'
 											borderRadius='14px'
-											boxShadow='0 18px 50px #0007'
+											boxShadow='0 18px 60px #000A'
 											objectFit='cover'
 											w='100%'
 											h='100%'

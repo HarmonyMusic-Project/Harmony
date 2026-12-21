@@ -37,8 +37,7 @@ const tick = () => {
 	for (const listener of listeners) listener(levels);
 	loop = requestAnimationFrame(tick);
 };
-/** Calls the listener every frame with the song's levels (or null when they can't be read). Returns the way to stop. */
-export const subscribeLevels = (listener: Listener) => {
+const subscribe = (listener: Listener) => {
 	listeners.add(listener);
 	if (listeners.size === 1) loop = requestAnimationFrame(tick);
 	return () => {
@@ -95,7 +94,7 @@ export default function SoundWave({ height = 18 }: Readonly<{ height?: number }>
 				written[i] = transform;
 			}
 		};
-		return subscribeLevels(draw);
+		return subscribe(draw);
 	}, [isPlaying, isBusy]);
 
 	// The bars stand for sound, so until there is some this shows that the song is on its way.

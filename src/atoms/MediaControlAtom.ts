@@ -4,7 +4,8 @@ import type { MediaControls } from '../types/MediaControls';
 import { loadPlayerPreferences, savePlayerPreferences } from '../util/playerPreferences';
 
 export const defaultMediaControls: MediaControls = {
-	volume: 1,
+	// Half way for someone new; a volume they set is saved and kept from then on.
+	volume: 0.5,
 	isMuted: false,
 	isPlaying: false,
 	isLooping: false,
@@ -34,6 +35,6 @@ export const mediaControlsAtom = atom(
 export const isPlayingAtom = selectAtom(mediaControlsAtom, (controls) => !!controls?.isPlaying);
 // Waiting for audio, either for a new song or in the middle of one.
 export const isBusyAtom = selectAtom(mediaControlsAtom, (controls) => !!(controls?.isLoading || controls?.isBuffering));
-export const volumeAtom = selectAtom(mediaControlsAtom, (controls) => controls?.volume ?? 1);
+export const volumeAtom = selectAtom(mediaControlsAtom, (controls) => controls?.volume ?? defaultMediaControls.volume);
 export const mutedAtom = selectAtom(mediaControlsAtom, (controls) => !!controls?.isMuted);
 export const isSidePanelClosedAtom = selectAtom(mediaControlsAtom, (controls) => !!controls?.isSidePanelClosed);
