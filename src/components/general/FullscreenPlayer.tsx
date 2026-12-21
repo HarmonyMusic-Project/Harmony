@@ -31,6 +31,7 @@ import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
 import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { paletteAtom } from '../../atoms/PaletteAtom';
+import { useQueueEnds } from '../../hooks/useQueueEnds';
 import type { Song } from '../../types/content/Song';
 import { getImageUrl } from '../../util/api';
 import { isLocalId } from '../../util/localFiles';
@@ -267,6 +268,7 @@ export default function FullscreenPlayer() {
 	const [canFullscreen, setCanFullscreen] = useState(false);
 	// The song's video in the cover's place. Its own switch: it doesn't turn the pages' video mode on behind this.
 	const [video, setVideo] = useState(false);
+	const { hasPrevious, hasNext } = useQueueEnds();
 	useEffect(() => setCanFullscreen(!!document.documentElement.requestFullscreen), []);
 	const [lyrics, setLyrics] = useState<LyricsStatus>({ loading: true, found: false, timed: false });
 	// Whether the lyrics have their half of the screen. While the next song's load, it stays as it was, so the cover
@@ -506,7 +508,7 @@ export default function FullscreenPlayer() {
 									<IconButton
 										variant='ghost'
 										aria-label='Previous'
-										isDisabled={!isHost}
+										isDisabled={!isHost || !hasPrevious}
 										icon={<MdSkipPrevious size={34} />}
 										onClick={() => command('previous')}
 									/>
@@ -531,7 +533,7 @@ export default function FullscreenPlayer() {
 									<IconButton
 										variant='ghost'
 										aria-label='Next'
-										isDisabled={!isHost}
+										isDisabled={!isHost || !hasNext}
 										icon={<MdSkipNext size={34} />}
 										onClick={() => command('next')}
 									/>
