@@ -4,7 +4,7 @@ import { Box, Center, CloseButton, IconButton, Spinner, Text } from '@chakra-ui/
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { MdFullscreen, MdFullscreenExit, MdPause, MdPlayArrow } from 'react-icons/md';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { mixSettledAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
@@ -252,7 +252,7 @@ function Controls() {
  * Video mode: the playing song's video, where the pages usually are. Out of sight it stays loaded and in step, so
  * showing it again is instant. It comes and goes the way a page does.
  */
-export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
+export default memo(function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 	const current = useAtomValue(currentMediaAtom);
 	const mix = useAtomValue(mixTransitionAtom);
 	const settled = useAtomValue(mixSettledAtom);
@@ -342,4 +342,4 @@ export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 			</Box>
 		</motion.div>
 	);
-}
+});

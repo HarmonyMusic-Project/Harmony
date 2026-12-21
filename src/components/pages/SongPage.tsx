@@ -194,7 +194,7 @@ function SongContent({ song }: Readonly<{ song: SongPageData }>) {
 					</Box>
 
 					<Flex direction='column' gap='8px' minW={0} w='100%' align={{ base: 'center', md: 'flex-start' }} textAlign={{ base: 'center', md: 'left' }}>
-						<Heading size={{ base: 'xl', md: '3xl' }} wordBreak='break-word' noOfLines={3}>
+						<Heading size={{ base: 'xl', md: '3xl' }} lineHeight={{ base: 1.2, md: 1.15 }} wordBreak='break-word' noOfLines={3}>
 							{song.name}
 							{song.explicit && (
 								<Text as='span' ml='10px' px='5px' fontSize='12px' borderRadius='3px' bg='#FFFFFF30' verticalAlign='middle' title='Explicit'>

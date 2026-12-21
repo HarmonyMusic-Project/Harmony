@@ -1,7 +1,7 @@
 import { Text } from '@chakra-ui/react';
 import { keyframes } from '@emotion/react';
-import { useAtomValue } from 'jotai';
-import { memo, useRef } from 'react';
+import { useStore } from 'jotai';
+import { memo, useEffect, useRef, useState } from 'react';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import type { Word } from '../../util/api';
 
@@ -14,17 +14,30 @@ const fill = keyframes`from { background-position: 100% 0; } to { background-pos
  */
 /**
  * Where in the song the line's animations count from: the time the player reported last, kept until playback really
- * jumps, pauses or resumes (and `run` changes, which restarts them).
+ * jumps, pauses or resumes (and `run` changes, which restarts them). Only then does the line draw again: the ticks in
+ * between, several a second, change nothing.
  */
 export function useLineClock(isPlaying: boolean) {
-	const seconds = useAtomValue(currentSecondsAtom);
-	const sync = useRef({ seconds, at: performance.now(), isPlaying, run: 0 });
+	const store = useStore();
+	const [, redraw] = useState(0);
+	const sync = useRef({ seconds: 0, at: 0, isPlaying, run: -1 });
 
-	const { current } = sync;
-	const expected = current.seconds + (current.isPlaying ? (performance.now() - current.at) / 1000 : 0);
-	if (current.isPlaying !== isPlaying || Math.abs(seconds - expected) > 0.35) {
-		sync.current = { seconds, at: performance.now(), isPlaying, run: current.run + 1 };
+	const jumped = () => {
+		const { seconds, at, isPlaying: wasPlaying } = sync.current;
+		const expected = seconds + (wasPlaying ? (performance.now() - at) / 1000 : 0);
+		return Math.abs(store.get(currentSecondsAtom) - expected) > 0.35;
+	};
+	if (sync.current.run < 0 || sync.current.isPlaying !== isPlaying || jumped()) {
+		sync.current = { seconds: store.get(currentSecondsAtom), at: performance.now(), isPlaying, run: sync.current.run + 1 };
 	}
+
+	useEffect(() => {
+		const check = () => {
+			if (jumped()) redraw((n) => n + 1);
+		};
+		return store.sub(currentSecondsAtom, check);
+	}, [store]);
+
 	return { from: sync.current.seconds, run: sync.current.run };
 }
 

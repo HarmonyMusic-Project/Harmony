@@ -1,7 +1,7 @@
 'use client';
 
-import { useAtomValue, useSetAtom } from 'jotai';
-import { useEffect, useRef } from 'react';
+import { useSetAtom, useStore } from 'jotai';
+import { useEffect } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
@@ -26,13 +26,10 @@ function busy(target: EventTarget | null, key: string): boolean {
  * volume, M mutes, and Ctrl with the left and right arrows is previous and next. The playback ones are the host's.
  */
 export default function Hotkeys() {
-	const media = useAtomValue(currentMediaAtom);
-	const seconds = useAtomValue(currentSecondsAtom);
-	const isHost = useAtomValue(isHostAtom);
+	// Read when a key is pressed: subscribing would draw this again on every tick of the song's time.
+	const store = useStore();
 	const setControls = useSetAtom(mediaControlsAtom);
  const setFullscreen = useSetAtom(fullscreenPlayerAtom);
-	const latest = useRef({ media, seconds, isHost });
-	latest.current = { media, seconds, isHost };
 
 	useEffect(() => {
 		const command = (detail: string) => window.dispatchEvent(new CustomEvent('harmony-command', { detail }));
@@ -40,7 +37,7 @@ export default function Hotkeys() {
 			if (event.defaultPrevented || event.altKey || event.metaKey) return;
 			const { key } = event;
 			if (busy(event.target, key)) return;
-			const { media, seconds, isHost } = latest.current;
+			const media = store.get(currentMediaAtom);
 			let handled = true;
 
 			if (event.ctrlKey) {
@@ -52,7 +49,8 @@ export default function Hotkeys() {
 			} else if (key === ' ') {
 				command('play-pause');
 			} else if (key === 'ArrowLeft' || key === 'ArrowRight') {
-				if (!media || !isHost) return;
+				if (!media || !store.get(isHostAtom)) return;
+				const seconds = store.get(currentSecondsAtom);
 				const to = Math.max(0, Math.min(media.duration || Infinity, seconds + (key === 'ArrowRight' ? SEEK : -SEEK)));
 				window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds: to } }));
 			} else if (key === 'ArrowUp' || key === 'ArrowDown') {
@@ -74,7 +72,7 @@ export default function Hotkeys() {
 		};
 		window.addEventListener('keydown', onKey);
 		return () => window.removeEventListener('keydown', onKey);
-	}, [setControls, setFullscreen]);
+	}, [store, setControls, setFullscreen]);
 
 	return null;
 }

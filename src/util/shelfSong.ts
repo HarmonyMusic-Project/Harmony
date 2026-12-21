@@ -1,6 +1,7 @@
 import { ContentType } from '../types/content/ContentType';
 import type { Song } from '../types/content/Song';
 import type { ShelfItem } from './api';
+import { subtitleArtist } from './subtitleArtist';
 
 type Details = { duration?: unknown; artist?: { artistId?: string | null; name?: string } | null; album?: { albumId?: string; name?: string } | null } | null;
 
@@ -25,7 +26,7 @@ export function shelfSong(item: ShelfItem, details: Details = null): Song {
 			name:
 				artistLinks.length > 1
 					? artistLinks.map((l) => l.name).join(', ')
-					: (details?.artist?.name ?? artistLink?.name ?? item.subtitle.split(' • ')[0] ?? '')
+					: (details?.artist?.name ?? artistLink?.name ?? subtitleArtist(item.subtitle))
 		},
 		artists: artistLinks,
 		album:

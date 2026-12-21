@@ -15,6 +15,7 @@ import { shelfSong } from '../../util/shelfSong';
 import QueueAddButton from '../general/content/QueueAddButton';
 import { type SearchFilter, type SearchItem, type SearchPage, api, getImageUrl, sizedImage } from '../../util/api';
 import { trackToMedia } from '../../util/trackToMedia';
+import { warmItem } from '../../util/warmPage';
 import Image from '../general/FadeImage';
 import SoundWave, { coverTreatment } from '../general/content/SoundWave';
 import Skeleton from '../general/Skeleton';
@@ -59,6 +60,7 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 	return (
 		<Flex
 			{...asButton(run)}
+			{...warmItem(item)}
 			onContextMenu={(e: React.MouseEvent) =>
 				playable
 					? openMenu(e, shelfSong(item))
@@ -74,6 +76,7 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 			aria-label={`${item.name}. ${item.kind} ${item.subtitle}`}
 			aria-busy={busy}
 			_hover={{ bg: '#FFFFFF14' }}
+			sx={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 72px' }}
 		>
 			<Box
 				position='relative'
@@ -138,6 +141,14 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 	const queued = useAtomValue(queuedAtom);
 	const [loading, setLoading] = useState<'shuffle' | 'mix' | null>(null);
 	const isArtist = item.type === 'ARTIST';
+	// An artist's songs are listed without saying whose they are ("5:23 • 28M plays"), so once playing they would have no artist.
+	const credited = useMemo(
+		() =>
+			isArtist
+				? songs.map((song) => (song.links?.length ? song : { ...song, links: [{ id: item.id, name: item.name }] }))
+				: songs,
+		[songs, isArtist, item.id, item.name]
+	);
 	const playable = item.type === 'SONG' || item.type === 'VIDEO';
 
 	// Shuffle plays the artist's songs in random order; a mix starts on the first and lets "up next" carry on.
@@ -158,6 +169,7 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 		<Flex direction={{ base: 'column', md: 'row' }} borderRadius='14px' overflow='hidden' bg='#FFFFFF12' flexShrink={0}>
 			<Flex
 				{...asButton(run)}
+			{...warmItem(item)}
 				// The same menu as the rows below: the song's, or the album's, playlist's or artist's.
 				onContextMenu={(e: React.MouseEvent) =>
 					playable
@@ -269,7 +281,7 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 
 			{songs.length > 0 && (
 				<Flex direction='column' flex='1' minW={0} py='8px' px='6px' bg='#00000026'>
-					{songs.map((song) => (
+					{credited.map((song) => (
 						<Row key={`${song.type}-${song.id}`} item={song} />
 					))}
 				</Flex>
@@ -294,7 +306,7 @@ function RowsSkeleton() {
 	);
 }
 
-export default function SearchView({ query }: Readonly<{ query: string }>) {
+export default memo(function SearchView({ query }: Readonly<{ query: string }>) {
 	const [filter, setFilter] = useState<SearchFilter | null>(null);
 	const key = `${filter ?? 'all'}|${query.trim().toLowerCase()}`;
 	const [page, setPage] = useState<SearchPage | null>(memory.get(key) ?? null);
@@ -394,4 +406,4 @@ export default function SearchView({ query }: Readonly<{ query: string }>) {
 			</Flex>
 		</Box>
 	);
-}
+});

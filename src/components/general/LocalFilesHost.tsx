@@ -2,7 +2,7 @@
 
 import { Center, Flex, Text } from '@chakra-ui/react';
 import { useStore } from 'jotai';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { MdAudioFile } from 'react-icons/md';
 import { useLocalFiles, useLocalNotify } from '../../hooks/useLocalFiles';
 import { type OpenedFile, collectDropped, readOpened, watchLocalSongs } from '../../util/localLibrary';
@@ -18,7 +18,7 @@ const hasFiles = (event: DragEvent) => !!event.dataTransfer && [...event.dataTra
  * Always mounted: takes files dropped anywhere on the window (and folders, with what is inside them), and lets go of what a
  * local song holds once it is out of the queue.
  */
-export default function LocalFilesHost() {
+export default memo(function LocalFilesHost() {
 	const store = useStore();
 	const notify = useLocalNotify();
 	const { add } = useLocalFiles();
@@ -116,4 +116,4 @@ export default function LocalFilesHost() {
 			</Flex>
 		</Center>
 	);
-}
+});

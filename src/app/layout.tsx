@@ -1,9 +1,14 @@
 'use client';
 
 import '@fontsource/hanken-grotesk';
+// The bolder weights too, or the browser makes them up by smearing the regular one.
+import '@fontsource/hanken-grotesk/600.css';
+import '@fontsource/hanken-grotesk/700.css';
+import '@fontsource/hanken-grotesk/800.css';
 import { ChakraProvider, extendTheme } from '@chakra-ui/react';
 import { Provider as JotaiProvider } from 'jotai';
 import AppWrapper from '../components/general/AppWrapper';
+import { EARLY_HOME_SCRIPT } from '../util/earlyHome';
 import { floatingSurface } from '../util/surface';
 
 const config = {
@@ -67,6 +72,7 @@ export default function RootLayout({
 				<link rel='apple-touch-icon' href='/icon.png?v=2' />
 				{/* The page shrinks to what is left when the on-screen keyboard opens, instead of being covered by it. */}
 				<meta name='viewport' content='interactive-widget=resizes-content' />
+				<script dangerouslySetInnerHTML={{ __html: EARLY_HOME_SCRIPT }} />
 				{/* Before the page is drawn: the kinds of shelf Home had last time, for its placeholders to match. */}
 				<script
 					dangerouslySetInnerHTML={{

@@ -91,8 +91,34 @@ void main(){
 	gl_FragColor = vec4(col, 1.0);
 }`;
 
-/** How much smaller than the window it is drawn. The stretch is the blur. */
+/** How much smaller than the window it is drawn. */
 const SHRINK = 8;
+/** How soft it is, in the window's pixels. */
+const BLUR_PX = 46;
+
+/**
+ * The blur over the whole of it, along one direction at a time. Done here, on the few pixels it is drawn with, rather than
+ * by a CSS filter, which goes over every pixel of the window each time a frame is drawn. Like that filter, it counts what
+ * is past the edges as empty.
+ */
+const BLUR_FRAG = `
+precision highp float;
+uniform sampler2D image;
+uniform vec2 res, along;
+const float SIGMA = ${(BLUR_PX / SHRINK).toFixed(3)};
+void main(){
+	vec4 sum = vec4(0.0);
+	float total = 0.0;
+	for (int i = -17; i <= 17; i++){
+		float x = float(i);
+		float weight = exp(-x * x / (2.0 * SIGMA * SIGMA));
+		vec2 uv = (gl_FragCoord.xy + along * x) / res;
+		vec2 inside = step(vec2(0.0), uv) * step(uv, vec2(1.0));
+		sum += texture2D(image, uv) * weight * inside.x * inside.y;
+		total += weight;
+	}
+	gl_FragColor = sum / total;
+}`;
 const FADE_MS = 1500;
 const TEXTURE = 512;
 const FRAME_MS = 33;
@@ -137,8 +163,15 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
 export default memo(function ArtBackdrop({
 	src,
 	active,
+	covered = false,
 	fadeMs
-}: Readonly<{ src: string | null; active: boolean; fadeMs?: number }>) {
+}: Readonly<{
+	src: string | null;
+	active: boolean;
+	/** Something opaque is over the whole of it: it stays as it is, but stops moving, as nobody can see it. */
+	covered?: boolean;
+	fadeMs?: number;
+}>) {
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const api = useRef<Api | null>(null);
 	const [ready, setReady] = useState(false);
@@ -147,27 +180,55 @@ export default memo(function ArtBackdrop({
 
 	useEffect(() => {
 		const element = canvas.current;
-		const gl = element?.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
+		const gl = element?.getContext('webgl', { antialias: false, powerPreference: 'low-power' });
 		if (!element || !gl) return;
 
+		const link = (fragment: string) => {
+			const linked = gl.createProgram()!;
+			// The same place for the corners in both, as they share one buffer.
+			gl.bindAttribLocation(linked, 0, 'a');
+			gl.attachShader(linked, compile(gl, gl.VERTEX_SHADER, VERT));
+			gl.attachShader(linked, compile(gl, gl.FRAGMENT_SHADER, fragment));
+			gl.linkProgram(linked);
+			if (!gl.getProgramParameter(linked, gl.LINK_STATUS)) throw new Error('program');
+			return linked;
+		};
 		let program: WebGLProgram;
+		let blur: WebGLProgram;
 		try {
-			program = gl.createProgram()!;
-			gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERT));
-			gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAG));
-			gl.linkProgram(program);
-			if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+			program = link(FRAG);
+			blur = link(BLUR_FRAG);
 		} catch {
 			return;
 		}
+		gl.useProgram(blur);
+		const uBlurRes = gl.getUniformLocation(blur, 'res');
+		const uAlong = gl.getUniformLocation(blur, 'along');
+		gl.uniform1i(gl.getUniformLocation(blur, 'image'), 2);
 		gl.useProgram(program);
+
+		// What each step before the last is drawn into: the picture, and the picture blurred one way.
+		const steps = [0, 1].map(() => ({ texture: gl.createTexture(), target: gl.createFramebuffer() }));
+		const sizeSteps = (width: number, height: number) => {
+			gl.activeTexture(gl.TEXTURE2);
+			for (const { texture, target } of steps) {
+				gl.bindTexture(gl.TEXTURE_2D, texture);
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+				gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+				gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+			}
+			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		};
 
 		const buffer = gl.createBuffer();
 		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-		const position = gl.getAttribLocation(program, 'a');
-		gl.enableVertexAttribArray(position);
-		gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+		gl.enableVertexAttribArray(0);
+		gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
 		const uniform = (name: string) => gl.getUniformLocation(program, name);
 		const uFrom = uniform('from');
@@ -185,6 +246,7 @@ export default memo(function ArtBackdrop({
 			element.width = Math.max(48, Math.ceil(window.innerWidth / SHRINK));
 			element.height = Math.max(48, Math.ceil(window.innerHeight / SHRINK));
 			gl.viewport(0, 0, element.width, element.height);
+			sizeSteps(element.width, element.height);
 			redraw();
 		};
 		resize();
@@ -213,11 +275,24 @@ export default memo(function ArtBackdrop({
 				gl.deleteTexture(from);
 				from = null;
 			}
+			gl.useProgram(program);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, steps[0]!.target);
 			bind(0, from ?? to);
 			bind(1, to);
 			gl.uniform2f(uRes, element.width, element.height);
 			gl.uniform1f(uT, time);
 			gl.uniform1f(uFade, from ? progress * progress * (3 - 2 * progress) : 1);
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+			gl.useProgram(blur);
+			gl.uniform2f(uBlurRes, element.width, element.height);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, steps[1]!.target);
+			bind(2, steps[0]!.texture);
+			gl.uniform2f(uAlong, 1, 0);
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+			bind(2, steps[1]!.texture);
+			gl.uniform2f(uAlong, 0, 1);
 			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 		};
 
@@ -240,6 +315,7 @@ export default memo(function ArtBackdrop({
 				square.width = square.height = TEXTURE;
 				square.getContext('2d')?.drawImage(image, 0, 0, TEXTURE, TEXTURE);
 				const texture = gl.createTexture();
+				gl.activeTexture(gl.TEXTURE0);
 				gl.bindTexture(gl.TEXTURE_2D, texture);
 				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, square);
 				gl.generateMipmap(gl.TEXTURE_2D);
@@ -275,7 +351,12 @@ export default memo(function ArtBackdrop({
 			window.removeEventListener('resize', resize);
 			if (to) gl.deleteTexture(to);
 			if (from) gl.deleteTexture(from);
+			for (const { texture, target } of steps) {
+				gl.deleteTexture(texture);
+				gl.deleteFramebuffer(target);
+			}
 			gl.deleteProgram(program);
+			gl.deleteProgram(blur);
 		};
 	}, []);
 
@@ -293,14 +374,14 @@ export default memo(function ArtBackdrop({
 
 	const shown = active && ready;
 	useEffect(() => {
-		if (shown) {
+		if (shown && !covered) {
 			api.current?.start();
 			return;
 		}
-		// Let it fade out before it stops drawing.
+		// Let it fade out (or what covers it finish coming in) before it stops drawing.
 		const timer = setTimeout(() => api.current?.stop(), 1000);
 		return () => clearTimeout(timer);
-	}, [shown]);
+	}, [shown, covered]);
 
 	return (
 		<canvas
@@ -313,8 +394,7 @@ export default memo(function ArtBackdrop({
 				height: '100%',
 				opacity: shown ? 1 : 0,
 				transition: 'opacity 0.8s ease',
-				// Drawn small, so this blur works on few pixels' worth of detail; the scale hides the soft edge it leaves.
-				filter: 'blur(46px)',
+				// Hides the soft edge the blur leaves.
 				transform: 'scale(1.25)'
 			}}
 		/>

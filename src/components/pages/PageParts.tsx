@@ -40,7 +40,8 @@ export function Expandable({ text, lines = 3 }: Readonly<{ text: string; lines?:
 	return (
 		<Box maxW='760px'>
 			<Text fontSize='sm' opacity={0.8} whiteSpace='pre-line' noOfLines={open ? undefined : lines}>
-				{text}
+				{/* Cut short, blank lines would take up the few lines there are. */}
+				{open ? text : text.replace(/\n\s*\n/g, '\n')}
 			</Text>
 			{text.length > 180 && (
 				<Button variant='link' size='sm' mt='4px' onClick={() => setOpen((v) => !v)}>

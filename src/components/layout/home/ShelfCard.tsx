@@ -11,6 +11,7 @@ import SoundWave, { coverTreatment } from '../../general/content/SoundWave';
 import { useEntityMenu } from '../../../hooks/useEntityMenu';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { shelfSong } from '../../../util/shelfSong';
+import { warmItem } from '../../../util/warmPage';
 
 export const hiddenScrollbar = {
 	scrollbarWidth: 'none',
@@ -52,6 +53,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 			_hover={{ bg: '#FFFFFF14' }}
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			onClick={run}
+			{...warmItem(item)}
 			onContextMenu={(e: React.MouseEvent) =>
 				isSong
 					? openMenu(e, shelfSong(item))

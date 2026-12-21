@@ -20,7 +20,8 @@ export default function PageTransition({ id, children }: Readonly<{ id: string; 
 				key={id}
 				initial={{ opacity: 0, y: 14 }}
 				animate={{ opacity: 1, y: 0 }}
-				exit={{ opacity: 0, y: -8 }}
+				// Quicker out than in: until it has gone, nothing of what was clicked shows.
+				exit={{ opacity: 0, y: -8, transition: { duration: 0.09, ease: 'easeOut' } }}
 				transition={{ duration: 0.16, ease: 'easeOut' }}
 				// Top and bottom match the queue panel's, so the scrollbar runs exactly alongside it. The right is the room
 				// outside that scrollbar. Each page leaves as much inside it (PAGE_GAP), so it sits centred.

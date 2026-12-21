@@ -63,7 +63,7 @@ function Greeting() {
 	);
 }
 
-export default function HomeShelves() {
+export default memo(function HomeShelves() {
 	const account = useAtomValue(accountAtom);
 	const store = useStore();
 	// In the desktop app the feed waits to hear whether there is an account, so it isn't fetched twice.
@@ -284,4 +284,4 @@ export default function HomeShelves() {
 			</Box>
 		</Flex>
 	);
-}
+});

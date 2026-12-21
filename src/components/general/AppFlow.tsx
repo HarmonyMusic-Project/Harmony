@@ -9,7 +9,7 @@ import {
 	ModalOverlay,
 	Text
 } from '@chakra-ui/react';
-import { DiscordSDK, Events } from '@discord/embedded-app-sdk';
+import type { DiscordSDK } from '@discord/embedded-app-sdk';
 import { useAtom, useStore, useAtomValue, useSetAtom } from 'jotai';
 import { atom } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
@@ -30,6 +30,7 @@ import { sessionAtom } from '../../atoms/SessionAtom';
 import { userIDAtom } from '../../atoms/UserIDAtom';
 import { guestName } from '../../util/guestName';
 import { api, setIsDiscordActivity } from '../../util/api';
+import { discordLibrary, isDiscord } from '../../util/discord';
 import { setRoomPlayback } from '../../util/roomSync';
 import { offerDesktopApp } from '../../util/desktopHandoff';
 import LogoIcon from '../icons/LogoIcon';
@@ -39,12 +40,16 @@ const clientId = process.env['NEXT_PUBLIC_DISCORD_CLIENT_ID'] ?? '';
 let discordSDK: DiscordSDK | null = null;
 let socket: ReturnType<typeof io> | null = null;
 
-try {
-	discordSDK = new DiscordSDK(clientId);
-	if (typeof window !== 'undefined') {
+/** Sets up Discord's SDK, once. Only called inside Discord. */
+async function setupDiscord() {
+	const library = await discordLibrary;
+	if (!library) return null;
+	if (!discordSDK) {
+		discordSDK = new library.DiscordSDK(clientId);
 		window.discordSDK = discordSDK;
 	}
-} catch {}
+	return library;
+}
 
 export const isHostAtom = atom<boolean>(false);
 
@@ -349,17 +354,13 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 	session.leave = goSolo;
 
 	async function appSetup() {
-		if (discordSDK) {
+		if (isDiscord()) {
 			setIsDiscordActivity(true);
 			setDiscordActivityStatus((prev) => ({ ...prev, isActivity: true }));
 		}
 
-		if (discordSDK) {
-			setIsDiscordActivity(true);
-			setDiscordActivityStatus((prev) => ({ ...prev, isActivity: true }));
-		}
-
-		if (discordSDK) {
+		const library = isDiscord() ? await setupDiscord().catch(() => null) : null;
+		if (discordSDK && library) {
 			await discordSDK.ready();
 
 			const { code } = await discordSDK.commands.authorize({
@@ -391,7 +392,7 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 				})
 				.catch(() => null);*/
 
-			discordSDK.subscribe(Events.ACTIVITY_LAYOUT_MODE_UPDATE, ({ layout_mode }) => {
+			discordSDK.subscribe(library.Events.ACTIVITY_LAYOUT_MODE_UPDATE, ({ layout_mode }) => {
 				setDiscordActivityStatus((prev) => ({ ...prev, isOverlay: layout_mode === 1 }));
 			});
 		}
