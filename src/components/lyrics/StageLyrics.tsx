@@ -2,8 +2,8 @@
 
 import { Box, Flex, Text } from '@chakra-ui/react';
 import { keyframes } from '@emotion/react';
-import { useAtomValue } from 'jotai';
-import { type RefObject, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { atom, useAtomValue } from 'jotai';
+import { type RefObject, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { isPlayingAtom } from '../../atoms/MediaControlAtom';
 import type { LyricAlign, LyricStyle } from '../../atoms/LyricsStyleAtom';
@@ -166,13 +166,16 @@ export default memo(function StageLyrics({
 	alignTo?: RefObject<HTMLElement | null>;
 	onSeek: (seconds: number) => void;
 }>) {
-	const seconds = useAtomValue(currentSecondsAtom);
+	// Only which line, not the time: the lines are drawn again when it changes, not on every tick.
+	const lineAtom = useMemo(() => atom((get) => lineAt(lyrics, get(currentSecondsAtom))), [lyrics]);
+	const nextAtom = useMemo(() => atom((get) => lineAfter(lyrics, get(currentSecondsAtom))), [lyrics]);
+	const sung = useAtomValue(lineAtom);
+	const next = useAtomValue(nextAtom);
 	const isPlaying = useAtomValue(isPlayingAtom);
 	const isHost = useAtomValue(isHostAtom);
 
-	const sung = lineAt(lyrics, seconds);
 	// Between lines (and before the first) the one that comes next waits in the middle, not yet lit.
-	const upcoming = sung >= 0 ? sung : lineAfter(lyrics, seconds);
+	const upcoming = sung >= 0 ? sung : next;
 	const shown = upcoming >= 0 ? upcoming : lyrics.length - 1;
 	const lit = sung >= 0;
 

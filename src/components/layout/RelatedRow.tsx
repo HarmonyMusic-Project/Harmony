@@ -6,6 +6,7 @@ import { useShelfAction } from '../../hooks/useShelfAction';
 import { useSongMenu } from '../../hooks/useSongMenu';
 import { type ShelfItem, getImageUrl, sizedImage } from '../../util/api';
 import { shelfSong } from '../../util/shelfSong';
+import { warmItem } from '../../util/warmPage';
 import Image from '../general/FadeImage';
 import QueueAddButton from '../general/content/QueueAddButton';
 import SoundWave, { coverTreatment } from '../general/content/SoundWave';
@@ -35,6 +36,7 @@ export default memo(function RelatedRow({ item }: Readonly<{ item: ShelfItem }>)
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			title={`${item.name}${item.subtitle ? ` — ${item.subtitle}` : ''}`}
 			onClick={run}
+			{...warmItem(item)}
 			onKeyDown={(event: React.KeyboardEvent) => {
 				if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
 					event.preventDefault();

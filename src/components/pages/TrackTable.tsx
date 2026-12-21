@@ -89,6 +89,8 @@ const Row = memo(function Row({
 			cursor='pointer'
 			outline='none'
 			transition='background 0.15s'
+			// Rows out of view aren't laid out or painted: a playlist can have hundreds.
+			sx={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 56px' }}
 			_hover={{ bg: '#FFFFFF14' }}
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			aria-label={`${track.name}. ${artists.map((a) => a.name).join(', ')}`}

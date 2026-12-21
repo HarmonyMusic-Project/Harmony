@@ -1,6 +1,7 @@
 import { ContentType } from '../types/content/ContentType';
 import type { Song } from '../types/content/Song';
 import type { Link, PageTrack } from '../types/pages';
+import { subtitleArtist } from './subtitleArtist';
 
 /** A page's track row as a playable song. Album tracks carry no art of their own, so the album's is used. */
 export function trackToMedia(track: PageTrack, fallback?: { thumbnail?: string; album?: Link | null; artists?: Link[] }): Song {
@@ -40,7 +41,7 @@ export function shelfItemToMedia(item: {
 		// Subtitles read "Artist • 2.5B plays • Album"; prefer the linked artists, else the first part.
 		artist: {
 			id: artists[0]?.id ?? null,
-			name: artists.length > 0 ? artists.map((a) => a.name).join(', ') : (item.subtitle.split(' • ')[0] ?? '')
+			name: artists.length > 0 ? artists.map((a) => a.name).join(', ') : subtitleArtist(item.subtitle)
 		},
 		artists,
 		album,

@@ -1,5 +1,6 @@
 import { accountCollection, accountHome, isAccountSignedIn } from './account';
 import { cachedJson } from './cachedJson';
+import { takeEarlyHome } from './earlyHome';
 import type { SongPageData } from '../types/pages';
 import type { LyricSource, LyricsResult } from './lyricsLoader';
 
@@ -149,8 +150,11 @@ export const api = {
 			if (region) qs.set('gl', region);
 			if (opts.params) qs.set('params', opts.params);
 			if (opts.continuation) qs.set('continuation', opts.continuation);
+			const url = `${getPrefix()}/api/content/home?${qs}`;
+			const early = await takeEarlyHome(url);
+			if (early) return early;
 			try {
-				const res = await fetch(`${getPrefix()}/api/content/home?${qs}`);
+				const res = await fetch(url);
 				return res.ok ? res.json() : null;
 			} catch {
 				return null;

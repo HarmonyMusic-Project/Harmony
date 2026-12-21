@@ -20,7 +20,7 @@ import AccountMenu from './AccountMenu';
 import SearchBox from './SearchBox';
 import SessionMenu from './SessionMenu';
 
-export default function Navbar({ searchInput, setSearchInput }: any) {
+export default function Navbar({ searchInput, setSearchInput, onSearch }: any) {
 	const isSidePanelClosed = useAtomValue(isSidePanelClosedAtom);
 	const setMediaControls = useSetAtom(mediaControlsAtom);
 	const setSidePanelClosed = (closed: boolean) =>
@@ -49,9 +49,9 @@ export default function Navbar({ searchInput, setSearchInput }: any) {
 					px='15px'
 					py='10px'
 					gap='10px'
-					zIndex={2}
+					position='relative'
+					isolation='isolate'
 					alignItems='center'
-					backdropFilter='blur(5px)'
 				>
 					<Flex gap='10px' cursor='pointer' onClick={handleLogoClick} alignItems='center'>
 						<Box pl='5px' minW='max-content'>
@@ -64,7 +64,7 @@ export default function Navbar({ searchInput, setSearchInput }: any) {
 						</Box>
 					</Flex>
 					<Spacer />
-					<SearchBox value={searchInput} onChange={setSearchInput} />
+					<SearchBox value={searchInput} onChange={setSearchInput} onSearch={onSearch} />
 
 					<SessionMenu />
 					<AccountMenu />

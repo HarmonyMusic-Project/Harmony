@@ -1,7 +1,7 @@
 'use client';
 
 import { Box, Center, Flex, Heading, Spacer } from '@chakra-ui/react';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { selectAtom } from 'jotai/utils';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
@@ -20,19 +20,27 @@ import { useNav } from '../../hooks/useNav';
 import { usePageUrlSync } from '../../hooks/usePageUrl';
 import { isLocalId } from '../../util/localFiles';
 import FullLogoIcon from '../icons/FullLogoIcon';
-import Controls from '../layout/Controls';
 import HomeShelves from '../layout/HomeShelves';
-import LeftMenu from '../layout/LeftMenu';
 import Navbar from '../layout/Navbar';
 import SearchView from '../layout/SearchView';
 import LocalFilesHost from '../general/LocalFilesHost';
 import PageTransition from '../general/PageTransition';
 import MiniPlayer from '../general/MiniPlayer';
-import VideoView from '../general/VideoView';
-import VisualizerView from '../general/VisualizerView';
 import PageView from '../pages/PageView';
+import { loadLater } from '../../util/loadLater';
+
+// Every look's drawing code comes with it, so it is fetched once the app is up.
+const [VisualizerView, preloadVisualizer] = loadLater(() => import('../general/VisualizerView'));
+
+// The player and what goes with it: nothing of it shows until there is a song, so it doesn't hold up the first screen.
+const [Controls, preloadControls] = loadLater(() => import('../layout/Controls'));
+const [LeftMenu, preloadLeftMenu] = loadLater(() => import('../layout/LeftMenu'));
+const [VideoView, preloadVideo] = loadLater(() => import('../general/VideoView'));
 
 const currentMediaIdAtom = selectAtom(currentMediaAtom, (media) => media?.id ?? null);
+
+const hasVideoFileAtom = atom((get) => !!(get(currentMediaAtom) as Song | null)?.video);
+const hasPlaylistAtom = atom((get) => Object.keys(get(currentPlaylistAtom)).length > 0);
 
 export default function IndexScreen() {
 	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
@@ -51,8 +59,20 @@ export default function IndexScreen() {
 	usePageUrlSync(!discordActivityStatus.isActivity);
 	const isSidePanelClosed = useAtomValue(isSidePanelClosedAtom);
 	const setMediaControls = useSetAtom(mediaControlsAtom);
-	const [currentPlaylist] = useAtom(currentPlaylistAtom);
-	const settledSearchInput = useDebounce(searchInput, 300);
+	const hasPlaylist = useAtomValue(hasPlaylistAtom);
+	useEffect(() => {
+		for (const preload of [preloadControls, preloadLeftMenu, preloadVideo, preloadVisualizer]) preload();
+	}, []);
+	// From the first song or queue on it stays, to animate its way out.
+	const hasPanel = hasMedia || hasPlaylist;
+	const [hadPanel, setHadPanel] = useState(false);
+	useEffect(() => {
+		if (hasPanel) setHadPanel(true);
+	}, [hasPanel]);
+	// What was asked for outright (Enter, or a suggestion picked), which is searched for at once.
+	const [wantedSearch, setWantedSearch] = useState('');
+	const pausedSearchInput = useDebounce(searchInput, 250);
+	const settledSearchInput = wantedSearch === searchInput ? searchInput : pausedSearchInput;
 	// Typing waits for a pause before searching; emptying the box (the X, or the logo) leaves the results at once,
 	// or they would flash up on the way to Home.
 	const debouncedSearchInput = searchInput ? settledSearchInput : '';
@@ -61,8 +81,8 @@ export default function IndexScreen() {
 	const videoMode = useAtomValue(videoModeAtom);
 	const visualizerMode = useAtomValue(visualizerModeAtom);
 	// A file from this device has a video only if it is a video file.
-	const currentVideo = useAtomValue(currentMediaAtom);
-	const showVideo = videoMode && hasMedia && (!isLocalId(currentMediaId) || !!(currentVideo as Song | null)?.video);
+	const hasVideoFile = useAtomValue(hasVideoFileAtom);
+	const showVideo = videoMode && hasMedia && (!isLocalId(currentMediaId) || hasVideoFile);
 	const showVisualizer = visualizerMode && hasMedia;
 	// Either one takes the place of the pages.
 	const coversPage = showVideo || showVisualizer;
@@ -108,7 +128,7 @@ export default function IndexScreen() {
 		if (debouncedSearchInput) clearPage();
 	}, [debouncedSearchInput]);
 
-	const isPageShown = isLg || (!hasMedia && Object.keys(currentPlaylist).length === 0) || isSidePanelClosed;
+	const isPageShown = isLg || (!hasMedia && !hasPlaylist) || isSidePanelClosed;
 
 	// Which view is showing, so moving between Home, search and pages animates (but typing more of a search doesn't).
 	const transitionKey = page ? `${page.kind}:${page.id}` : debouncedSearchInput ? 'search' : 'home';
@@ -116,7 +136,7 @@ export default function IndexScreen() {
 	return (
 		<Flex w='100%' h='100%' direction='column' overflow='hidden'>
 			<LocalFilesHost />
-			<Navbar searchInput={searchInput} setSearchInput={setSearchInput} />
+			<Navbar searchInput={searchInput} setSearchInput={setSearchInput} onSearch={setWantedSearch} />
 			{!discordActivityStatus.isOverlay && (
 				<Flex w='100%' h='100%' maxH='100%' overflow='hidden' position='relative'>
 					{/* While the queue covers it in a narrow window the page stays where it is, only out of sight, so it keeps
@@ -154,7 +174,7 @@ export default function IndexScreen() {
 						{/* Comes and goes the way the video does. */}
 						<AnimatePresence>{showVisualizer && <VisualizerView key='visualizer' />}</AnimatePresence>
 					</Box>
-					<LeftMenu />
+					{(hasPanel || hadPanel) && <LeftMenu />}
 				</Flex>
 			)}
 			<Spacer />

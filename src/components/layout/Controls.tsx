@@ -148,8 +148,13 @@ export default memo(function Controls() {
 		observer.observe(bar);
 		observerRef.current = observer;
 	}, []);
-	const isRoomy = barWidth >= 860;
-	const volumeWidth = barWidth >= 1040 ? '200px' : '110px';
+	// They have half the bar, less half of the play buttons in its middle and a gap to them. Full screen, repeat and
+	// close are always there; the others come and go.
+	const extraButtons = [true, true, true, like.available, hasVideo, mini.supported, canAutomix, canDownload].filter(Boolean).length;
+	// What is left is for the volume, with its button.
+	const extraRoom = barWidth / 2 - 110 - extraButtons * 45;
+	const isRoomy = extraRoom >= 110;
+	const volumeWidth = `${Math.min(200, Math.floor(extraRoom))}px`;
 	const isPhone = useBreakpointValue({ base: true, sm: false });
 	const isTight = useBreakpointValue({ base: false, sm: true, md: false });
 
@@ -346,9 +351,9 @@ export default memo(function Controls() {
 							p='10px'
 							pr={{ base: '20px', sm: '10px', xl: '20px' }}
 							gap={{ base: '20px', sm: '10px', md: '16px', xl: '20px' }}
-							zIndex={2}
+							position='relative'
+							isolation='isolate'
 							alignItems='center'
-							backdropFilter='blur(5px)'
 							direction={['column', 'row']}
 						>
 							<NowPlaying
@@ -365,6 +370,8 @@ export default memo(function Controls() {
 									w={{ base: '100%', sm: 'auto', md: '100%' }}
 									flexShrink={0}
 									position={{ base: 'relative', md: 'absolute' }}
+									// From the bar's own edge, not from inside its padding, which put the buttons off its middle.
+									left={{ md: 0 }}
 									// From 768px the row spans the whole bar to centre the buttons, so it must not swallow
 									// clicks meant for the song info (artist and album links) underneath it.
 									pointerEvents={{ base: 'auto', md: 'none' }}

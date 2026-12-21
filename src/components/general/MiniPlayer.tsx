@@ -1,7 +1,7 @@
 'use client';
 
 import { useAtomValue, useSetAtom } from 'jotai';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, memo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MdPause, MdPlayArrow, MdSkipNext, MdSkipPrevious } from 'react-icons/md';
 import VolumeIcon from './VolumeIcon';
@@ -245,7 +245,7 @@ function Title({ win, text }: Readonly<{ win: Window; text: string }>) {
  * is drawn here, in the app, into the window the browser opened, so it reads and changes the same state as the bar does.
  * Nothing is shown here itself.
  */
-export default function MiniPlayer() {
+export default memo(function MiniPlayer() {
 	const open = useAtomValue(miniPlayerAtom);
 	const win = open === 'native' ? null : open;
 	const setWin = useSetAtom(miniPlayerAtom);
@@ -295,4 +295,4 @@ export default function MiniPlayer() {
 	if (open === 'native') return <NativeSync />;
 	if (!win || !ready) return null;
 	return createPortal(<Content win={win} />, win.document.body);
-}
+});

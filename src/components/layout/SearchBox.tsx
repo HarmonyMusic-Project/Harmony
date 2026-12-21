@@ -22,7 +22,16 @@ type Entry = { text: string; history: boolean };
 const SHOWN = 8;
 
 /** The search box: below it, what was searched before (while it is empty) and what YouTube Music suggests as you type. */
-export default function SearchBox({ value, onChange }: Readonly<{ value: string; onChange: (value: string) => void }>) {
+export default function SearchBox({
+	value,
+	onChange,
+	onSearch
+}: Readonly<{
+	value: string;
+	onChange: (value: string) => void;
+	/** Enter, or a suggestion picked: this is what is wanted, with no waiting to see if there is more to come. */
+	onSearch: (value: string) => void;
+}>) {
 	const history = useSearchHistory();
 	const [focused, setFocused] = useState(false);
 	const [active, setActive] = useState(-1);
@@ -59,6 +68,7 @@ export default function SearchBox({ value, onChange }: Readonly<{ value: string;
 
 	const choose = (text: string) => {
 		onChange(text);
+		onSearch(text);
 		rememberSearch(text);
 		setFocused(false);
 		input.current?.blur();
@@ -89,6 +99,7 @@ export default function SearchBox({ value, onChange }: Readonly<{ value: string;
 					focusBorderColor='#FFFFFF30'
 					placeholder='Search anything...'
 					pr='40px'
+					textOverflow='ellipsis'
 					autoComplete='off'
 					role='combobox'
 					aria-expanded={open}
@@ -119,6 +130,7 @@ export default function SearchBox({ value, onChange }: Readonly<{ value: string;
 							const entry = entries[active];
 							if (entry) choose(entry.text);
 							else if (typed) {
+								onSearch(value);
 								rememberSearch(typed);
 								setFocused(false);
 								input.current?.blur();

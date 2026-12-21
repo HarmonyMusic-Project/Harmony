@@ -7,6 +7,7 @@ import { useNav } from '../../hooks/useNav';
 import { api } from '../../util/api';
 import type { Link } from '../../types/pages';
 import { isLocalId } from '../../util/localFiles';
+import { warmPage } from '../../util/warmPage';
 
 /** Where a link goes, from the id YouTube gave it: channels are artists, MPRE… are albums. */
 const isAlbumId = (id: string) => id.startsWith('MPRE');
@@ -31,6 +32,7 @@ export function EntityLink({ id, children }: Readonly<{ id: string; children: Re
 				e.stopPropagation();
 				open();
 			}}
+			{...warmPage(isAlbumId(id) ? 'album' : 'artist', id)}
 			onKeyDown={(e) => {
 				if (e.key === 'Enter') {
 					e.stopPropagation();

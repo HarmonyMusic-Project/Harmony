@@ -23,7 +23,15 @@ export default function ShelfSection({ shelf }: Readonly<{ shelf: Shelf }>) {
 	const songs = isSongShelf(shelf);
 
 	return (
-		<Box as='section' flexShrink={0}>
+		<Box
+			as='section'
+			flexShrink={0}
+			// A shelf out of view isn't laid out or painted. That also cuts off what reaches past its edges, so the cards'
+			// hover backgrounds, which do by 10px, get that much room inside it.
+			mx='-10px'
+			px='10px'
+			sx={{ contentVisibility: 'auto', containIntrinsicSize: songs ? 'auto 270px' : 'auto 310px' }}
+		>
 			<Flex align='flex-end' justify='space-between' gap='12px' mb='10px'>
 				<Box minW={0}>
 					{shelf.subtitle && (
