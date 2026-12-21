@@ -3,6 +3,7 @@
 import { Box, Button, Flex, Heading, IconButton, Text } from '@chakra-ui/react';
 import { useEffect, useState } from 'react';
 import { MdClose, MdFolderOpen, MdPlayArrow } from 'react-icons/md';
+import { playReveal, pressable } from '../../../util/motion';
 import { useLocalFiles } from '../../../hooks/useLocalFiles';
 import { useScrollFade } from '../../../hooks/useScrollFade';
 import { type Recent, forgetRecent, listRecents, onRecentsChanged } from '../../../util/localLibrary';
@@ -30,6 +31,7 @@ function RecentCard({ recent, onOpen }: Readonly<{ recent: Recent; onOpen: () =>
 			borderRadius='12px'
 			outline='none'
 			transition='background 0.2s'
+			sx={pressable}
 			_hover={{ bg: '#FFFFFF14' }}
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			onClick={onOpen}
@@ -53,6 +55,7 @@ function RecentCard({ recent, onOpen }: Readonly<{ recent: Recent; onOpen: () =>
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}
 					transition='opacity 0.2s'
+					sx={playReveal}
 				>
 					<MdPlayArrow fontSize='44px' />
 				</Flex>

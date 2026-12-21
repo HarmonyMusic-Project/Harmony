@@ -258,9 +258,9 @@ export class MixOutput {
 	}
 }
 
-/** How far a song's bass is taken down, in dB, at a point (0 to 1) of an overlap: kept for the first half, then swapped. */
+/** How far a song's bass is taken down, in dB, at a point (0 to 1) of an overlap: swapped a third of the way in, as the next song comes up to full. */
 export function bassFor(side: 'out' | 'in', progress: number) {
-	const swap = clamp((progress - 0.42) / 0.22, 0, 1);
+	const swap = clamp((progress - 0.28) / 0.2, 0, 1);
 	// Smoothstep: the swap is quick in the middle and has no corners.
 	const eased = swap * swap * (3 - 2 * swap);
 	const CUT = -26;

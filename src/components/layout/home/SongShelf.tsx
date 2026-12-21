@@ -9,6 +9,7 @@ import { LinkedText } from '../../pages/EntityLinks';
 import QueueAddButton from '../../general/content/QueueAddButton';
 import SoundWave, { coverTreatment } from '../../general/content/SoundWave';
 import { useSongMenu } from '../../../hooks/useSongMenu';
+import { playReveal } from '../../../util/motion';
 import { shelfSong } from '../../../util/shelfSong';
 import { hiddenScrollbar } from './ShelfCard';
 
@@ -76,6 +77,7 @@ export const SongRow = memo(function SongRow({ item }: Readonly<{ item: ShelfIte
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}
 					transition='opacity 0.2s'
+					sx={playReveal}
 				>
 					{busy ? <Spinner size='sm' /> : isNowPlaying ? <SoundWave height={16} /> : <MdPlayArrow fontSize='26px' />}
 				</Center>

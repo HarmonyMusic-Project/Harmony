@@ -20,7 +20,7 @@ export default function Feed({ items }: { items: Media[] }) {
 			zIndex={1}
 		>
 			{items.map((item, i) => (
-				<Arrive key={item.id} delay={i * 0.02}>
+				<Arrive key={item.id} delay={Math.min(i, 12) * 0.02}>
 					<MediaCard
 						id={item.id}
 						type={item.type as any}

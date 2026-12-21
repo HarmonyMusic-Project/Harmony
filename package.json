@@ -28,7 +28,7 @@
     "@mediabunny/mp3-encoder": "^1.66.8",
     "bufferutil": "^4.1.0",
     "colorthief": "2.6.0",
-    "framer-motion": "11.0.10",
+    "framer-motion": "11.18.2",
     "jotai": "^2.16.1",
     "mediabunny": "^1.66.8",
     "million": "2.6.4",

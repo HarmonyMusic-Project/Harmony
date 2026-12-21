@@ -11,10 +11,12 @@ import { useScrollFade } from '../../hooks/useScrollFade';
 import { useShelfAction } from '../../hooks/useShelfAction';
 import { useEntityMenu } from '../../hooks/useEntityMenu';
 import { useSongMenu } from '../../hooks/useSongMenu';
+import { playReveal } from '../../util/motion';
 import { shelfSong } from '../../util/shelfSong';
 import QueueAddButton from '../general/content/QueueAddButton';
 import { type SearchFilter, type SearchItem, type SearchPage, api, getImageUrl, sizedImage } from '../../util/api';
 import { trackToMedia } from '../../util/trackToMedia';
+import { keepLatest } from '../../util/keepLatest';
 import { warmItem } from '../../util/warmPage';
 import Image from '../general/FadeImage';
 import SoundWave, { coverTreatment } from '../general/content/SoundWave';
@@ -33,6 +35,7 @@ const FILTERS: { label: string; filter: SearchFilter | null }[] = [
 
 // Survives switching between chips and views, so going back to a search is instant.
 const memory = new Map<string, SearchPage>();
+const SEARCHES_KEPT = 30;
 
 const asButton = (run: () => void) => ({
 	role: 'group' as const,
@@ -109,6 +112,7 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 						_groupHover={{ opacity: 1 }}
 						_groupFocusVisible={{ opacity: 1 }}
 						transition='opacity 0.2s'
+						sx={playReveal}
 					>
 						{busy ? <Spinner size='sm' /> : isNowPlaying ? <SoundWave /> : <MdPlayArrow fontSize='30px' />}
 					</Center>
@@ -331,7 +335,7 @@ export default memo(function SearchView({ query }: Readonly<{ query: string }>) 
 		api.content.searchPage(query, filter ?? undefined).then((data) => {
 			if (cancelled) return;
 			if (!data) return setStatus('error');
-			memory.set(key, data);
+			keepLatest(memory, key, data, SEARCHES_KEPT);
 			setPage(data);
 			setStatus('ready');
 		});

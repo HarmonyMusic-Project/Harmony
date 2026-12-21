@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ArtistPageData, CollectionPageData, PageKind, PageRef } from '../types/pages';
 import { api } from '../util/api';
+import { keepLatest } from '../util/keepLatest';
 
 type PageData = ArtistPageData | CollectionPageData;
 type State = { data: PageData | null; loading: boolean; error: boolean };
@@ -8,6 +9,7 @@ type State = { data: PageData | null; loading: boolean; error: boolean };
 // Pages the person has already opened, so Back (and re-opening) is instant. Refreshed in the
 // background when stale.
 const cache = new Map<string, { data: PageData; at: number }>();
+const PAGES_KEPT = 30;
 const STALE_AFTER_MS = 5 * 60 * 1000;
 
 const keyOf = (ref: PageRef) => `${ref.kind}:${ref.id}`;
@@ -22,7 +24,7 @@ const load = (ref: PageRef) => {
 	if (!request) {
 		request = fetchPage(ref)
 			.then((data) => {
-				if (data) cache.set(key, { data, at: Date.now() });
+				if (data) keepLatest(cache, key, { data, at: Date.now() }, PAGES_KEPT);
 				return data;
 			})
 			.finally(() => pending.delete(key));

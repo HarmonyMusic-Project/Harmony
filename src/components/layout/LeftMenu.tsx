@@ -15,17 +15,20 @@ import {
 	Text,
 	useBreakpointValue
 } from '@chakra-ui/react';
-import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, useTransform } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { atom, useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { type ReactNode, type RefObject, memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MdContentCopy } from 'react-icons/md';
+import { EASE_OUT } from '../../util/motion';
 import { useFollowPlaying } from '../../hooks/useFollowPlaying';
+import { useNearView } from '../../hooks/useNearView';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import type { Media } from '../../types/content/Media';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
-import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
+import { handoverAtom, shownSongAtom } from '../../atoms/ShownSongAtom';
+import { LyricsClock, useLyricsClock, useSongSeconds } from '../../hooks/useShownSong';
 import { sidebarTabAtom } from '../../atoms/SidebarTabAtom';
 import { defaultMediaControls, isPlayingAtom, isSidePanelClosedAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { upNextAtom } from '../../atoms/UpNextAtom';
@@ -36,6 +39,7 @@ import { type SyncedLyric, lineAt, parseSyncedLyrics } from '../../util/syncedLy
 import { type LyricsResult, loadLyrics } from '../../util/lyricsLoader';
 import { lyricsQuery, prefetchedLyrics } from '../../util/lyricsPrefetch';
 import SungWords from './SungWords';
+import LyricsSwap from '../lyrics/LyricsSwap';
 import LyricStylePicker from '../lyrics/LyricStylePicker';
 import StageLyrics from '../lyrics/StageLyrics';
 import { lyricsAlignAtom, lyricsHighlightAtom, lyricsSizeAtom, lyricsStyleAtom } from '../../atoms/LyricsStyleAtom';
@@ -282,6 +286,9 @@ function useRowDrag(ids: string[], onDrop: (drop: Drop) => void, boundary = Numb
 	return { drag, grip, register, rows };
 }
 
+/** A queue row's height: a 60px cover with 6px above and below it. */
+const ROW_HEIGHT = '72px';
+
 /** One row of a list the host can rearrange: drag it anywhere, and a bar shows where it would land. */
 const QueueRow = memo(function QueueRow({
 	media,
@@ -310,12 +317,22 @@ const QueueRow = memo(function QueueRow({
 }>) {
 	// Read once, when the row is first drawn.
 	const [arrived] = useState(() => justMoved(media.id));
+	const box = useRef<HTMLDivElement | null>(null);
+	// Only its place is kept until it comes near: a queue can be hundreds of songs long. The one playing is there at once, and
+	// so is one that has just moved, to slide to where it goes.
+	const near = useNearView(box, '[role=tabpanel]', arrived || !!playingRow);
+	// Rows built while scrolling are just there; the arrival is for the ones the list opens with.
+	const [openedAt] = useState(() => Date.now());
+	// Decided once, as it is built: changing it later would build the row again.
+	const arrives = useRef<boolean>();
+	if (near) arrives.current ??= !arrived && Date.now() - openedAt < 600;
 	return (
 		<Box
 			{...grip}
 			data-queue-row
 			ref={(el: HTMLDivElement | null) => {
 				register(el);
+				box.current = el;
 				if (playingRow) (playingRow as { current: HTMLDivElement | null }).current = el;
 			}}
 			position='relative'
@@ -332,7 +349,9 @@ const QueueRow = memo(function QueueRow({
 			}
 			borderRadius='10px'
 		>
-			{arrived ? (
+			{!near ? (
+				<Box h={ROW_HEIGHT} />
+			) : !arrives.current ? (
 				<ContentItem item={media} onRemove={onRemove} plainLinks />
 			) : (
 				// One after another, but only so far: row 100 shouldn't turn up two seconds late.
@@ -553,6 +572,7 @@ function Lyric({ l, timestamp, scale = 1 }: Readonly<{ l: string; timestamp?: nu
 	return (
 		<Flex
 			as={motion.div}
+			data-lyric-line
 			initial={{
 				backgroundColor: '#FFFFFF00'
 			}}
@@ -583,6 +603,11 @@ function Lyric({ l, timestamp, scale = 1 }: Readonly<{ l: string; timestamp?: nu
 // The soft highlight that travels along the line being sung (same look as before: a faint, feathered bar).
 const SWEEP_BAND = 'linear-gradient(90deg, #FFFFFF00 0%, #FFFFFF40 45%, #FFFFFF30 50%, #FFFFFF00 100%)';
 
+// The band is 6% of the line wide; sliding it by a percentage of its own width puts its centre at `progress` (0 to 1).
+const sweepAt = (progress: number) => `translateX(${progress * 1666.67 - 50}%)`;
+/** How far it may be from the song before it is put back in step (ms). */
+const SWEEP_DRIFT = 120;
+
 const isBlankText = (text: string) =>
 	text === undefined ||
 	text === null ||
@@ -604,7 +629,6 @@ const LyricLine = memo(function LyricLine({
 	timestamp,
 	state,
 	isHost,
-	sweepX,
 	setRef,
 	onSeek,
  delay,
@@ -624,7 +648,6 @@ const LyricLine = memo(function LyricLine({
 	timestamp: number;
 	state: LyricState;
 	isHost: boolean;
-	sweepX: MotionValue<string>;
 	setRef: (index: number, element: HTMLDivElement | null) => void;
 	onSeek: (timestamp: number) => void;
 }>) {
@@ -644,10 +667,12 @@ const LyricLine = memo(function LyricLine({
 				scaleY: isActive ? 1.06 : 1,
 				color: isActive ? '#FFFFFF' : isPast ? '#CCCCCC' : '#979797'
 			}}
-			transition={{ duration: 0.3, ease: 'easeOut' }}
+			transition={{ duration: 0.4, ease: EASE_OUT }}
 			style={{ transformOrigin: 'left center', width: '100%' }}
 		>
 			<Box
+				data-lyric-line
+				data-now={isActive || undefined}
 				position='relative'
 				py='8px'
 				px='5px'
@@ -686,14 +711,14 @@ const LyricLine = memo(function LyricLine({
 				{/* The sweep across the line being sung; only the active line has one. */}
 				{isActive && !words && (
 					<Box
-						as={motion.div}
+						data-sweep
 						position='absolute'
 						top='0'
 						left='0'
 						h='100%'
 						w='6%'
 						zIndex={1}
-						style={{ x: sweepX, background: SWEEP_BAND, willChange: 'transform' }}
+						style={{ transform: sweepAt(0), background: SWEEP_BAND, willChange: 'transform' }}
 					/>
 				)}
 			</Box>
@@ -711,19 +736,20 @@ const LIFT_PER_PX = LINE_LIFT / (400 - NO_LIFT_HEIGHT);
 const SyncedLyrics = memo(function SyncedLyrics({
 	lyrics,
  currentMedia,
+ isHost,
  scale = 1
-}: Readonly<{ lyrics: SyncedLyric[]; currentMedia: any; scale?: number }>) {
+}: Readonly<{ lyrics: SyncedLyric[]; currentMedia: any; isHost: boolean; scale?: number }>) {
 	const store = useStore();
+	const clock = useLyricsClock();
 	// Only which line, not the time: the list is drawn again when it changes, not on every tick.
 	// Worked out from the first render: starting at the first line and finding the right one a beat later made the box
 	// slide from the top to it every time the tab was opened.
-	const lineAtom = useMemo(() => atom((get) => lineAt(lyrics, get(currentSecondsAtom))), [lyrics]);
+	const lineAtom = useMemo(() => atom((get) => lineAt(lyrics, get(clock))), [lyrics, clock]);
 	const currentLineIndex = useAtomValue(lineAtom);
 	// Where it was opened: the lines arrive outwards from there, and stay as they were while the song plays.
 	const [openedAt] = useState(() => Math.max(0, currentLineIndex));
 	const containerRef = useRef<HTMLDivElement>(null);
 	const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
-	const [isHost] = useAtom(isHostAtom);
 	const highlight = useAtomValue(lyricsHighlightAtom);
 
 	const handleLyricClick = useCallback(
@@ -797,7 +823,7 @@ const SyncedLyrics = memo(function SyncedLyrics({
 		if (firstLyrics.current === lyrics) return;
 		firstLyrics.current = lyrics;
 		const container = containerRef.current;
-		const line = lineRefs.current[lineAt(lyrics, store.get(currentSecondsAtom))];
+		const line = lineRefs.current[lineAt(lyrics, store.get(clock))];
 		if (!container || !line || container.clientHeight === 0) return;
 		cancelAnimationFrame(glide.current);
 		container.scrollTop = lineScrollTop(container, line);
@@ -822,10 +848,6 @@ const SyncedLyrics = memo(function SyncedLyrics({
 		return () => observer.disconnect();
 	}, []);
 
-	const progressValue = useMotionValue(0);
-	// The band is 6% of the line wide; sliding it by a percentage of its own width puts its centre at `p`.
-	const sweepX = useTransform(progressValue, (p) => `${p * 1666.67 - 50}%`);
-
 	const isPlaying = useAtomValue(isPlayingAtom);
 
 	useEffect(() => {
@@ -835,30 +857,34 @@ const SyncedLyrics = memo(function SyncedLyrics({
 
 		const totalDuration =
 			(activeLyric.nextTimestamp ?? currentMedia?.duration ?? activeLyric.timestamp + 2) - activeLyric.timestamp;
-		let controls: ReturnType<typeof animate> | undefined;
-		// Put back in step with the song each time the player says where it is.
+		const band = lineRefs.current[currentLineIndex]?.querySelector('[data-sweep]');
+		if (!band) return;
+		// The browser's own animation, which runs without the page: a scripted one set a style on every frame.
+		const length = Math.max(1, totalDuration * 1000);
+		const sweep = band.animate([{ transform: sweepAt(0) }, { transform: sweepAt(1) }], {
+			duration: length,
+			fill: 'both',
+			// 30 steps a second: a couple of pixels each, on a band that is all soft edge. Smooth, it had the whole window drawn
+			// again for every frame of the screen, which was over half of what the lyrics cost the graphics card.
+			easing: `steps(${Math.max(1, Math.ceil(length / 33))})`
+		});
+		sweep.pause();
+		// Kept in step with the song each time the player says where it is.
 		const follow = () => {
-			controls?.stop();
-			controls = undefined;
-			const elapsed = Math.max(0, store.get(currentSecondsAtom) - activeLyric.timestamp);
-			const remainingDuration = Math.max(totalDuration - elapsed, 0);
-
-			progressValue.set(Math.max(0, Math.min(1, elapsed / totalDuration)));
-
-			if (isPlaying && remainingDuration > 0) {
-				controls = animate(progressValue, 1, {
-					duration: remainingDuration,
-					ease: 'linear'
-				});
-			}
+			const elapsed = Math.min(length, Math.max(0, (store.get(clock) - activeLyric.timestamp) * 1000));
+			const runs = isPlaying && elapsed < length;
+			if (runs && sweep.playState === 'running' && Math.abs(Number(sweep.currentTime) - elapsed) < SWEEP_DRIFT) return;
+			sweep.currentTime = elapsed;
+			if (runs) sweep.play();
+			else sweep.pause();
 		};
 		follow();
-		const unsubscribe = store.sub(currentSecondsAtom, follow);
+		const unsubscribe = store.sub(clock, follow);
 		return () => {
 			unsubscribe();
-			controls?.stop();
+			sweep.cancel();
 		};
-	}, [store, currentLineIndex, isPlaying, lyrics, currentMedia]);
+	}, [store, clock, currentLineIndex, isPlaying, lyrics, currentMedia]);
 
 	return (
 		<Flex
@@ -890,7 +916,6 @@ const SyncedLyrics = memo(function SyncedLyrics({
 					timestamp={lyric.timestamp}
 					state={lineState(index, currentLineIndex)}
 					isHost={isHost}
-					sweepX={sweepX}
 					setRef={setLineRef}
 					onSeek={handleLyricClick}
 					delay={Math.min(Math.abs(index - openedAt), 10) * 0.025}
@@ -986,8 +1011,16 @@ export const Lyrics = memo(function Lyrics({
 	const listScale = size * (large ? Math.max(room, 1) : 1);
 	// What has been found, and for which song: the last song's lyrics are never shown as this one's.
 	const [loaded, setLoaded] = useState<{ id: string; result: LyricsResult | null; done: boolean } | null>(null);
-	const [currentMedia] = useAtom(currentMediaAtom);
-	const isHost = useAtomValue(isHostAtom);
+	// The song these are the lyrics of: through a mix, the one going until the coming one takes over.
+	const playing = useAtomValue(currentMediaAtom);
+	const shownSong = useAtomValue(shownSongAtom);
+	const currentMedia = shownSong?.id === mediaId ? shownSong : playing;
+	const clock = useSongSeconds(mediaId);
+	const mixed = useAtomValue(handoverAtom)?.to === mediaId;
+	// What is there when the lyrics are first shown is simply there.
+	const [opened, setOpened] = useState(false);
+	useEffect(() => setOpened(true), []);
+	const isHost = useAtomValue(isHostAtom) && playing?.id === mediaId;
 	const shown = useRef<{ id: string; result: LyricsResult | null; done: boolean } | null>(null);
 
 	// The length picks which version of the lyrics to use; it can arrive a moment after the song does.
@@ -1055,7 +1088,7 @@ export const Lyrics = memo(function Lyrics({
 		key = style;
 		body =
 			style === 'list' ? (
-				<SyncedLyrics key={mediaId} lyrics={syncedLyrics} currentMedia={currentMedia} scale={listScale} />
+				<SyncedLyrics key={mediaId} lyrics={syncedLyrics} currentMedia={currentMedia} isHost={isHost} scale={listScale} />
 			) : (
 				<StageLyrics
 					lyrics={syncedLyrics}
@@ -1094,7 +1127,7 @@ export const Lyrics = memo(function Lyrics({
 					<Lyric
 						key={i + '-' + l}
 						l={l}
-						timestamp={currentMedia?.duration ? (i / lines.length) * currentMedia.duration : undefined}
+						timestamp={isHost && currentMedia?.duration ? (i / lines.length) * currentMedia.duration : undefined}
 						scale={listScale}
 					/>
 				))}
@@ -1107,16 +1140,12 @@ export const Lyrics = memo(function Lyrics({
 			{/* Always there, so the lyrics arriving don't push anything down. */}
 			{picker && <LyricStylePicker timed={timed || isLoading} inFullscreen={large} ready={!isLoading && found} />}
 			<Box flex='1' minH={0} position='relative'>
-				<AnimatePresence mode='wait' initial={false}>
-					<motion.div
-						key={key}
-						initial={{ opacity: 0 }}
-						animate={{ opacity: 1, transition: { duration: 0.2, ease: 'easeOut' } }}
-						exit={{ opacity: 0, transition: { duration: 0.14, ease: 'easeIn' } }}
-						style={{ position: 'absolute', inset: 0 }}
-					>
-						{body}
-					</motion.div>
+				{/* In a mix the two songs' lines pass each other; otherwise one goes before the next comes. */}
+				<AnimatePresence mode={mixed ? 'sync' : 'wait'} initial={false}>
+					{/* By song too, so one song's lyrics give way to the next's rather than changing under the reader. */}
+					<LyricsSwap key={`${mediaId}-${key}`} songId={mediaId} arrives={opened}>
+						<LyricsClock.Provider value={clock}>{body}</LyricsClock.Provider>
+					</LyricsSwap>
 				</AnimatePresence>
 			</Box>
 		</Flex>
@@ -1190,6 +1219,7 @@ export default memo(function LeftMenu() {
 	// Top edge only fades once scrolled, so the "Now playing" row isn't dimmed at rest.
 	const playlistFade = useScrollFade({ axis: 'y', fade: 36 });
 	const [currentMedia] = useAtom(currentMediaAtom);
+	const lyricsSong = useAtomValue(shownSongAtom) ?? currentMedia;
 	const [currentPlaylist] = useAtom(currentPlaylistAtom);
 	const isSidePanelClosed = useAtomValue(isSidePanelClosedAtom);
 	const setMediaControls = useSetAtom(mediaControlsAtom);
@@ -1206,9 +1236,9 @@ export default memo(function LeftMenu() {
 					h='100%'
 					w={{ base: '100%', lg: '420px', xl: '500px' }}
 					minW={{ base: '100%', lg: '420px', xl: '500px' }}
-					initial={{ x: 10, opacity: 0 }}
-					animate={{ x: 0, opacity: 1 }}
-					exit={{ x: 10, opacity: 0 }}
+					initial={{ x: 32, opacity: 0 }}
+					animate={{ x: 0, opacity: 1, transition: { duration: 0.36, ease: EASE_OUT } }}
+					exit={{ x: 24, opacity: 0, transition: { duration: 0.16, ease: 'easeIn' } }}
 				>
 					<Tabs
 						isManual
@@ -1265,12 +1295,12 @@ export default memo(function LeftMenu() {
 								</Flex>
 							</TabPanel>
 							<TabPanel h='100%' w='100%' pr='0' py='0'>
-								{currentMedia ? (
+								{currentMedia && lyricsSong ? (
 									<Lyrics
-										mediaId={currentMedia.id}
-										mediaName={currentMedia.name}
-										mediaArtist={currentMedia.artist.name}
-										mediaAlbum={currentMedia.album?.name}
+										mediaId={lyricsSong.id}
+										mediaName={lyricsSong.name}
+										mediaArtist={lyricsSong.artist.name}
+										mediaAlbum={lyricsSong.album?.name}
 									/>
 								) : (
 									<Text>Select a song to view lyrics.</Text>

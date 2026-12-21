@@ -7,7 +7,10 @@ import { useNav } from '../../hooks/useNav';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { copyText } from '../../util/sessionLink';
 import { entityTracks, entityUrl } from '../../util/entityTracks';
+import { useLingering } from '../../hooks/useLingering';
+import { MENU_LEAVE_MS, contextMenuMotion } from '../../util/motion';
 import { isHostAtom } from './AppFlow';
+import Freeze from './Freeze';
 import { menuSurface } from '../../util/surface';
 
 const item = { bg: 'transparent', _hover: { bg: '#FFFFFF14' }, _focus: { bg: '#FFFFFF14' } } as const;
@@ -15,14 +18,16 @@ const item = { bg: 'transparent', _hover: { bg: '#FFFFFF14' }, _focus: { bg: '#F
 /** The menu of an album, playlist or artist: open it, play or shuffle it, queue it, copy its link. */
 export default function EntityContextMenu() {
 	const [open, setOpen] = useAtom(entityMenuAtom);
+	// What it was opened on stays a moment after closing, for the menu to fade out with.
+	const shown = useLingering(open, MENU_LEAVE_MS + 30);
 	const isHost = useAtomValue(isHostAtom);
 	const { playMedia, addMedia } = useQueueActions();
 	const { openAlbum, openArtist, openPlaylist } = useNav();
 	// Shown in the menu, which stays open, when the songs of what it was opened on can't be loaded.
 	const [problem, setProblem] = useState(false);
 
-	if (!open) return null;
-	const { x, y, ...entity } = open;
+	if (!shown) return null;
+	const { x, y, ...entity } = shown;
 	const close = () => setOpen(null);
 
 	const withTracks = async (use: (songs: Awaited<ReturnType<typeof entityTracks>>) => void) => {
@@ -40,10 +45,11 @@ export default function EntityContextMenu() {
 		entity.type === 'ARTIST' ? openArtist(entity.id) : entity.type === 'ALBUM' ? openAlbum(entity.id) : openPlaylist(entity.id);
 
 	return (
-		<Menu key={`${x}-${y}-${entity.id}`} isOpen onClose={close} placement='bottom-start' strategy='fixed' isLazy>
+		<Menu key={`${x}-${y}-${entity.id}`} isOpen={!!open} onClose={close} placement='bottom-start' strategy='fixed' isLazy>
 			<MenuButton as={Box} position='fixed' left={`${x}px`} top={`${y}px`} w='1px' h='1px' pointerEvents='none' aria-hidden />
 			<Portal>
-				<MenuList {...menuSurface} minW='220px' zIndex={30}>
+				<MenuList {...menuSurface} motionProps={contextMenuMotion} minW='220px' zIndex={30} pointerEvents={open ? undefined : 'none'}>
+				<Freeze frozen={!open}>
 					<MenuItem {...item} icon={<MdOpenInNew fontSize='20px' />} onClick={openIt}>
 						Open {entity.type === 'ARTIST' ? 'artist' : entity.type === 'ALBUM' ? 'album' : 'playlist'}
 					</MenuItem>
@@ -82,6 +88,7 @@ export default function EntityContextMenu() {
 					<MenuItem {...item} icon={<MdContentCopy fontSize='18px' />} onClick={() => void copyText(entityUrl(entity))}>
 						Copy link
 					</MenuItem>
+				</Freeze>
 				</MenuList>
 			</Portal>
 		</Menu>

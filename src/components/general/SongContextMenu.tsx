@@ -29,7 +29,10 @@ import { useQueueActions } from '../../hooks/useQueueActions';
 import { isDiscord } from '../../util/discord';
 import { isLocalId } from '../../util/localFiles';
 import { copyText } from '../../util/sessionLink';
+import { useLingering } from '../../hooks/useLingering';
+import { MENU_LEAVE_MS, contextMenuMotion } from '../../util/motion';
 import { isHostAtom } from './AppFlow';
+import Freeze from './Freeze';
 import { menuSurface } from '../../util/surface';
 
 const item = { bg: 'transparent', _hover: { bg: '#FFFFFF14' }, _focus: { bg: '#FFFFFF14' } } as const;
@@ -37,6 +40,8 @@ const item = { bg: 'transparent', _hover: { bg: '#FFFFFF14' }, _focus: { bg: '#F
 /** One menu for every song in the app, opened where it was asked for (see useSongMenu). */
 export default function SongContextMenu() {
 	const [open, setOpen] = useAtom(songMenuAtom);
+	// What it was opened on stays a moment after closing, for the menu to fade out with.
+	const shown = useLingering(open, MENU_LEAVE_MS + 30);
 	const queue = useAtomValue(currentPlaylistAtom);
 	const currentId = useAtomValue(currentMediaAtom)?.id;
 	const isHost = useAtomValue(isHostAtom);
@@ -48,10 +53,10 @@ export default function SongContextMenu() {
 	const setSaving = useSetAtom(saveToPlaylistAtom);
 	const setDownloading = useSetAtom(downloadAtom);
 	// The account's like of this song, once the menu is open for one (nothing is asked while it is closed).
-	const like = useSongRating(open?.media.id);
+	const like = useSongRating(shown?.media.id);
 
-	if (!open) return null;
-	const { media, x, y, entry } = open;
+	if (!shown) return null;
+	const { media, x, y, entry } = shown;
 	const ids = Object.keys(queue);
 	const index = ids.indexOf(media.id);
 	const queued = index >= 0;
@@ -67,10 +72,11 @@ export default function SongContextMenu() {
 
 	return (
 		// Remounted for each place it opens at, so it is positioned afresh.
-		<Menu key={`${x}-${y}-${media.id}`} isOpen onClose={close} placement='bottom-start' strategy='fixed' isLazy>
+		<Menu key={`${x}-${y}-${media.id}`} isOpen={!!open} onClose={close} placement='bottom-start' strategy='fixed' isLazy>
 			<MenuButton as={Box} position='fixed' left={`${x}px`} top={`${y}px`} w='1px' h='1px' pointerEvents='none' aria-hidden />
 			<Portal>
-				<MenuList {...menuSurface} minW='220px' zIndex={30}>
+				<MenuList {...menuSurface} motionProps={contextMenuMotion} minW='220px' zIndex={30} pointerEvents={open ? undefined : 'none'}>
+				<Freeze frozen={!open}>
 					{isHost ? (
 						<>
 							<MenuItem
@@ -169,6 +175,7 @@ export default function SongContextMenu() {
 							)}
 						</>
 					)}
+				</Freeze>
 				</MenuList>
 			</Portal>
 		</Menu>

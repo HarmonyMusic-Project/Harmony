@@ -4,7 +4,7 @@ import { Box, Flex, Text } from '@chakra-ui/react';
 import { keyframes } from '@emotion/react';
 import { atom, useAtomValue } from 'jotai';
 import { type RefObject, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
+import { useLyricsClock } from '../../hooks/useShownSong';
 import { isPlayingAtom } from '../../atoms/MediaControlAtom';
 import type { LyricAlign, LyricStyle } from '../../atoms/LyricsStyleAtom';
 import { type SyncedLyric, lineAfter, lineAt, wordsOf } from '../../util/syncedLyrics';
@@ -101,6 +101,8 @@ const StageLine = memo(function StageLine({
 	return (
 		<Box
 			ref={ref}
+			data-lyric-line
+			data-now={current || undefined}
 			flexShrink={0}
 			w='100%'
 			cursor={isHost ? 'pointer' : 'default'}
@@ -166,9 +168,10 @@ export default memo(function StageLyrics({
 	alignTo?: RefObject<HTMLElement | null>;
 	onSeek: (seconds: number) => void;
 }>) {
+	const clock = useLyricsClock();
 	// Only which line, not the time: the lines are drawn again when it changes, not on every tick.
-	const lineAtom = useMemo(() => atom((get) => lineAt(lyrics, get(currentSecondsAtom))), [lyrics]);
-	const nextAtom = useMemo(() => atom((get) => lineAfter(lyrics, get(currentSecondsAtom))), [lyrics]);
+	const lineAtom = useMemo(() => atom((get) => lineAt(lyrics, get(clock))), [lyrics, clock]);
+	const nextAtom = useMemo(() => atom((get) => lineAfter(lyrics, get(clock))), [lyrics, clock]);
 	const sung = useAtomValue(lineAtom);
 	const next = useAtomValue(nextAtom);
 	const isPlaying = useAtomValue(isPlayingAtom);
