@@ -10,11 +10,12 @@ import {
 	SliderThumb,
 	SliderTrack,
 	Spinner,
-	Text
+	Text,
+	useBreakpointValue
 } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom, useAtomValue } from 'jotai';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
 	MdFullscreen,
 	MdFullscreenExit,
@@ -85,12 +86,23 @@ function Progress({ duration }: Readonly<{ duration: number }>) {
 	);
 }
 
+/** How long the volume bar takes to slide out of the speaker, or back into it. */
+const SLIDE = '0.22s cubic-bezier(0.2, 0.8, 0.2, 1)';
+
 /**
- * The volume, beside the play buttons: a click on the speaker mutes, and the bar beside it sets how loud. Each
- * listener's own volume, so it works in a session too. A phone only has room for the speaker.
+ * The volume, at the right end under the song's bar: a click on the speaker slides a bar for it out to the left, and it
+ * goes back once the pointer leaves (or a press lands elsewhere, or Escape). With the bar out, the speaker mutes. The
+ * wheel over it turns the volume up or down. A phone has no room for the bar, so there the speaker only mutes. Each
+ * listener's own volume, so it works in a session too.
  */
 function Volume() {
 	const [controls, setControls] = useAtom(mediaControlsAtom);
+	const roomy = useBreakpointValue({ base: false, sm: true }) ?? false;
+	const [open, setOpen] = useState(false);
+	const area = useRef<HTMLDivElement>(null);
+	const hovering = useRef(false);
+	const dragging = useRef(false);
+	const closing = useRef<number | undefined>(undefined);
 
 	const muted = !!controls?.isMuted;
 	const volume = controls?.volume ?? defaultMediaControls.volume;
@@ -102,30 +114,135 @@ function Volume() {
 	const toggleMute = () =>
 		setControls((previous) => ({ ...(previous ?? defaultMediaControls), isMuted: !previous?.isMuted }));
 
+	const stayOpen = useCallback(() => window.clearTimeout(closing.current), []);
+	// A moment's grace, so the pointer slipping off the edge and straight back doesn't fold it away.
+	const closeSoon = useCallback(() => {
+		window.clearTimeout(closing.current);
+		closing.current = window.setTimeout(() => setOpen(false), 400);
+	}, []);
+	useEffect(() => () => window.clearTimeout(closing.current), []);
+
+	// A press anywhere else puts it away, and so does Escape, which then leaves the player itself open.
+	useEffect(() => {
+		if (!open) return;
+		const onPress = (event: PointerEvent) => {
+			if (!(event.target instanceof Node) || !area.current?.contains(event.target)) setOpen(false);
+		};
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape' || event.defaultPrevented) return;
+			event.preventDefault();
+			setOpen(false);
+		};
+		document.addEventListener('pointerdown', onPress, true);
+		window.addEventListener('keydown', onKey, true);
+		return () => {
+			document.removeEventListener('pointerdown', onPress, true);
+			window.removeEventListener('keydown', onKey, true);
+		};
+	}, [open]);
+
+	// The wheel over the speaker or the bar: a mouse's notch is 5, a trackpad goes as smoothly as it moves. Listened to
+	// by hand, as React's wheel listener can't keep the page from scrolling.
+	useEffect(() => {
+		const element = area.current;
+		if (!element) return;
+		const onWheel = (event: WheelEvent) => {
+			const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 33 : event.deltaY;
+			if (!pixels) return;
+			event.preventDefault();
+			setControls((previous) => {
+				const now = previous ?? defaultMediaControls;
+				const next = Math.max(0, Math.min(1, (now.isMuted ? 0 : now.volume) - pixels / 2000));
+				return { ...now, isMuted: false, volume: Math.round(next * 1000) / 1000 };
+			});
+			// It shows how loud it has got, and goes again when the pointer leaves.
+			if (roomy) {
+				stayOpen();
+				setOpen(true);
+			}
+		};
+		element.addEventListener('wheel', onWheel, { passive: false });
+		return () => element.removeEventListener('wheel', onWheel);
+	}, [setControls, roomy, stayOpen]);
+
+	const shown = open && roomy;
+
 	return (
-		<Flex align='center' gap='6px' pl={{ base: '8px', md: '14px' }} minW={0}>
-			<IconButton
-				variant='ghost'
-				aria-label={muted ? 'Unmute' : 'Mute'}
-				icon={<Icon size={24} />}
-				flexShrink={0}
-				onClick={toggleMute}
-			/>
-			<Box display={{ base: 'none', sm: 'block' }} flex='1' minW='40px' maxW='120px' pr='8px'>
-				<Slider
-					aria-label='Volume'
-					min={0}
-					max={100}
-					value={muted ? 0 : volume * 100}
-					focusThumbOnChange={false}
-					onChange={setVolume}
+		<Flex justify='flex-end' minW={0}>
+			<Flex
+				ref={area}
+				align='center'
+				justify='flex-end'
+				minW={0}
+				onPointerEnter={(event) => {
+					if (event.pointerType !== 'mouse') return;
+					hovering.current = true;
+					stayOpen();
+				}}
+				onPointerLeave={(event) => {
+					if (event.pointerType !== 'mouse') return;
+					hovering.current = false;
+					if (!dragging.current) closeSoon();
+				}}
+				onBlur={(event) => {
+					// Only when focus went somewhere else: a press on the bar's track takes it from the speaker to nothing.
+					const to = event.relatedTarget as Node | null;
+					if (to && !event.currentTarget.contains(to)) setOpen(false);
+				}}
+			>
+				{/* Grows out of the speaker to the left, as far as the room beside the play buttons allows. */}
+				<Box
+					w={shown ? '150px' : '0px'}
+					flexShrink={1}
+					minW={0}
+					overflow='hidden'
+					opacity={shown ? 1 : 0}
+					visibility={shown ? 'visible' : 'hidden'}
+					transition={
+						shown
+							? `width ${SLIDE}, opacity 0.16s ease`
+							: `width ${SLIDE}, opacity 0.16s ease, visibility 0s 0.22s`
+					}
+					aria-hidden={!shown}
 				>
-					<SliderTrack bg='whiteAlpha.300' h='4px' borderRadius='full'>
-						<SliderFilledTrack bg='white' />
-					</SliderTrack>
-					<SliderThumb boxSize='12px' />
-				</Slider>
-			</Box>
+					<Box px='10px'>
+						<Slider
+							aria-label='Volume'
+							min={0}
+							max={100}
+							value={muted ? 0 : volume * 100}
+							focusThumbOnChange={false}
+							onChange={setVolume}
+							onChangeStart={() => {
+								dragging.current = true;
+							}}
+							onChangeEnd={() => {
+								dragging.current = false;
+								if (!hovering.current) closeSoon();
+							}}
+						>
+							<SliderTrack bg='whiteAlpha.300' h='4px' borderRadius='full'>
+								<SliderFilledTrack bg='white' />
+							</SliderTrack>
+							<SliderThumb boxSize='12px' />
+						</Slider>
+					</Box>
+				</Box>
+				<IconButton
+					variant='ghost'
+					aria-label={shown || !roomy ? (muted ? 'Unmute' : 'Mute') : 'Volume'}
+					aria-expanded={roomy ? shown : undefined}
+					icon={<Icon size={24} />}
+					flexShrink={0}
+					onClick={() => {
+						if (shown || !roomy) toggleMute();
+						else {
+							stayOpen();
+							setOpen(true);
+						}
+					}}
+				/>
+			</Flex>
 		</Flex>
 	);
 }
@@ -349,7 +466,7 @@ export default function FullscreenPlayer() {
 								</Text>
 							</Box>
 							<Progress duration={media.duration ?? 0} />
-							{/* The play buttons in the middle, the volume to their right without pushing them off centre. */}
+							{/* The play buttons in the middle, the volume at the right end without pushing them off centre. */}
 							<Box
 								display='grid'
 								gridTemplateColumns='minmax(0, 1fr) auto minmax(0, 1fr)'
