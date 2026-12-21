@@ -20,6 +20,7 @@ import {
 	MdFullscreen,
 	MdFullscreenExit,
 	MdKeyboardArrowDown,
+	MdOndemandVideo,
 	MdPause,
 	MdPlayArrow,
 	MdSkipNext,
@@ -34,12 +35,16 @@ import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
 import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { paletteAtom } from '../../atoms/PaletteAtom';
+import type { Song } from '../../types/content/Song';
 import { getImageUrl } from '../../util/api';
+import { isLocalId } from '../../util/localFiles';
 import formatDuration from '../../util/formatDuration';
 import { localCoverData } from '../../util/localLibrary';
 import { Lyrics, type LyricsStatus } from '../layout/LeftMenu';
 import LyricStylePicker from '../lyrics/LyricStylePicker';
 import { isHostAtom } from './AppFlow';
+import { EntityLink, LinkedText, SongLink } from '../pages/EntityLinks';
+import { Picture } from './VideoView';
 import ArtBackdrop from './ArtBackdrop';
 import Backdrop from './Backdrop';
 
@@ -168,16 +173,17 @@ function Volume() {
 	const shown = open && roomy;
 
 	return (
-		<Flex justify='flex-end' minW={0}>
+		<Flex justify='flex-start' minW={0}>
 			<Flex
 				ref={area}
 				align='center'
-				justify='flex-end'
+				justify='flex-start'
 				minW={0}
 				onPointerEnter={(event) => {
 					if (event.pointerType !== 'mouse') return;
 					hovering.current = true;
 					stayOpen();
+					if (roomy) setOpen(true);
 				}}
 				onPointerLeave={(event) => {
 					if (event.pointerType !== 'mouse') return;
@@ -190,7 +196,21 @@ function Volume() {
 					if (to && !event.currentTarget.contains(to)) setOpen(false);
 				}}
 			>
-				{/* Grows out of the speaker to the left, as far as the room beside the play buttons allows. */}
+				<IconButton
+					variant='ghost'
+					aria-label={shown || !roomy ? (muted ? 'Unmute' : 'Mute') : 'Volume'}
+					aria-expanded={roomy ? shown : undefined}
+					icon={<Icon size={24} />}
+					flexShrink={0}
+					onClick={() => {
+						if (shown || !roomy) toggleMute();
+						else {
+							stayOpen();
+							setOpen(true);
+						}
+					}}
+				/>
+				{/* Grows out of the speaker to the right, as far as the room before the Previous button allows. */}
 				<Box
 					w={shown ? '150px' : '0px'}
 					flexShrink={1}
@@ -228,20 +248,6 @@ function Volume() {
 						</Slider>
 					</Box>
 				</Box>
-				<IconButton
-					variant='ghost'
-					aria-label={shown || !roomy ? (muted ? 'Unmute' : 'Mute') : 'Volume'}
-					aria-expanded={roomy ? shown : undefined}
-					icon={<Icon size={24} />}
-					flexShrink={0}
-					onClick={() => {
-						if (shown || !roomy) toggleMute();
-						else {
-							stayOpen();
-							setOpen(true);
-						}
-					}}
-				/>
 			</Flex>
 		</Flex>
 	);
@@ -264,6 +270,8 @@ export default function FullscreenPlayer() {
 	const [browserFull, setBrowserFull] = useState(false);
 	// Decided after the first render: the server has no document, and an iPhone's pages can't be made full screen.
 	const [canFullscreen, setCanFullscreen] = useState(false);
+	// The song's video in the cover's place. Its own switch: it doesn't turn the pages' video mode on behind this.
+	const [video, setVideo] = useState(false);
 	useEffect(() => setCanFullscreen(!!document.documentElement.requestFullscreen), []);
 	const [lyrics, setLyrics] = useState<LyricsStatus>({ loading: true, found: false, timed: false });
 	// Whether the lyrics have their half of the screen. While the next song's load, it stays as it was, so the cover
@@ -310,6 +318,8 @@ export default function FullscreenPlayer() {
 
 	// The cover, which the lyrics are lined up with.
 	const coverRef = useRef<HTMLDivElement>(null);
+	// A video file has a picture to show; any other file from this device has none.
+	const hasVideo = !!media && (!isLocalId(media.id) || !!(media as Song).video);
 	const cover = media ? (localCoverData(media.id) ?? (media.thumbnail ? getImageUrl(media.thumbnail) : null)) : null;
 	// Without lyrics a phone has the room for a bigger cover.
 	const coverSize = { base: withLyrics ? '22vh' : 'min(100%, 42vh)', lg: 'min(100%, 56vh)' };
@@ -444,7 +454,7 @@ export default function FullscreenPlayer() {
 											draggable={false}
 											position='relative'
 											borderRadius='14px'
-											boxShadow='0 18px 60px #000A'
+											boxShadow='0 8px 24px #00000040'
 											objectFit='cover'
 											w='100%'
 											h='100%'
@@ -458,24 +468,45 @@ export default function FullscreenPlayer() {
 											bg='whiteAlpha.200'
 										/>
 									)}
+									{hasVideo && video && (
+										// In the cover's square, the whole picture fitting in it, whatever its shape.
+										<Box position='absolute' inset={0} borderRadius='14px' overflow='hidden' bg='#000000'>
+											<Picture
+												key={media.id}
+												id={media.id}
+												poster={media.thumbnail ? getImageUrl(media.thumbnail) : undefined}
+											/>
+										</Box>
+									)}
 								</Box>
 							</Flex>
-							<Box minW={0} textAlign={withLyrics ? undefined : 'center'}>
+							<Box
+								minW={0}
+								textAlign={withLyrics ? undefined : 'center'}
+								// The name and the artists open their pages, which are under this, so it is put away first.
+								onClickCapture={(event) => (event.target as HTMLElement).closest('[role=link]') && setOpen(false)}
+								onKeyDownCapture={(event) => event.key === 'Enter' && (event.target as HTMLElement).closest?.('[role=link]') && setOpen(false)}
+							>
 								<Text fontSize={{ base: 'xl', lg: '2xl' }} fontWeight='800' noOfLines={2}>
-									{media.name}
+									<SongLink id={media.id}>{media.name}</SongLink>
 								</Text>
 								<Text fontSize={{ base: 'md', lg: 'lg' }} opacity={0.8} noOfLines={1}>
-									{media.artist.name}
+									{media.artists && media.artists.length > 0 ? (
+										// Each artist of the song is its own link.
+										<LinkedText text={media.artist.name} links={media.artists} namesAreArtists />
+									) : (
+										<EntityLink id={media.artist.id ?? ''}>{media.artist.name}</EntityLink>
+									)}
 								</Text>
 							</Box>
 							<Progress duration={media.duration ?? 0} />
-							{/* The play buttons in the middle, the volume at the right end without pushing them off centre. */}
+							{/* The play buttons in the middle, the volume at the far left without pushing them off centre. */}
 							<Box
 								display='grid'
 								gridTemplateColumns='minmax(0, 1fr) auto minmax(0, 1fr)'
 								alignItems='center'
 							>
-								<Box />
+								<Volume />
 								<Flex justify='center' align='center' gap='18px'>
 									<IconButton
 										variant='ghost'
@@ -510,7 +541,18 @@ export default function FullscreenPlayer() {
 										onClick={() => command('next')}
 									/>
 								</Flex>
-								<Volume />
+								<Flex justify='flex-end' minW={0}>
+									{hasVideo && (
+										<IconButton
+											variant='ghost'
+											aria-label={video ? 'Hide video' : 'Show video'}
+											aria-pressed={video}
+											bg={video ? 'whiteAlpha.300' : undefined}
+											icon={<MdOndemandVideo size={24} />}
+											onClick={() => setVideo((on) => !on)}
+										/>
+									)}
+								</Flex>
 							</Box>
 						</Flex>
 

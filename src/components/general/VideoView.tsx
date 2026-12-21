@@ -3,7 +3,7 @@
 import { Box, Center, CloseButton, IconButton, Spinner, Text } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { MdPause, MdPlayArrow } from 'react-icons/md';
+import { MdFullscreen, MdFullscreenExit, MdPause, MdPlayArrow } from 'react-icons/md';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
@@ -39,7 +39,7 @@ const canSeek = (video: HTMLVideoElement) => video.seekable.length > 0 && video.
  * The picture of one song, without sound of its own: the audio player stays in charge, and this follows it (play,
  * pause, seeking, repeating, and a session's host).
  */
-function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefined }>) {
+export function Picture({ id, poster }: Readonly<{ id: string; poster: string | undefined }>) {
 	const ref = useRef<HTMLVideoElement>(null);
 	const [state, setState] = useState<'loading' | 'buffering' | 'ready' | 'failed'>('loading');
 	const [attempt, setAttempt] = useState(0);
@@ -134,6 +134,15 @@ function Controls() {
 	const setControls = useSetAtom(mediaControlsAtom);
 	const setVideoMode = useSetAtom(videoModeAtom);
 	const [shown, setShown] = useState(false);
+	// Whether the browser can make the picture full screen (an iPhone's can't), and whether it is.
+	const [canFullscreen, setCanFullscreen] = useState(false);
+	const [isFull, setIsFull] = useState(false);
+	useEffect(() => {
+		setCanFullscreen(!!document.documentElement.requestFullscreen);
+		const onChange = () => setIsFull(!!document.fullscreenElement);
+		document.addEventListener('fullscreenchange', onChange);
+		return () => document.removeEventListener('fullscreenchange', onChange);
+	}, []);
 	const hideLater = useRef<number>();
 	const idleTimer = useRef<number>();
 	// Whether the mouse is at rest over the video: the controls and the pointer go, and come back when it moves.
@@ -202,6 +211,22 @@ function Controls() {
 					setVideoMode(false);
 				}}
 			/>
+			{canFullscreen && (
+				<IconButton
+					position='absolute'
+					bottom='8px'
+					right='8px'
+					variant='ghost'
+					size='sm'
+					aria-label={isFull ? 'Leave full screen' : 'Full screen video'}
+					icon={isFull ? <MdFullscreenExit size={24} /> : <MdFullscreen size={24} />}
+					onClick={(event) => {
+						event.stopPropagation();
+						if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+						else (event.currentTarget.closest('[data-video-pill]') as HTMLElement | null)?.requestFullscreen?.().catch(() => {});
+					}}
+				/>
+			)}
 			{isHost && (
 				<Center position='absolute' inset={0} pointerEvents='none'>
 					<IconButton
@@ -278,6 +303,7 @@ export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 			<Box w='100%' h='100%' pl='20px' pr={{ base: '8px', lg: PAGE_GAP }}>
 				{/* The pill fills the room a page has, black, and the whole picture fits in it, whatever its shape. */}
 				<Box
+					data-video-pill
 					position='relative'
 					w='100%'
 					h='100%'
@@ -287,7 +313,7 @@ export default function VideoView({ isShown }: Readonly<{ isShown: boolean }>) {
 					bg='#000000'
 					borderRadius='10px'
 					overflow='hidden'
-					sx={{ containerType: 'size' }}
+					sx={{ containerType: 'size', '&:fullscreen': { borderRadius: 0 } }}
 				>
 				<Box
 					position='relative'
