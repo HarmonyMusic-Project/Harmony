@@ -32,6 +32,7 @@ import { lyricsQuery, prefetchLyrics } from '../../util/lyricsPrefetch';
 import { roomPlayback, roomPosition } from '../../util/roomSync';
 import MediaSlider from '../layout/MediaSlider';
 import { canReadAudio, listenTo } from '../../util/audioLevels';
+import { levelOf } from '../../util/volumeCurve';
 import { player } from '../../util/playerElement';
 import { hasRequestedSyncRef, isHostAtom, socket } from './AppFlow';
 
@@ -300,7 +301,7 @@ export default memo(function MediaPlayer() {
 			// Muted, a mix has no volume to make: its graph (see mixOutput.ts) can't hear the mute that the elements do.
 			const level = () => {
 				const controls = store.get(mediaControlsAtom);
-				return controls?.isMuted ? 0 : (controls?.volume ?? 1);
+				return controls?.isMuted ? 0 : levelOf(controls?.volume ?? 1);
 			};
 			const willPlay = shouldPlay();
 			const outPlaying = !!outgoing && !outgoing.paused && !outgoing.ended && outgoing.duration > 0;
@@ -969,7 +970,7 @@ export default memo(function MediaPlayer() {
 				playing={isActive ? (mediaControls?.isPlaying ?? false) : fadingDeck === index}
 				// The player sets these on every render; during an overlap they are the engine's, so it is told their present values.
 				volume={
-					mixingRef.current && deckRefs.current[index] ? deckRefs.current[index].volume : (mediaControls?.volume ?? 1)
+					mixingRef.current && deckRefs.current[index] ? deckRefs.current[index].volume : levelOf(mediaControls?.volume ?? 1)
 				}
 				playbackRate={mixingRef.current && deckRefs.current[index] ? deckRefs.current[index].playbackRate : 1}
 				muted={mediaControls?.isMuted ?? false}

@@ -40,10 +40,9 @@ import {
 	MdThumbDownOffAlt,
 	MdThumbUp,
 	MdThumbUpOffAlt,
-	MdVolumeOff,
-	MdVolumeUp
 } from 'react-icons/md';
 import { useMiniPlayer } from '../../hooks/useMiniPlayer';
+import VolumeIcon from '../general/VolumeIcon';
 import { useSongMenu } from '../../hooks/useSongMenu';
 import { isDiscord } from '../../util/discord';
 import type { Song } from '../../types/content/Song';
@@ -177,7 +176,7 @@ export default memo(function Controls() {
 			<SliderThumb />
 		</Slider>
 	);
-	const volumeIcon = mediaControls?.isMuted ? <MdVolumeOff fontSize='22px' /> : <MdVolumeUp fontSize='22px' />;
+	const volumeIcon = <VolumeIcon volume={mediaControls?.volume ?? 1} muted={!!mediaControls?.isMuted} fontSize='22px' />;
 
 	const moreMenu = (
 		<Menu placement='top-end' isLazy>
