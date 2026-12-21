@@ -3,7 +3,7 @@
 import { Box, Flex, IconButton, Image, Slider, SliderFilledTrack, SliderThumb, SliderTrack, Spinner, Text } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom, useAtomValue } from 'jotai';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MdFullscreen, MdFullscreenExit, MdKeyboardArrowDown, MdPause, MdPlayArrow, MdSkipNext, MdSkipPrevious } from 'react-icons/md';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
@@ -108,6 +108,8 @@ export default function FullscreenPlayer() {
 		else void document.documentElement.requestFullscreen?.().catch(() => {});
 	};
 
+	// The cover, which the lyrics are lined up with.
+	const coverRef = useRef<HTMLDivElement>(null);
 	const cover = media ? (localCoverData(media.id) ?? (media.thumbnail ? getImageUrl(media.thumbnail) : null)) : null;
 
 	return (
@@ -167,6 +169,7 @@ export default function FullscreenPlayer() {
 							mx={{ lg: 'auto' }}
 						>
 							<Flex
+								ref={coverRef}
 								// The cover takes what height the screen has left, never more than the column is wide.
 								justify='center'
 								flex={{ base: '0 0 auto', lg: '0 1 auto' }}
@@ -232,6 +235,7 @@ export default function FullscreenPlayer() {
 								mediaArtist={media.artist.name}
 								mediaAlbum={media.album?.name}
 								large
+								alignTo={coverRef}
 							/>
 						</Box>
 					</Flex>

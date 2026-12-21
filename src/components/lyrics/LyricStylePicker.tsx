@@ -26,6 +26,7 @@ import {
 	type LyricStyle,
 	fullscreenPlayerAtom,
 	lyricsAlignAtom,
+	lyricsHighlightAtom,
 	lyricsSizeAtom,
 	lyricsStyleAtom
 } from '../../atoms/LyricsStyleAtom';
@@ -85,6 +86,7 @@ export default function LyricStylePicker({
 	const [style, setStyle] = useAtom(lyricsStyleAtom);
 	const [size, setSize] = useAtom(lyricsSizeAtom);
 	const [align, setAlign] = useAtom(lyricsAlignAtom);
+	const [highlight, setHighlight] = useAtom(lyricsHighlightAtom);
 	const setFullscreen = useSetAtom(fullscreenPlayerAtom);
 	// Lyrics that can't be timed are shown as a list whatever was chosen, and the button says so.
 	const shown: LyricStyle = timed ? style : 'list';
@@ -170,10 +172,11 @@ export default function LyricStylePicker({
 									<Button
 										size='xs'
 										variant='ghost'
-										isDisabled={size === 1 && align === 'left'}
+										isDisabled={size === 1 && align === 'left' && highlight}
 										onClick={() => {
 											setSize(1);
 											setAlign('left');
+											setHighlight(true);
 										}}
 									>
 										Reset
@@ -189,6 +192,17 @@ export default function LyricStylePicker({
 									]}
 									onChange={setAlign}
 								/>
+									{shown === 'list' && (
+										<Choices
+											label='Current line'
+											value={highlight ? 'on' : 'off'}
+											choices={[
+												{ value: 'on', label: 'Highlighted' },
+												{ value: 'off', label: 'Plain' }
+											]}
+											onChange={(value) => setHighlight(value === 'on')}
+										/>
+									)}
 							</Flex>
 						</PopoverBody>
 					</PopoverContent>

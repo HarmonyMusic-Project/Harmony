@@ -5,6 +5,7 @@ import { memo, useRef } from 'react';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import type { Word } from '../../util/api';
 
+// The fill slides across a soft edge.
 const fill = keyframes`from { background-position: 100% 0; } to { background-position: 0% 0; }`;
 
 /**
@@ -36,14 +37,16 @@ export default memo(function SungWords({
 	const { from, run } = useLineClock(isPlaying);
 
 	return (
-		<Text fontSize={fontSize} fontWeight='bold' whiteSpace='pre-wrap' wordBreak='break-word' position='relative' textAlign={textAlign}>
+		<Text fontSize={fontSize} fontWeight='800' whiteSpace='pre-wrap' wordBreak='break-word' position='relative' textAlign={textAlign}>
 			{words.map(([start, end, text], i) => (
 				<Text
 					as='span'
 					key={`${run}-${i}`}
 					color='transparent'
-					backgroundImage='linear-gradient(90deg, #FFFFFF 50%, #FFFFFF55 50%)'
-					backgroundSize='200% 100%'
+					// The lit part ends in a soft edge 1.4em wide (about three letters), whatever the word's length. The image is two words
+					// plus the edge wide, so at both ends the edge lies outside the word: it starts fully unlit and ends fully lit.
+					backgroundImage='linear-gradient(90deg, #FFFFFF calc(50% - 0.7em), #FFFFFF66 calc(50% + 0.7em))'
+					backgroundSize='calc(200% + 1.4em) 100%'
 					backgroundPosition='100% 0'
 					backgroundClip='text'
 					sx={{
