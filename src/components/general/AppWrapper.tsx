@@ -8,7 +8,8 @@ import { useEffect, useState } from 'react';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { downloadAtom } from '../../atoms/DownloadAtom';
 import { loadingAtom } from '../../atoms/LoadingAtom';
-import { mixSettledAtom, mixTintAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
+import { mixTintAtom } from '../../atoms/MixTransitionAtom';
+import { tintSongAtom } from '../../atoms/ShownSongAtom';
 import { pageImageAtom } from '../../atoms/PageImageAtom';
 import { videoThumbnailAtom } from '../../atoms/VideoThumbnailAtom';
 import { paletteAtom } from '../../atoms/PaletteAtom';
@@ -16,8 +17,10 @@ import { saveToPlaylistAtom } from '../../atoms/SaveToPlaylistAtom';
 import { visualizerModeAtom } from '../../atoms/VisualizerModeAtom';
 import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
 import { useAccountSync } from '../../hooks/useAccountSync';
+import { useShownSongSync } from '../../hooks/useShownSong';
 import { getImageProxyURL } from '../../util/api';
 import { loadLater } from '../../util/loadLater';
+import { EASE_OUT_CSS, REDUCED_MOTION } from '../../util/motion';
 import IndexLoadingScreen from '../screens/LoadingScreen';
 import AppFlow from './AppFlow';
 import ArtBackdrop from './ArtBackdrop';
@@ -51,7 +54,7 @@ const keepPalette = (source: string, palette: Palette) => {
 	palettes.set(source, palette);
 };
 
-const popIn = keyframes`from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: none; }`;
+const popIn = keyframes`from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; }`;
 
 export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 	const [isLoading] = useAtom(loadingAtom);
@@ -60,10 +63,9 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 	const [videoThumbnail] = useAtom(videoThumbnailAtom);
 	// Through a mix the background glides to the coming song's colours over the length of the player bar's transition,
 	// starting with it, so the two finish together (it would otherwise change the moment the song does, ahead of the cover).
-	const [mix] = useAtom(mixTransitionAtom);
 	const [tint] = useAtom(mixTintAtom);
-	const [settled] = useAtom(mixSettledAtom);
-	const tintMedia = mix && mix.to.id === currentMedia?.id && tint === null && !settled ? mix.from : currentMedia;
+	const tintMedia = useAtomValue(tintSongAtom);
+	useShownSongSync();
 	// An open artist / album / playlist page tints the background with its own image; otherwise the playing song does.
 	// The visualizer is the song's own, so the background is the song's colours whatever page is open under it.
 	// Both are read every render (a hook can't be skipped by `||`).
@@ -208,11 +210,12 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 									<IndexLoadingScreen isModalOpen={isModalOpen} />
 								) : (
 									// A CSS animation rather than a scripted one: the app renders its first screen during these
-									// 300ms, which made a scripted zoom stutter, while this one runs on the GPU regardless.
+									// 400ms, which made a scripted zoom stutter, while this one runs on the GPU regardless.
 									<Box
 										h='100%'
 										w='100%'
-										animation={`${popIn} 0.3s cubic-bezier(0, 0, 0.2, 1) backwards`}
+										animation={`${popIn} 0.4s ${EASE_OUT_CSS} backwards`}
+										sx={{ [REDUCED_MOTION]: { animation: 'none' } }}
 									>
 										{children}
 									</Box>

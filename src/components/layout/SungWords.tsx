@@ -2,7 +2,7 @@ import { Text } from '@chakra-ui/react';
 import { keyframes } from '@emotion/react';
 import { useStore } from 'jotai';
 import { memo, useEffect, useRef, useState } from 'react';
-import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
+import { useLyricsClock } from '../../hooks/useShownSong';
 import type { Word } from '../../util/api';
 
 // The fill slides across a soft edge.
@@ -19,24 +19,25 @@ const fill = keyframes`from { background-position: 100% 0; } to { background-pos
  */
 export function useLineClock(isPlaying: boolean) {
 	const store = useStore();
+	const clock = useLyricsClock();
 	const [, redraw] = useState(0);
 	const sync = useRef({ seconds: 0, at: 0, isPlaying, run: -1 });
 
 	const jumped = () => {
 		const { seconds, at, isPlaying: wasPlaying } = sync.current;
 		const expected = seconds + (wasPlaying ? (performance.now() - at) / 1000 : 0);
-		return Math.abs(store.get(currentSecondsAtom) - expected) > 0.35;
+		return Math.abs(store.get(clock) - expected) > 0.35;
 	};
 	if (sync.current.run < 0 || sync.current.isPlaying !== isPlaying || jumped()) {
-		sync.current = { seconds: store.get(currentSecondsAtom), at: performance.now(), isPlaying, run: sync.current.run + 1 };
+		sync.current = { seconds: store.get(clock), at: performance.now(), isPlaying, run: sync.current.run + 1 };
 	}
 
 	useEffect(() => {
 		const check = () => {
 			if (jumped()) redraw((n) => n + 1);
 		};
-		return store.sub(currentSecondsAtom, check);
-	}, [store]);
+		return store.sub(clock, check);
+	}, [store, clock]);
 
 	return { from: sync.current.seconds, run: sync.current.run };
 }

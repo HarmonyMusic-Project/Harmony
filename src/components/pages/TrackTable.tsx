@@ -1,6 +1,7 @@
 'use client';
 
 import { Box, Center, Grid, IconButton, Text } from '@chakra-ui/react';
+import { playReveal } from '../../util/motion';
 import Image from '../general/FadeImage';
 import { useAtomValue } from 'jotai';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
@@ -124,7 +125,7 @@ const Row = memo(function Row({
 		>
 			<Center w='28px' fontSize='sm' opacity={playing ? 1 : 0.7} position='relative'>
 				{editable && !playing && (
-					<Box position='absolute' left='-8px' opacity={0} _groupHover={{ opacity: 0.7 }} cursor='grab' aria-hidden>
+					<Box position='absolute' left='-8px' opacity={0} transition='opacity 0.15s' _groupHover={{ opacity: 0.7 }} cursor='grab' aria-hidden>
 						<MdDragIndicator fontSize='16px' />
 					</Box>
 				)}
@@ -132,12 +133,13 @@ const Row = memo(function Row({
 					<SoundWave height={14} />
 				) : (
 					<>
-						<Text as='span' _groupHover={{ display: 'none' }}>
+						{/* Both in the same place, one fading into the other. */}
+						<Text as='span' transition='opacity 0.15s' _groupHover={{ opacity: 0 }}>
 							{index + 1}
 						</Text>
-						<Box display='none' _groupHover={{ display: 'block' }}>
+						<Center position='absolute' inset={0} opacity={0} transition='opacity 0.15s' _groupHover={{ opacity: 1 }} sx={playReveal}>
 							<MdPlayArrow fontSize='22px' />
-						</Box>
+						</Center>
 					</>
 				)}
 			</Center>

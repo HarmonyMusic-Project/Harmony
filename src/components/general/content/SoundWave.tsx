@@ -1,10 +1,13 @@
 import { Box, Spinner } from '@chakra-ui/react';
 import { keyframes } from '@emotion/react';
 import { useAtomValue } from 'jotai';
+import { fullscreenPlayerAtom } from '../../../atoms/LyricsStyleAtom';
 import { selectAtom } from 'jotai/utils';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isBusyAtom, mediaControlsAtom } from '../../../atoms/MediaControlAtom';
 import { readLevels } from '../../../util/audioLevels';
+import { EASE_OUT_CSS, MOTION_OK } from '../../../util/motion';
+import { paced } from '../../../util/pace';
 
 /**
  * For the box around the cover of the current song: the picture itself is blurred and dimmed (a layer laid over it
@@ -12,16 +15,18 @@ import { readLevels } from '../../../util/audioLevels';
  * and out. The transition has to be there before the filter changes, so it is always set and only the values change;
  * the image's own fade-in sets one inline, so this has to win and carry its opacity along. Off is `none`, not a blur of
  * nothing: that eases just the same, but any filter at all gives every cover on the page a layer of its own to draw.
+ * With `zooms` (cards, whose covers are big enough for it) the picture also grows a little while its card is pointed at.
  */
-export const coverTreatment = (on: boolean) =>
+export const coverTreatment = (on: boolean, zooms = false) =>
 	({
 		overflow: 'hidden',
 		isolation: 'isolate',
 		'& img': {
-			transition: 'opacity 0.35s, filter 0.2s ease, transform 0.2s ease !important',
+			transition: `opacity 0.35s, filter 0.2s ease, transform 0.4s ${EASE_OUT_CSS} !important`,
 			filter: on ? 'blur(1.5px) brightness(0.55)' : 'none',
 			transform: on ? 'scale(1.15)' : 'none'
-		}
+		},
+		...(zooms && !on ? { [`${MOTION_OK} and (hover: hover)`]: { '[role=group]:hover & img': { transform: 'scale(1.04)' } } } : {})
 	}) as const;
 
 const fadeIn = keyframes`from { opacity: 0; } to { opacity: 1; }`;
@@ -30,23 +35,19 @@ const fadeIn = keyframes`from { opacity: 0; } to { opacity: 1; }`;
 // copies of the playing song (the queue, a shelf, search results) read the audio and wrote styles several times a frame.
 type Listener = (levels: number[] | null, now: number) => void;
 const listeners = new Set<Listener>();
-let loop = 0;
-// The least time between two steps (ms): on a fast screen (144 Hz and up) every other frame is plenty for these.
-const STEP = 12;
-let stepped = 0;
+let stop: (() => void) | undefined;
 const tick = (now: number) => {
-	loop = requestAnimationFrame(tick);
-	if (now - stepped < STEP) return;
-	stepped = now;
 	const levels = readLevels();
 	for (const listener of listeners) listener(levels, now);
 };
 const subscribe = (listener: Listener) => {
 	listeners.add(listener);
-	if (listeners.size === 1) loop = requestAnimationFrame(tick);
+	stop ??= paced(tick);
 	return () => {
 		listeners.delete(listener);
-		if (listeners.size === 0) cancelAnimationFrame(loop);
+		if (listeners.size > 0) return;
+		stop?.();
+		stop = undefined;
 	};
 };
 
@@ -104,6 +105,15 @@ export default function SoundWave({ height = 18 }: Readonly<{ height?: number }>
 	const bar = height > 14 ? 3 : 2;
 	const width = BARS.length * (bar + GAP) - GAP;
 	const canvas = useRef<HTMLCanvasElement>(null);
+	// Scrolled out of its list, or under the full screen player, nobody sees it move (and the sound needn't be read for it).
+	const [inView, setInView] = useState(true);
+	const covered = useAtomValue(fullscreenPlayerAtom);
+	useEffect(() => {
+		if (isBusy || !canvas.current) return;
+		const observer = new IntersectionObserver((entries) => setInView(!!entries.at(-1)?.isIntersecting));
+		observer.observe(canvas.current);
+		return () => observer.disconnect();
+	}, [isBusy]);
 	// Kept over a pause, which the bars hold still through.
 	const heights = useRef<number[]>(BARS.map(() => REST));
 
@@ -114,17 +124,16 @@ export default function SoundWave({ height = 18 }: Readonly<{ height?: number }>
 		if (reduced) heights.current = BARS.map(() => 0.6);
 		const shown = heights.current;
 		drawBars(element, shown, width, height, bar);
-		if (!isPlaying || reduced) return;
+		if (!isPlaying || reduced || !inView || covered) return;
 
 		let last = '';
 		return subscribe((levels, now) => {
 			BARS.forEach(([duration, delay], i) => {
-				if (levels) {
-					// Eased towards the level, to move with the music without twitching.
-					shown[i]! += (0.25 + 0.65 * (levels[i] ?? 0) - shown[i]!) * 0.25;
-				} else {
-					shown[i] = REST + (SWING * (1 - Math.cos((Math.PI * (now / 1000 - delay)) / duration))) / 2;
-				}
+				const target = levels
+					? 0.25 + 0.65 * (levels[i] ?? 0)
+					: REST + (SWING * (1 - Math.cos((Math.PI * (now / 1000 - delay)) / duration))) / 2;
+				// Eased towards it, to move with the music without twitching.
+				shown[i]! += (target - shown[i]!) * 0.44;
 			});
 			// A step that changes nothing draws nothing.
 			const next = shown.map((value) => value.toFixed(2)).join();
@@ -132,7 +141,7 @@ export default function SoundWave({ height = 18 }: Readonly<{ height?: number }>
 			last = next;
 			drawBars(element, shown, width, height, bar);
 		});
-	}, [isPlaying, isBusy, width, height, bar]);
+	}, [isPlaying, isBusy, inView, covered, width, height, bar]);
 
 	// The bars stand for sound, so until there is some this shows that the song is on its way.
 	if (isBusy)

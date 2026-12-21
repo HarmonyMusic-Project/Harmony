@@ -61,6 +61,48 @@ export const canReadAudio = () => {
 
 const isDesktopApp = () => typeof window !== 'undefined' && !!(window as { api?: unknown }).api;
 
+// Listening costs all the while it goes on, read or not: the song is copied and worked through a second time. So when nothing
+// has read it for a while (paused, a hidden page, nothing on screen that moves with the sound) it is let go of, and the
+// next one to read it takes it up again.
+const REST_AFTER_MS = 4000;
+let lastRead = 0;
+let restCheck: ReturnType<typeof setTimeout> | undefined;
+let captured: MediaStream | null = null;
+/** The element that was being listened to when it was let go of. */
+let resting: unknown = null;
+
+const letGo = () => {
+	source?.disconnect();
+	source = null;
+	// The copies' own tracks: stopping them does nothing to the song that plays.
+	for (const track of captured?.getTracks?.() ?? []) track.stop();
+	captured = null;
+};
+
+function restWhenUnread(media: unknown) {
+	clearTimeout(restCheck);
+	lastRead = Date.now();
+	const check = () => {
+		if (Date.now() - lastRead < REST_AFTER_MS) {
+			restCheck = setTimeout(check, REST_AFTER_MS);
+			return;
+		}
+		letGo();
+		resting = media;
+		void context?.suspend?.();
+	};
+	restCheck = setTimeout(check, REST_AFTER_MS);
+}
+
+/** Called by all that read. */
+function reading() {
+	lastRead = Date.now();
+	if (!resting) return;
+	const media = resting;
+	resting = null;
+	listenTo(media);
+}
+
 /** Starts listening to the element's current song. Call each time a song starts playing. */
 export function listenTo(element: unknown) {
 	const media = element as (HTMLMediaElement & { captureStream?: () => MediaStream }) | null;
@@ -83,10 +125,12 @@ export function listenTo(element: unknown) {
 		if (!analyser) {
 			analyser = context.createAnalyser();
 			analyser.fftSize = 256;
-			analyser.smoothingTimeConstant = 0.75;
+			// Smoothed at each reading, of which there are about 30 a second (pace.ts).
+			analyser.smoothingTimeConstant = 0.56;
 			bins = new Uint8Array(analyser.frequencyBinCount);
 		}
-		source?.disconnect();
+		letGo();
+		resting = null;
 		if (!fine) {
 			fine = context.createAnalyser();
 			fine.fftSize = 2048;
@@ -97,6 +141,9 @@ export function listenTo(element: unknown) {
 		}
 		if (stream) {
 			source = context.createMediaStreamSource(stream);
+			captured = stream;
+			// Not where the song itself plays through here: letting go of it would silence it.
+			restWhenUnread(media);
 		} else {
 			let node = elementSources.get(media);
 			if (!node || node.context !== context) {
@@ -116,13 +163,13 @@ export function listenTo(element: unknown) {
 		tap = { context, analyser: fine, generation: (tap?.generation ?? 0) + 1 };
 	} catch {
 		// Audio the page isn't allowed to read: the plain animation stays.
-		source?.disconnect();
-		source = null;
+		letGo();
 	}
 }
 
 /** A level from 0 to 1 for each range, or null when the song can't be heard here. */
 export function readLevels(): number[] | null {
+	reading();
 	if (!analyser || !source || context?.state !== 'running') return null;
 
 	analyser.getByteFrequencyData(bins);
@@ -132,8 +179,8 @@ export function readLevels(): number[] | null {
 		for (let bin = from; bin < to; bin++) sum += bins[bin] ?? 0;
 		const level = sum / (to - from) / 255;
 		heard += level;
-		floors[i] = Math.min(level, floors[i]! + 0.0004);
-		peaks[i] = Math.max(level, peaks[i]! - 0.001);
+		floors[i] = Math.min(level, floors[i]! + 0.0008);
+		peaks[i] = Math.max(level, peaks[i]! - 0.002);
 		// Partly the plain loudness, so a steady passage doesn't flatten the bars.
 		return 0.6 * ((level - floors[i]!) / Math.max(peaks[i]! - floors[i]!, 0.15)) + 0.4 * level;
 	});
@@ -143,6 +190,7 @@ export function readLevels(): number[] | null {
 
 /** The whole spectrum, 0 to 255 per bin from low to high (about 21 Hz a bin), or null when the song can't be heard here. */
 export function readSpectrum(): Uint8Array | null {
+	reading();
 	if (!fine || !source || context?.state !== 'running') return null;
 	fine.getByteFrequencyData(fineBins);
 	return fineBins;
@@ -153,6 +201,7 @@ export function readSpectrum(): Uint8Array | null {
  * song can't be heard here. Unlike the byte one it doesn't stop at -30 dB, where a loud song fills every bin.
  */
 export function readSpectrumDb(): Float32Array | null {
+	reading();
 	if (!fine || !source || context?.state !== 'running') return null;
 	fine.getFloatFrequencyData(fineDb);
 	return fineDb;
@@ -163,13 +212,17 @@ export function readSpectrumDb(): Float32Array | null {
  * only reads: it must not connect, disconnect, resume or close anything, nor change the analyser's settings. Nothing is
  * created here, so asking costs no audio and adds no path to the speakers.
  */
-export const getAnalysisTap = (): AnalysisTap | null => (source ? tap : null);
+export const getAnalysisTap = (): AnalysisTap | null => {
+	reading();
+	return source ? tap : null;
+};
 
 /** How many hertz each bin of the spectrum is. */
 export const binHz = () => (context ? context.sampleRate / (fine?.fftSize ?? 2048) : 21.5);
 
 /** The shape of the sound right now, 0 to 255 around 128 for silence (the last 2048 samples), or null when it can't be heard here. */
 export function readWaveform(): Uint8Array | null {
+	reading();
 	if (!fine || !source || context?.state !== 'running') return null;
 	fine.getByteTimeDomainData(waveBins);
 	return waveBins;

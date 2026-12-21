@@ -5,15 +5,16 @@
 // is beatmatched: the next song is sped up or slowed a few percent, without changing its pitch, so its beats land on the
 // outgoing song's, and it starts on a bar line of the outgoing song. A small correction runs all through the overlap, so
 // the two stay locked however late the next song actually started. Songs whose tempo can't be trusted, or differ too
-// much, get an equal-power crossfade sized to the music (a song that fades out on its own isn't overlapped longer than
-// its fade; a soft intro is given room).
+// much, get a crossfade sized to the music (a song that fades out on its own isn't overlapped longer than
+// its fade; a soft intro is given room). In a long enough overlap the bass is swapped as well (mixOutput.ts).
 //
-// What is not here: EQ swaps (taking the bass out of one song as it comes into the other) and stem separation.
+// What is not here: stem separation.
 
 import { api } from './api';
 import { isLocalId } from './localFiles';
 import { localFileOf } from './localLibrary';
-import { type Analysis, type Key, analyse } from './automixDsp';
+import { keepAnalysis, recallAnalysis } from './analysisStore';
+import type { Analysis, Key } from './automixDsp';
 import { mixLive } from './mixLive';
 import { MixOutput, bassFor } from './mixOutput';
 
@@ -43,8 +44,32 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 // ---------------------------------------------------------------- reading a song
 
 let worker: Worker | null | undefined;
+let workerFailures = 0;
 let requests = 0;
 const waiting = new Map<number, (analysis: Analysis | null) => void>();
+/** Reading a song takes a second or two: after this long the worker is taken to be stuck. */
+const READ_TIMEOUT = 45_000;
+
+/** Gives up on a worker that broke or got stuck. The next song gets a new one, unless they keep failing. */
+function dropWorker() {
+	worker?.terminate();
+	worker = ++workerFailures < 3 ? undefined : null;
+	const abandoned = [...waiting.values()];
+	waiting.clear();
+	for (const resolve of abandoned) resolve(null);
+}
+
+// The worker keeps the memory it needed for the last song (tens of MB), so it is let go of once it has been idle a while.
+const WORKER_IDLE_MS = 20_000;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+const restWorker = () => {
+	clearTimeout(idleTimer);
+	idleTimer = setTimeout(() => {
+		if (waiting.size > 0 || !worker) return;
+		worker.terminate();
+		worker = undefined;
+	}, WORKER_IDLE_MS);
+};
 
 function analyseAway(channels: Float32Array[], sampleRate: number): Promise<Analysis | null> {
 	if (worker === undefined) {
@@ -53,28 +78,26 @@ function analyseAway(channels: Float32Array[], sampleRate: number): Promise<Anal
 			worker.onmessage = ({ data }: MessageEvent<{ id: number; analysis: Analysis | null }>) => {
 				waiting.get(data.id)?.(data.analysis);
 				waiting.delete(data.id);
+				restWorker();
 			};
-			worker.onerror = () => {
-				worker = null;
-				waiting.forEach((resolve) => resolve(null));
-				waiting.clear();
-			};
+			worker.onerror = dropWorker;
 		} catch {
 			worker = null;
 		}
 	}
-	if (!worker) {
-		// No worker to be had: it is done here, which is slower but works.
-		try {
-			return Promise.resolve(analyse(channels, sampleRate));
-		} catch {
-			return Promise.resolve(null);
-		}
-	}
+	// Without a worker the song goes unread (and gets the plain transition): reading it here would freeze the app for seconds.
+	const reader = worker;
+	if (!reader) return Promise.resolve(null);
 	return new Promise((resolve) => {
 		const id = ++requests;
-		waiting.set(id, resolve);
-		worker!.postMessage(
+		const timer = setTimeout(() => {
+			if (waiting.has(id)) dropWorker();
+		}, READ_TIMEOUT);
+		waiting.set(id, (analysis) => {
+			clearTimeout(timer);
+			resolve(analysis);
+		});
+		reader.postMessage(
 			{ id, channels, sampleRate },
 			channels.map((channel) => channel.buffer as ArrayBuffer)
 		);
@@ -86,21 +109,36 @@ const RATE = 22050;
 const LOCAL_READ_LIMIT = 80 * 1024 * 1024;
 const reading = new Map<string, Promise<Analysis | null>>();
 
-/** Decodes the sound to a low-rate mono copy (all the analysis needs) and has it read. */
-function read(id: string, bytes: ArrayBuffer): Promise<Analysis | null> {
+/**
+ * The song's samples. Copies: the decoder's own arrays can't be handed on, and the worker does the rest of the work. On its
+ * own so that what was decoded, as big again as the copies, can be freed as it returns, not once the song has been read.
+ */
+async function decode(bytes: ArrayBuffer) {
+	const decoded = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(bytes);
+	const channels = Array.from({ length: decoded.numberOfChannels }, (_, c) => decoded.getChannelData(c).slice());
+	return { channels, sampleRate: decoded.sampleRate };
+}
+
+/** Decodes the sound to a low-rate copy (all the analysis needs) and has it read. `load` is only called if it isn't known. */
+function read(id: string, load: () => Promise<ArrayBuffer | null>): Promise<Analysis | null> {
 	const known = analyses.get(id);
 	if (known) return Promise.resolve(known);
 	let job = reading.get(id);
 	if (!job) {
 		job = (async () => {
 			try {
-				const decoded = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(bytes);
-				// Copies: the decoder's own arrays can't be handed on, and the worker does the rest of the work.
-				const channels = Array.from({ length: decoded.numberOfChannels }, (_, c) =>
-					decoded.getChannelData(c).slice()
-				);
-				const analysis = await analyseAway(channels, decoded.sampleRate);
-				if (analysis) analyses.set(id, analysis);
+				const kept = isLocalId(id) ? null : await recallAnalysis(id);
+				if (kept) {
+					analyses.set(id, kept);
+					return kept;
+				}
+				const bytes = await load();
+				if (!bytes) return null;
+				const analysis = await decode(bytes).then(({ channels, sampleRate }) => analyseAway(channels, sampleRate));
+				if (analysis) {
+					analyses.set(id, analysis);
+					if (!isLocalId(id)) void keepAnalysis(id, analysis);
+				}
 				return analysis;
 			} catch {
 				// A song that can't be read still plays; it just gets the plain transition.
@@ -114,49 +152,68 @@ function read(id: string, bytes: ArrayBuffer): Promise<Analysis | null> {
 	return job;
 }
 
+/** How long the server may take to start answering (it may have to find the song first), and then to go quiet. */
+const ANSWER_TIMEOUT = 30_000;
+const QUIET_TIMEOUT = 15_000;
+
 /**
- * Fetches a song whole, once, and reads it. The player then plays that copy, so the song is not downloaded twice.
- * Null if it can't be fetched, in which case the song simply streams as usual.
+ * A song, whole, or null if it can't be had, stops arriving or is no longer wanted. It goes around the browser's cache: a
+ * browser makes a second request for an address wait (for up to 20 seconds) while the first is still being written to the
+ * cache, so this download would hold up the player's own request for the same song.
  */
-export async function prepare(id: string): Promise<{ url: string; analysis: Analysis | null } | null> {
-	if (isLocalId(id)) {
-		// A file from this device is played from the file itself; it is only read, and only if it is not too big to hold in memory.
-		const file = localFileOf(id);
-		if (!file) return null;
-		const analysis = file.size <= LOCAL_READ_LIMIT ? await read(id, await file.arrayBuffer()).catch(() => null) : null;
-		return { url: URL.createObjectURL(file), analysis };
-	}
+async function download(id: string, signal?: AbortSignal): Promise<Blob | null> {
+	const stop = new AbortController();
+	const abort = () => stop.abort();
+	if (signal?.aborted) return null;
+	signal?.addEventListener('abort', abort);
+	let timer = setTimeout(abort, ANSWER_TIMEOUT);
 	try {
-		const response = await fetch(api.getStreamURL(id));
-		if (!response.ok) return null;
-		const bytes = await response.arrayBuffer();
-		const url = URL.createObjectURL(
-			new Blob([bytes], {
-				type: response.headers.get('content-type') || 'audio/mp4'
-			})
-		);
-		return { url, analysis: await read(id, bytes) };
+		const response = await fetch(api.getStreamURL(id), { signal: stop.signal, cache: 'no-store' });
+		if (!response.ok || !response.body) return null;
+		const parts: Uint8Array[] = [];
+		const reader = response.body.getReader();
+		for (;;) {
+			clearTimeout(timer);
+			timer = setTimeout(abort, QUIET_TIMEOUT);
+			const { done, value } = await reader.read();
+			if (done) break;
+			parts.push(value);
+		}
+		const song = new Blob(parts, { type: response.headers.get('content-type') || 'audio/mp4' });
+		return song.size > 0 ? song : null;
 	} catch {
 		return null;
+	} finally {
+		clearTimeout(timer);
+		signal?.removeEventListener('abort', abort);
 	}
 }
 
+/** The file of a song from this device, if it is not too big to hold in memory. */
+const readableFile = (id: string) => {
+	const file = localFileOf(id);
+	return file && file.size <= LOCAL_READ_LIMIT ? file : null;
+};
+
+/**
+ * Fetches a song whole, once, and has it read. The player then plays that copy, so the song is not downloaded twice. It is
+ * handed over as soon as it has arrived; the reading goes on meanwhile, and its result is found with analysisOf.
+ * Null if it can't be fetched (or `signal` said to stop), in which case the song simply streams as usual.
+ */
+export async function prepare(id: string, signal?: AbortSignal): Promise<{ url: string } | null> {
+	const local = isLocalId(id);
+	const song = local ? localFileOf(id) : await download(id, signal);
+	if (!song || signal?.aborted) return null;
+	if (!local || readableFile(id)) void read(id, () => song.arrayBuffer());
+	return { url: URL.createObjectURL(song) };
+}
+
 /** Reads a song that is already playing (so it has no copy of its own to read), once. */
-export async function study(id: string): Promise<Analysis | null> {
-	const known = analyses.get(id);
-	if (known) return known;
-	const pending = reading.get(id);
-	if (pending) return pending;
-	if (isLocalId(id)) {
-		const file = localFileOf(id);
-		return file && file.size <= LOCAL_READ_LIMIT ? await read(id, await file.arrayBuffer()).catch(() => null) : null;
-	}
-	try {
-		const response = await fetch(api.getStreamURL(id));
-		return response.ok ? await read(id, await response.arrayBuffer()) : null;
-	} catch {
-		return null;
-	}
+export function study(id: string): Promise<Analysis | null> {
+	return read(id, async () => {
+		const song = isLocalId(id) ? readableFile(id) : await download(id);
+		return song ? song.arrayBuffer() : null;
+	});
 }
 
 // ---------------------------------------------------------------- beats on a timeline
@@ -205,7 +262,13 @@ function tempoNear(beats: number[], index: number) {
 export type Trims = { out: number; in: number };
 
 type Plan = { trims: Trims };
-export type FadeMix = Plan & { kind: 'fade'; overlap: number; startAt: number };
+export type FadeMix = Plan & {
+	kind: 'fade';
+	overlap: number;
+	startAt: number;
+	/** Where the next song starts from, if not from its beginning: just before its drop, when it opens with a long quiet intro. */
+	from?: number;
+};
 export type BeatMix = Plan & {
 	kind: 'beat';
 	/** The moment in the outgoing song where the next one comes in, on one of its bar lines. */
@@ -254,6 +317,8 @@ const onBar = (analysis: Analysis, index: number) => analysis.downbeat < 0 || in
 export const MIX_SECONDS = 10;
 /** The longest an overlap goes. */
 const MAX_OVERLAP = 18;
+/** The shortest a beatmatched one goes. */
+const MIN_OVERLAP = 2.8;
 
 export const MIN_TEMPO_CONFIDENCE = 0.35;
 const MAX_STRETCH = 0.08;
@@ -332,8 +397,10 @@ function planBeats(out: Analysis, inn: Analysis): BeatMix | null {
 
 	// The latest bar line from which the overlap still ends with the sound, but not so early the song has barely begun.
 	let outIndex = -1;
-	for (; bars >= 1; bars = Math.floor(bars / 2)) {
-		const limit = out.lastAudible + 0.5 - bars * barLength;
+	// Not for less than a few seconds: that is a cut, and a fade does better.
+	for (; bars >= 1 && bars * barLength >= MIN_OVERLAP; bars = Math.floor(bars / 2)) {
+		// Where the song has a longer ending than that, from where it starts to thin out: not once there is little left of it.
+		const limit = out.lastAudible + 0.5 - Math.max(bars * barLength, out.outroLen);
 		outIndex = -1;
 		for (let i = out.beats.length - 1; i >= 0; i--) {
 			if (out.beats[i]! <= limit && onBar(out, i) && steadyBeats(out, i, bars * 4)) {
@@ -341,7 +408,7 @@ function planBeats(out: Analysis, inn: Analysis): BeatMix | null {
 				break;
 			}
 			// Further back than a little way, the song's own earlier parts are being mixed out: not what was wanted.
-			if (out.beats[i]! < limit - 30) break;
+			if (out.beats[i]! < limit - 8) break;
 		}
 		if (outIndex >= 0 && out.beats[outIndex]! >= out.duration * 0.4) break;
 		outIndex = -1;
@@ -394,6 +461,8 @@ function planBeats(out: Analysis, inn: Analysis): BeatMix | null {
 const PRE_BARS = 1;
 /** An intro shorter than this isn't worth skipping. */
 const MIN_SKIPPED_INTRO = 12;
+/** What comes before a later drop than this is no intro but the song itself (a quiet verse, say), which is not to be skipped. */
+const MAX_SKIPPED_INTRO = 45;
 
 /**
  * The mix Spotify makes (and DJs do) when the next song opens with a long build: it is brought in on its drop, the first
@@ -401,21 +470,31 @@ const MIN_SKIPPED_INTRO = 12;
  * bar before its drop, under the outgoing song's last bar, sped or slowed to the outgoing tempo, and the drop falls on the
  * outgoing song's last bar line. Where the outgoing song fades out instead of ending, the drop falls where its fade begins.
  */
+function dropTime(inn: Analysis): number | null {
+	if (inn.dropBeat < 0) return null;
+	const time = inn.beats[inn.dropBeat]!;
+	const skipped = time - inn.firstAudible;
+	return skipped < MIN_SKIPPED_INTRO || skipped > MAX_SKIPPED_INTRO ? null : time;
+}
+
 function planDrop(out: Analysis, inn: Analysis): BeatMix | null {
 	if (inn.dropBeat < 0 || out.beats.length < 16 || inn.beats.length < 16) return null;
 	if (out.tempoConfidence < MIN_TEMPO_CONFIDENCE || inn.tempoConfidence < MIN_TEMPO_CONFIDENCE) return null;
-	const dropTime = inn.beats[inn.dropBeat]!;
-	if (dropTime - inn.firstAudible < MIN_SKIPPED_INTRO) return null;
+	if (dropTime(inn) === null) return null;
 	const pre = 4 * PRE_BARS;
-	if (inn.dropBeat - pre < 0 || !steadyBeats(inn, inn.dropBeat - pre, pre + 8)) return null;
+	if (inn.dropBeat - pre < 0) return null;
+	// A song that breaks in from near silence has no beats to hold to before its drop. The drop itself is plain to hear, so it
+	// still lands where it should; only the tempos are left alone.
+	const steady = steadyBeats(inn, inn.dropBeat - pre, pre + 8);
 
 	// Where the drop falls in the outgoing song: on its last beat (a song that ends on a hit ends on the one), or where a
 	// long fade-out begins. The end of a song is where its beats are least steady (a live recording slows, a track
 	// ritards), so no steadiness is asked of it: all that is at stake is where its last bar meets the next song's build.
-	const soft = out.outroLen >= 6;
+	const soft = out.outroLen >= 2;
 	let outDrop = -1;
 	if (soft) {
-		const from = out.lastAudible - Math.min(out.outroLen, 16);
+		// The bar line nearest to it.
+		const from = out.lastAudible - out.outroLen - 120 / out.bpm;
 		outDrop = out.beats.findIndex((time, i) => time >= from && onBar(out, i));
 	} else {
 		for (let i = out.beats.length - 1; i >= 0; i--) {
@@ -430,7 +509,7 @@ function planDrop(out: Analysis, inn: Analysis): BeatMix | null {
 	const outBpm = tempoNear(out.beats, outDrop);
 	const inBpm = tempoNear(inn.beats, inn.dropBeat);
 	let best: { m: number; rate: number } | null = null;
-	for (const m of [1, 2, 0.5]) {
+	for (const m of steady ? [1, 2, 0.5] : []) {
 		const rate = outBpm / m / inBpm;
 		if (Math.abs(rate - 1) <= MAX_STRETCH && (!best || Math.abs(rate - 1) < Math.abs(best.rate - 1)))
 			best = { m, rate };
@@ -474,7 +553,27 @@ export function planFade(
 	overlap = clamp(overlap, 1, Math.max(1, Math.min(max, duration / 3)));
 
 	const end = outgoing ? outgoing.lastAudible : duration;
-	return { kind: 'fade', overlap, startAt: Math.max(0, end - overlap), trims: levelTrims(outgoing, incoming) };
+	// A long ending is faded from where it starts to thin out, not once there is little left to hear.
+	const startAt = Math.max(0, end - Math.max(overlap, outgoing?.outroLen ?? 0));
+	const drop = incoming ? dropTime(incoming) : null;
+	return {
+		kind: 'fade',
+		overlap,
+		startAt,
+		trims: levelTrims(outgoing, incoming),
+		...(drop !== null && { from: Math.max(0, drop - Math.min(2, overlap / 3)) })
+	};
+}
+
+/** Mixes already worked out: the player asks for the same one several times a second. */
+const planned = new WeakMap<Analysis, WeakMap<Analysis, BeatMix | null>>();
+
+function planBeat(outgoing: Analysis, incoming: Analysis): BeatMix | null {
+	let known = planned.get(outgoing);
+	if (!known) planned.set(outgoing, (known = new WeakMap()));
+	let mix = known.get(incoming);
+	if (mix === undefined) known.set(incoming, (mix = planDrop(outgoing, incoming) ?? planBeats(outgoing, incoming)));
+	return mix;
 }
 
 export function planMix(
@@ -483,20 +582,29 @@ export function planMix(
 	max: number,
 	duration: number
 ): Mix {
-	const beat = outgoing && incoming ? (planDrop(outgoing, incoming) ?? planBeats(outgoing, incoming)) : null;
+	const beat = outgoing && incoming ? planBeat(outgoing, incoming) : null;
 	return beat ?? planFade(outgoing, incoming, max, duration);
 }
 
 // ---------------------------------------------------------------- playing the overlap
 
+/**
+ * The volume of each song at a point (0 to 1) of an overlap. The next one is up to full by two thirds of the way, and the
+ * other holds on a little before it goes, so the new song is heard soon after it starts and the middle doesn't sag.
+ */
+export const fadeOut = (progress: number) => Math.cos((clamp((progress - 0.15) / 0.85, 0, 1) * Math.PI) / 2);
+export const fadeIn = (progress: number) => Math.sin((clamp(progress / 0.65, 0, 1) * Math.PI) / 2);
+
 /** How long the next song takes to return to its own tempo and volume once the other has gone. */
 const SETTLE = 8000;
+/** How long the outgoing song may stand still in a beatmatched mix before it is given up on. */
+const STALLED = 1200;
 
 /**
- * Lowers one element while raising the other, with equal power: the two volumes together stay as loud as one, so the
- * middle doesn't sag. The volume is read on every step, so a change by the listener during it is respected. The trims
+ * Lowers one element while raising the other (see fadeOut and fadeIn). The volume is read on every step, so a change by the listener during it is respected. The trims
  * hold the louder song down to the other's level; the next song's is then eased away once the first has gone. In a long
- * enough overlap the bass is swapped as well (see mixOutput.ts).
+ * enough overlap the bass is swapped as well (see mixOutput.ts). It waits for a next song whose sound has stopped arriving,
+ * rather than fading into silence.
  */
 export function crossfade(
 	from: HTMLMediaElement,
@@ -507,7 +615,8 @@ export function crossfade(
 	onDone: () => void,
 	onSettled: () => void
 ) {
-	const started = performance.now();
+	let elapsed = 0;
+	let last = performance.now();
 	const output = new MixOutput(from, to, seconds >= 2.5);
 	let done = false;
 	let cancelled = false;
@@ -540,13 +649,20 @@ export function crossfade(
 			});
 	};
 	const step = () => {
-		const progress = clamp((performance.now() - started) / (seconds * 1000), 0, 1);
+		const now = performance.now();
+		const gone = from.ended || from.paused;
+		const starved = to.paused || to.readyState < 3;
+		// With the other song gone there is nothing left to wait for, and no reason to come up slowly.
+		if (gone) elapsed += (now - last) * 4;
+		else if (!starved) elapsed += now - last;
+		last = now;
+		const progress = clamp(elapsed / (seconds * 1000), 0, 1);
 		mixLive.progress = progress;
-		mixLive.gone = 1 - Math.cos((progress * Math.PI) / 2);
+		mixLive.gone = 1 - fadeOut(progress);
 		const held = 1 - (1 - trims.out) * clamp(progress / 0.4, 0, 1);
 		output.set(
-			level() * held * Math.cos((progress * Math.PI) / 2),
-			level() * trims.in * Math.sin((progress * Math.PI) / 2),
+			level() * held * fadeOut(progress),
+			level() * trims.in * fadeIn(progress),
 			bassFor('out', progress),
 			bassFor('in', progress)
 		);
@@ -613,6 +729,8 @@ export function beatMix(
 	let relocked = false;
 	// The position the element reports moves in small steps, so the error is smoothed before it is acted on.
 	let smooth = 0;
+	let heardAt = outgoing.currentTime;
+	let movedAt = performance.now();
 
 	const settle = () => {
 		const from = incoming.playbackRate;
@@ -649,9 +767,17 @@ export function beatMix(
 
 	const step = () => {
 		const time = outgoing.currentTime;
+		if (time !== heardAt) {
+			heardAt = time;
+			movedAt = performance.now();
+		} else if (performance.now() - movedAt > STALLED) {
+			// The outgoing song has stopped arriving. The mix follows it, so it would hang here with the next song still quiet.
+			finish();
+			return;
+		}
 		const progress = clamp((time - mix.startAt) / mix.overlap, 0, 1);
 		mixLive.progress = progress;
-		mixLive.gone = 1 - Math.cos((progress * Math.PI) / 2);
+		mixLive.gone = 1 - fadeOut(progress);
 		const volume = level();
 		if (mix.drop) {
 			// A mix on a drop: the outgoing song is at full until the drop, then gone; the next one is there from the start of
@@ -671,8 +797,8 @@ export function beatMix(
 		} else {
 			const held = 1 - (1 - trims.out) * clamp(progress / 0.4, 0, 1);
 			output.set(
-				volume * held * Math.cos((progress * Math.PI) / 2),
-				volume * trims.in * Math.sin((progress * Math.PI) / 2),
+				volume * held * fadeOut(progress),
+				volume * trims.in * fadeIn(progress),
 				bassFor('out', progress),
 				bassFor('in', progress)
 			);
@@ -694,7 +820,9 @@ export function beatMix(
 				smooth = smooth * 0.75 + behind * 0.25;
 				// Within 6 ms the beats are as together as the ear can tell: left alone, rather than hunted.
 				const push = Math.abs(smooth) < 0.006 ? 0 : smooth;
-				incoming.playbackRate = mix.rate * (1 + clamp(push * 1.2, -0.04, 0.04));
+				const rate = mix.rate * (1 + clamp(push * 1.2, -0.04, 0.04));
+				// Each change is work for the browser's time-stretcher: ones too small to matter are not made.
+				if (Math.abs(rate - incoming.playbackRate) > 0.0005) incoming.playbackRate = rate;
 			}
 		}
 		if (progress >= 1 || outgoing.ended || outgoing.paused) finish();

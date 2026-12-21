@@ -87,7 +87,7 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 									}}
 									focusThumbOnChange={false}
 									initial={{ opacity: 0 }}
-									animate={{ opacity: 1, transition: { duration: 0.1 } }}
+									animate={{ opacity: 1, transition: { duration: 0.2 } }}
 									exit={{ opacity: 0, transition: { duration: 0.1 } }}
 								>
 									<SliderTrack>
@@ -98,18 +98,17 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 							) : (
 								<motion.div
 									key='loader'
-									initial={{ width: '0%', opacity: 0 }}
+									initial={{ opacity: 0 }}
 									animate={{
-										width: '100%',
 										opacity: 1,
-										transition: { duration: 0.1 }
+										transition: { duration: 0.2 }
 									}}
 									exit={{
-										width: '0%',
 										opacity: 0,
 										transition: { duration: 0.1 }
 									}}
 									style={{
+										width: '100%',
 										display: 'flex',
 										alignItems: 'center'
 									}}

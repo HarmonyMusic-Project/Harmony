@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { MdFullscreen, MdFullscreenExit, MdPause, MdPlayArrow } from 'react-icons/md';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { viewEnterAfter, viewHidden, viewLeave } from '../../util/motion';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { mixSettledAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
@@ -282,11 +283,11 @@ export default memo(function VideoView({ isShown }: Readonly<{ isShown: boolean 
 
 	return (
 		<motion.div
-			initial={{ opacity: 0, y: 14 }}
+			initial={viewHidden}
 			animate={
 				isShown
-					? { opacity: 1, y: 0, visibility: 'inherit', transition: { duration: 0.16, ease: 'easeOut', delay: 0.16 } }
-					: { opacity: 0, y: -8, transition: { duration: 0.16, ease: 'easeOut' }, transitionEnd: { visibility: 'hidden' } }
+					? { opacity: 1, y: 0, visibility: 'inherit', transition: viewEnterAfter }
+					: { opacity: 0, y: -8, transition: viewLeave, transitionEnd: { visibility: 'hidden' } }
 			}
 			// The same room around it as a page has.
 			style={{

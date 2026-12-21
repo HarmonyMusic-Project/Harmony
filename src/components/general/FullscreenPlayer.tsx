@@ -4,7 +4,6 @@ import {
 	Box,
 	Flex,
 	IconButton,
-	Image,
 	Slider,
 	SliderFilledTrack,
 	SliderThumb,
@@ -26,12 +25,18 @@ import {
 	MdSkipNext,
 	MdSkipPrevious,
 } from 'react-icons/md';
+import IconSwap from './IconSwap';
+import MixCover from './MixCover';
+import { EASE_OUT } from '../../util/motion';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
-import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
+import { mixTintAtom } from '../../atoms/MixTransitionAtom';
+import { currentMixAtom, handoverAtom, shownSongAtom, tintSongAtom } from '../../atoms/ShownSongAtom';
+import { useSongSeconds } from '../../hooks/useShownSong';
 import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
 import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { paletteAtom } from '../../atoms/PaletteAtom';
 import { useQueueEnds } from '../../hooks/useQueueEnds';
+import type { Media } from '../../types/content/Media';
 import type { Song } from '../../types/content/Song';
 import { getImageUrl } from '../../util/api';
 import { isLocalId } from '../../util/localFiles';
@@ -48,12 +53,16 @@ import Backdrop from './Backdrop';
 
 const command = (detail: string) => window.dispatchEvent(new CustomEvent('harmony-command', { detail }));
 
+const coverOf = (media: Media) => localCoverData(media.id) ?? (media.thumbnail ? getImageUrl(media.thumbnail) : null);
+
 /** How long the lyrics take to make room, or give it back, when a song has them or not. */
 const MAKE_ROOM = '0.45s cubic-bezier(0.2, 0.8, 0.2, 1)';
 
 /** The song's position, a slider the host can drag. Alone, so the time ticking does not draw the rest of the screen again. */
-function Progress({ duration }: Readonly<{ duration: number }>) {
-	const seconds = useAtomValue(currentSecondsAtom);
+function Progress({ id, duration }: Readonly<{ id: string; duration: number }>) {
+	const seconds = useAtomValue(useSongSeconds(id));
+	// Seeking moves the current song, which through a mix isn't the one shown yet.
+	const isCurrent = useAtomValue(currentMediaAtom)?.id === id;
 	const isHost = useAtomValue(isHostAtom);
 	const [drag, setDrag] = useState<number | null>(null);
 	const shown = drag ?? seconds;
@@ -70,6 +79,7 @@ function Progress({ duration }: Readonly<{ duration: number }>) {
 				step={0.5}
 				value={Math.min(shown, Math.max(duration, 1))}
 				isDisabled={!isHost || !duration}
+				isReadOnly={!isCurrent}
 				focusThumbOnChange={false}
 				onChange={setDrag}
 				onChangeEnd={(value) => {
@@ -257,7 +267,15 @@ function Volume() {
  */
 export default function FullscreenPlayer() {
 	const [open, setOpen] = useAtom(fullscreenPlayerAtom);
-	const media = useAtomValue(currentMediaAtom);
+	const current = useAtomValue(currentMediaAtom);
+	const shown = useAtomValue(shownSongAtom);
+	// Through a mix the name, the time and the lyrics stay with the song that is heard; the cover and the background
+	// dissolve into the coming one's the whole way.
+	const media = current && (shown ?? current);
+	const mix = useAtomValue(currentMixAtom);
+	const coverMedia = mix ? mix.to : media;
+	const tintMedia = useAtomValue(tintSongAtom);
+	const tint = useAtomValue(mixTintAtom);
 	// The app's own background, drawn again here: this covers the page, and the background is behind the page.
 	const palette = useAtomValue(paletteAtom);
 	const playing = useAtomValue(isPlayingAtom);
@@ -317,7 +335,8 @@ export default function FullscreenPlayer() {
 	const coverRef = useRef<HTMLDivElement>(null);
 	// A video file has a picture to show; any other file from this device has none.
 	const hasVideo = !!media && (!isLocalId(media.id) || !!(media as Song).video);
-	const cover = media ? (localCoverData(media.id) ?? (media.thumbnail ? getImageUrl(media.thumbnail) : null)) : null;
+	const cover = coverMedia ? coverOf(coverMedia) : null;
+	const mixed = useAtomValue(handoverAtom)?.to === media?.id;
 	// Without lyrics a phone has the room for a bigger cover.
 	const coverSize = { base: withLyrics ? '22vh' : 'min(100%, 42vh)', lg: 'min(100%, 56vh)' };
 
@@ -326,10 +345,9 @@ export default function FullscreenPlayer() {
 			{open && media && (
 				<motion.div
 					key='fullscreen-player'
-					initial={{ opacity: 0, y: 24 }}
-					animate={{ opacity: 1, y: 0 }}
-					exit={{ opacity: 0, y: 24 }}
-					transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
+					initial={{ opacity: 0, y: 48 }}
+					animate={{ opacity: 1, y: 0, transition: { duration: 0.42, ease: EASE_OUT } }}
+					exit={{ opacity: 0, y: 32, transition: { duration: 0.2, ease: 'easeIn' } }}
 					// Above the page and the player bar, under the menus and dialogs that open from it.
 					style={{
 						position: 'fixed',
@@ -343,8 +361,8 @@ export default function FullscreenPlayer() {
 					aria-label='Full screen player'
 				>
 					<div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
-						<Backdrop palette={palette} />
-						<ArtBackdrop src={media.thumbnail ?? null} active />
+						<Backdrop palette={palette} fadeMs={tint ?? undefined} />
+						<ArtBackdrop src={tintMedia?.thumbnail ?? null} active fadeMs={tint ?? undefined} />
 						<div
 							style={{
 								position: 'absolute',
@@ -444,59 +462,61 @@ export default function FullscreenPlayer() {
 									transition={`max-width ${MAKE_ROOM}`}
 									sx={{ aspectRatio: '1' }}
 								>
-									{cover ? (
-										<Image
-											src={cover}
-											alt=''
-											draggable={false}
-											position='relative'
-											borderRadius='14px'
-											boxShadow='0 8px 24px #00000040'
-											objectFit='cover'
-											w='100%'
-											h='100%'
-										/>
-									) : (
-										<Box
-											position='relative'
-											w='100%'
-											h='100%'
-											borderRadius='14px'
-											bg='whiteAlpha.200'
-										/>
-									)}
+									<MixCover src={cover} mix={video || !mix ? null : { from: coverOf(mix.from), to: coverOf(mix.to), seconds: mix.seconds }} />
+									<AnimatePresence>
 									{hasVideo && video && (
 										// In the cover's square, the whole picture fitting in it, whatever its shape.
-										<Box position='absolute' inset={0} borderRadius='14px' overflow='hidden' bg='#000000'>
+										<motion.div
+											initial={{ opacity: 0 }}
+											animate={{ opacity: 1 }}
+											exit={{ opacity: 0 }}
+											transition={{ duration: 0.25, ease: 'easeOut' }}
+											style={{ position: 'absolute', inset: 0, borderRadius: '14px', overflow: 'hidden', background: '#000000' }}
+										>
 											<Picture
 												key={media.id}
 												id={media.id}
 												poster={media.thumbnail ? getImageUrl(media.thumbnail) : undefined}
 											/>
-										</Box>
+										</motion.div>
 									)}
+									</AnimatePresence>
 								</Box>
 							</Flex>
 							<Box
+								// Over the pieces of the cover that fly past it in a mix.
+								position='relative'
+								zIndex={1}
 								minW={0}
 								textAlign={withLyrics ? undefined : 'center'}
 								// The name and the artists open their pages, which are under this, so it is put away first.
 								onClickCapture={(event) => (event.target as HTMLElement).closest('[role=link]') && setOpen(false)}
 								onKeyDownCapture={(event) => event.key === 'Enter' && (event.target as HTMLElement).closest?.('[role=link]') && setOpen(false)}
 							>
-								<Text fontSize={{ base: 'xl', lg: '2xl' }} fontWeight='800' noOfLines={2}>
-									<SongLink id={media.id}>{media.name}</SongLink>
-								</Text>
-								<Text fontSize={{ base: 'md', lg: 'lg' }} opacity={0.8} noOfLines={1}>
-									{media.artists && media.artists.length > 0 ? (
-										// Each artist of the song is its own link.
-										<LinkedText text={media.artist.name} links={media.artists} namesAreArtists />
-									) : (
-										<EntityLink id={media.artist.id ?? ''}>{media.artist.name}</EntityLink>
-									)}
-								</Text>
+								{/* Changes with the lyrics: the one goes, the other comes. */}
+								<AnimatePresence initial={false} mode='wait'>
+									<motion.div
+										key={media.id}
+										// A mix brings the name in out of a blur, along with the first lines of the lyrics.
+										initial={mixed ? { opacity: 0, y: 28, filter: 'blur(10px)' } : { opacity: 0, y: 8 }}
+										animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: mixed ? 0.8 : 0.35, ease: EASE_OUT } }}
+										exit={{ opacity: 0, y: -10, transition: { duration: 0.2, ease: 'easeIn' } }}
+									>
+										<Text fontSize={{ base: 'xl', lg: '2xl' }} fontWeight='800' noOfLines={2}>
+											<SongLink id={media.id}>{media.name}</SongLink>
+										</Text>
+										<Text fontSize={{ base: 'md', lg: 'lg' }} opacity={0.8} noOfLines={1}>
+											{media.artists && media.artists.length > 0 ? (
+												// Each artist of the song is its own link.
+												<LinkedText text={media.artist.name} links={media.artists} namesAreArtists />
+											) : (
+												<EntityLink id={media.artist.id ?? ''}>{media.artist.name}</EntityLink>
+											)}
+										</Text>
+									</motion.div>
+								</AnimatePresence>
 							</Box>
-							<Progress duration={media.duration ?? 0} />
+							<Progress id={media.id} duration={media.duration ?? 0} />
 							{/* The play buttons in the middle, the volume at the far left without pushing them off centre. */}
 							<Box
 								display='grid'
@@ -522,10 +542,10 @@ export default function FullscreenPlayer() {
 										icon={
 											busy ? (
 												<Spinner />
-											) : playing ? (
-												<MdPause size={40} />
 											) : (
-												<MdPlayArrow size={40} />
+												<IconSwap name={playing ? 'pause' : 'play'}>
+													{playing ? <MdPause size={40} /> : <MdPlayArrow size={40} />}
+												</IconSwap>
 											)
 										}
 										onClick={() => command('play-pause')}

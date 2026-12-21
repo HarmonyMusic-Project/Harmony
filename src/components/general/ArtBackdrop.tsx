@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 import { getImageProxyURL } from '../../util/api';
+import { paced } from '../../util/pace';
 
 const VERT = 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }';
 
@@ -121,7 +122,8 @@ void main(){
 }`;
 const FADE_MS = 1500;
 const TEXTURE = 512;
-const FRAME_MS = 33;
+/** The least time between two drawings (ms). It drifts a few pixels a step under a 46px blur, so 15 a second look like 60. */
+const FRAME_MS = 50;
 /** How fast the copies drift and twist, 1 being the test page's pace. */
 const SPEED = 0.4;
 
@@ -260,8 +262,7 @@ export default memo(function ArtBackdrop({
 		let time = 14;
 		let last = 0;
 		let drawn = 0;
-		let frame = 0;
-		let running = false;
+		let stop: (() => void) | undefined;
 
 		const bind = (unit: number, texture: WebGLTexture | null) => {
 			gl.activeTexture(gl.TEXTURE0 + unit);
@@ -299,9 +300,8 @@ export default memo(function ArtBackdrop({
 		redraw = () => draw(performance.now());
 
 		const loop = (now: number) => {
-			if (!running) return;
-			frame = requestAnimationFrame(loop);
-			if (now - drawn < FRAME_MS) return;
+			// One picture fading into another is quicker than the drift: every step counts then.
+			if (!from && now - drawn < FRAME_MS) return;
 			if (!reduced) time += Math.min(0.1, (now - (last || now)) / 1000) * SPEED;
 			last = now;
 			drawn = now;
@@ -334,14 +334,13 @@ export default memo(function ArtBackdrop({
 				setReady(true);
 			},
 			start: () => {
-				if (running) return;
-				running = true;
+				if (stop) return;
 				last = 0;
-				frame = requestAnimationFrame(loop);
+				stop = paced(loop);
 			},
 			stop: () => {
-				running = false;
-				cancelAnimationFrame(frame);
+				stop?.();
+				stop = undefined;
 			}
 		};
 

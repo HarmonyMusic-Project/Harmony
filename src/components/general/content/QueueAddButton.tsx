@@ -6,6 +6,7 @@ import { currentPlaylistAtom } from '../../../atoms/CurrentPlaylistAtom';
 import { useQueueActions } from '../../../hooks/useQueueActions';
 import type { ShelfItem } from '../../../util/api';
 import { shelfSong } from '../../../util/shelfSong';
+import IconSwap from '../IconSwap';
 
 /** Adds a song to the queue without playing it. Shows on hover (always on touch screens) in a row or card. */
 export default function QueueAddButton({ item, ...rest }: Readonly<{ item: ShelfItem } & Record<string, unknown>>) {
@@ -22,7 +23,7 @@ export default function QueueAddButton({ item, ...rest }: Readonly<{ item: Shelf
 			aria-label={queued ? 'In the queue' : 'Add to queue'}
 			title={queued ? 'In the queue' : 'Add to queue'}
 			isDisabled={queued}
-			icon={queued ? <MdPlaylistAddCheck fontSize='22px' /> : <MdPlaylistAdd fontSize='22px' />}
+			icon={<IconSwap name={queued ? 'queued' : 'add'}>{queued ? <MdPlaylistAddCheck fontSize='22px' /> : <MdPlaylistAdd fontSize='22px' />}</IconSwap>}
 			opacity={{ base: 1, md: queued ? 0.6 : 0 }}
 			_groupHover={{ opacity: 1 }}
 			_groupFocusVisible={{ opacity: 1 }}

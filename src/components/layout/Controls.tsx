@@ -17,6 +17,8 @@ import {
 } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { EASE_OUT, menuMotion } from '../../util/motion';
+import IconSwap from '../general/IconSwap';
 import { downloadAtom } from '../../atoms/DownloadAtom';
 import { saveToPlaylistAtom } from '../../atoms/SaveToPlaylistAtom';
 import { useSongRating } from '../../hooks/useSongRating';
@@ -187,7 +189,7 @@ export default memo(function Controls() {
 		<Menu placement='top-end' isLazy>
 			<MenuButton as={IconButton} variant='ghost' icon={<MdMoreVert fontSize='24px' />} aria-label='More' flexShrink={0} />
 			<Portal>
-				<MenuList {...menuSurface} minW='220px' zIndex={20}>
+				<MenuList {...menuSurface} motionProps={menuMotion} minW='220px' zIndex={20}>
 					<Flex align='center' gap='14px' pl='12px' pr='22px' pt='4px' pb='8px'>
 						<IconButton size='sm' variant='ghost' icon={volumeIcon} aria-label='Mute' onClick={toggleMute} />
 						{volumeSlider}
@@ -282,7 +284,7 @@ export default memo(function Controls() {
 			<Flex flexShrink={0} gap='0px'>
 				<IconButton
 					variant='ghost'
-					icon={like.rating === 'LIKE' ? <MdThumbUp fontSize='22px' /> : <MdThumbUpOffAlt fontSize='22px' />}
+					icon={<IconSwap name={like.rating === 'LIKE' ? 'on' : 'off'}>{like.rating === 'LIKE' ? <MdThumbUp fontSize='22px' /> : <MdThumbUpOffAlt fontSize='22px' />}</IconSwap>}
 					aria-label={like.failed ? "Couldn't update. Try again" : like.rating === 'LIKE' ? 'Remove from Liked songs' : 'Add to Liked songs'}
 					title={like.failed ? "Couldn't update. Try again" : undefined}
 					color={like.failed ? 'red.300' : undefined}
@@ -291,7 +293,7 @@ export default memo(function Controls() {
 				/>
 				<IconButton
 					variant='ghost'
-					icon={like.rating === 'DISLIKE' ? <MdThumbDown fontSize='22px' /> : <MdThumbDownOffAlt fontSize='22px' />}
+					icon={<IconSwap name={like.rating === 'DISLIKE' ? 'on' : 'off'}>{like.rating === 'DISLIKE' ? <MdThumbDown fontSize='22px' /> : <MdThumbDownOffAlt fontSize='22px' />}</IconSwap>}
 					aria-label={like.failed ? "Couldn't update. Try again" : like.rating === 'DISLIKE' ? 'Remove dislike' : 'Dislike'}
 					title={like.failed ? "Couldn't update. Try again" : undefined}
 					color={like.failed ? 'red.300' : undefined}
@@ -316,7 +318,7 @@ export default memo(function Controls() {
 	const loopButton = (
 		<IconButton
 			variant='ghost'
-			icon={mediaControls?.isLooping ? <MdRepeatOn fontSize='24px' /> : <MdRepeat fontSize='24px' />}
+			icon={<IconSwap name={mediaControls?.isLooping ? 'on' : 'off'}>{mediaControls?.isLooping ? <MdRepeatOn fontSize='24px' /> : <MdRepeat fontSize='24px' />}</IconSwap>}
 			aria-label='Toggle Loop'
 			aria-pressed={!!mediaControls?.isLooping}
 			onClick={toggleLoop}
@@ -332,9 +334,9 @@ export default memo(function Controls() {
 					w='100%'
 					p={discordActivityStatus.isOverlay ? '15px' : '20px'}
 					pt='0px'
-					initial={{ y: 10, opacity: 0 }}
-					animate={{ y: 0, opacity: 1 }}
-					exit={{ y: 10, opacity: 0 }}
+					initial={{ y: 24, opacity: 0 }}
+					animate={{ y: 0, opacity: 1, transition: { duration: 0.4, ease: EASE_OUT } }}
+					exit={{ y: 16, opacity: 0, transition: { duration: 0.16, ease: 'easeIn' } }}
 				>
 					<Flex w='100%' h='100%' direction='column' gap='10px'>
 						{discordActivityStatus.isOverlay && (
@@ -396,11 +398,9 @@ export default memo(function Controls() {
 									/>
 									<IconButton
 										icon={
-											mediaControls?.isPlaying || mediaControls?.isLoading ? (
-												<MdPause fontSize='26px' />
-											) : (
-												<MdPlayArrow fontSize='26px' />
-											)
+											<IconSwap name={mediaControls?.isPlaying || mediaControls?.isLoading ? 'pause' : 'play'}>
+												{mediaControls?.isPlaying || mediaControls?.isLoading ? <MdPause fontSize='26px' /> : <MdPlayArrow fontSize='26px' />}
+											</IconSwap>
 										}
 										size={isTight ? 'md' : 'lg'}
 										isDisabled={!isHost || mediaControls?.isLoading}

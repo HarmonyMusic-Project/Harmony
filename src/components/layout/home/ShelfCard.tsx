@@ -11,6 +11,7 @@ import SoundWave, { coverTreatment } from '../../general/content/SoundWave';
 import { useEntityMenu } from '../../../hooks/useEntityMenu';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { shelfSong } from '../../../util/shelfSong';
+import { playReveal, pressable } from '../../../util/motion';
 import { warmItem } from '../../../util/warmPage';
 
 export const hiddenScrollbar = {
@@ -50,6 +51,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 			borderRadius='12px'
 			outline='none'
 			transition='background 0.2s'
+			sx={pressable}
 			_hover={{ bg: '#FFFFFF14' }}
 			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
 			onClick={run}
@@ -69,7 +71,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 			<Box
 				position='relative'
 				w='100%'
-				sx={{ aspectRatio: isVideo ? '16 / 9' : '1 / 1', ...coverTreatment(isNowPlaying) }}
+				sx={{ aspectRatio: isVideo ? '16 / 9' : '1 / 1', ...coverTreatment(isNowPlaying, true) }}
 				borderRadius={isArtist ? '50%' : '8px'}
 				overflow='hidden'
 				bg='#FFFFFF10'
@@ -94,6 +96,7 @@ export const ShelfCard = memo(function ShelfCard({ item }: Readonly<{ item: Shel
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}
 					transition='opacity 0.2s'
+					sx={playReveal}
 				>
 					{busy ? <Spinner /> : isNowPlaying ? <SoundWave height={28} /> : <MdPlayArrow fontSize='44px' />}
 				</Center>

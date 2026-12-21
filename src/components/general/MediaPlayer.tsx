@@ -42,9 +42,24 @@ const playbackURL = (id: string) => (isLocalId(id) ? (localObjectURL(id) ?? shar
 /** One of the two audio elements. One plays the song; the other is made ready with the next, so they can overlap. */
 type Deck = { url?: string; mediaId?: string };
 /** The next song, once made ready on the deck that isn't playing. */
-type Armed = { id: string; deck: number; startOffset: number };
+type Armed = { id: string; deck: number };
 /** How long before the next song takes over it is made ready for the Lyrics tab. */
 const PREFETCH_SECONDS = 10;
+/** How long before the end of a song Automix fetches the next: early enough for a slow answer, or a second try. */
+const ARM_SECONDS = 120;
+/** With this little left, a next song that hasn't arrived whole is streamed instead, so it can at least start on time. */
+const LATE_SECONDS = 25;
+/** How long to leave a next song that couldn't be fetched before trying again. */
+const REARM_AFTER = 8000;
+/** How long a picked song may take to load while the one before plays on. */
+const HANDOVER_WAIT = 4000;
+/** How many seconds a song may stand still, when it should be playing, before it is loaded again. */
+const STUCK_SECONDS = 15;
+/** How often a song is loaded again before it is given up on, and how many in a row are passed over before stopping. */
+const MAX_RELOADS = 2;
+const MAX_PASSED_OVER = 3;
+/** For how long after the last song ended suggestions that arrive late still carry on from it. */
+const CARRY_ON_FOR = 30_000;
 
 export default memo(function MediaPlayer() {
 	const [decks, setDecks] = useState<Deck[]>([{}, {}]);
@@ -57,7 +72,12 @@ export default memo(function MediaPlayer() {
 		setActiveState(index);
 	}, []);
 	// The deck that is fading out while the other fades in.
-	const [fadingDeck, setFadingDeck] = useState<number | null>(null);
+	const [fadingDeck, setFadingDeckState] = useState<number | null>(null);
+	const fadingRef = useRef<number | null>(null);
+	const setFadingDeck = useCallback((index: number | null) => {
+		fadingRef.current = index;
+		setFadingDeckState(index);
+	}, []);
 	const deckRefs = useRef<any[]>([null, null]);
 	// Everything below reads "the player" as whichever deck is playing now.
 	const playerRef = useMemo(
@@ -98,6 +118,15 @@ export default memo(function MediaPlayer() {
 	const store = useStore();
 	const lastCorrection = useRef(0);
 
+	/**
+	 * Whether the deck being heard holds the song the app shows. While a picked song loads on the other deck it doesn't: what
+	 * the deck then reports (its time, its length, its end) is about the song before, and says nothing of the current one.
+	 */
+	const isDeckCurrent = useCallback(() => {
+		const id = store.get(currentMediaAtom)?.id;
+		return !!id && decksRef.current[activeRef.current]?.mediaId === id;
+	}, [store]);
+
 	// The host's player decides for itself; a guest's copies what the room last said about this song.
 	const shouldPlay = useCallback(
 		() => store.get(isHostAtom) || roomPlayback.mediaId !== store.get(currentMediaAtom)?.id || roomPlayback.isPlaying,
@@ -136,6 +165,7 @@ export default memo(function MediaPlayer() {
 		const seconds = Math.round(audio?.duration ?? 0);
 		if (!media || !Number.isFinite(seconds) || seconds <= 0 || Math.abs(seconds - media.duration) <= 1) return;
 		// Right after a change of song the element can still hold the previous one.
+		if (!isDeckCurrent()) return;
 		if (!audio?.currentSrc.startsWith('blob:') && !audio?.currentSrc.includes(media.id)) return;
 
 		setCurrentMedia({ ...media, duration: seconds });
@@ -146,7 +176,7 @@ export default memo(function MediaPlayer() {
 				...queue,
 				[media.id]: { ...queued, duration: seconds }
 			});
-	}, [store, setCurrentMedia, setCurrentPlaylist]);
+	}, [store, isDeckCurrent, setCurrentMedia, setCurrentPlaylist]);
 
 	// What Discord shows: the song, and while it plays how far along it is, worked out from the audio itself (not from when it
 	// was asked for, which is earlier than when it starts). Paused, it shows no progress, as Discord would keep counting.
@@ -157,7 +187,8 @@ export default memo(function MediaPlayer() {
 		activityTimer.current = window.setTimeout(() => {
 			const media = store.get(currentMediaAtom);
 			const audio = playerRef.current as HTMLMediaElement | null;
-			if (!media || !audio) return;
+			// While the song loads elsewhere there is no telling where it is: this is asked for again once it comes in.
+			if (!media || !audio || !isDeckCurrent()) return;
 			const playing = !audio.paused && !audio.ended && audio.readyState >= 3;
 			const length = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : media.duration;
 			const start = Math.round(Date.now() - audio.currentTime * 1000);
@@ -181,7 +212,7 @@ export default memo(function MediaPlayer() {
 				window.api.setActivity(activity);
 			}
 		}, 800);
-	}, [store]);
+	}, [store, isDeckCurrent]);
 	useEffect(() => () => window.clearTimeout(activityTimer.current), []);
 
 	// react-player starts its audio without catching a refusal, so every skip that stops a song just as it starts logs
@@ -226,8 +257,21 @@ export default memo(function MediaPlayer() {
 	// The deck whose time the player bar shows, while it shows a mix: that of the song going.
 	const shownMixRef = useRef<{ deck: number } | null>(null);
 	const [, redraw] = useState(0);
+	/** The song that ended with nothing to follow it, and when. */
+	const ranOutRef = useRef<{ id: string; at: number } | null>(null);
 	const triggeredRef = useRef<string | null>(null);
 	const watchRef = useRef<ReturnType<typeof setInterval>>();
+	/** The moment being watched for, and the song it is in. */
+	const watchedRef = useRef<{ id: string; moment: number } | null>(null);
+	const stopWatching = useCallback(() => {
+		clearInterval(watchRef.current);
+		watchRef.current = undefined;
+		watchedRef.current = null;
+	}, []);
+	/** Stops the download of the next song. */
+	const armAbortRef = useRef<AbortController | null>(null);
+	/** The next song that couldn't be had, when, and whether that was by streaming it. */
+	const armFailedRef = useRef<{ id: string; at: number; streamed: boolean } | null>(null);
 	const studiedRef = useRef<string | null>(null);
 	const discordRef = useRef(false);
 	discordRef.current = discordActivityStatus.isActivity;
@@ -247,63 +291,93 @@ export default memo(function MediaPlayer() {
 			// Nothing to stop.
 		}
 		const url = decksRef.current[index]?.url;
+		if (!url) return;
 		setDecks((prev) => prev.map((deck, i) => (i === index ? {} : deck)));
 		// Once the element has let go of it.
-		if (url?.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(url), 1500);
+		if (url.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(url), 1500);
 	}, []);
+
+	/** Ends an overlap at once, with nothing left of it: the song going is stopped and its deck is free for another. */
+	const abandonMix = useCallback(() => {
+		endMix(true);
+		shownMixRef.current = null;
+		setMixTransition(null);
+		const going = fadingRef.current;
+		setFadingDeck(null);
+		if (going !== null && going !== activeRef.current) freeDeck(going);
+	}, [endMix, setMixTransition, setFadingDeck, freeDeck]);
 
 	const discardArmed = useCallback(() => {
 		armingRef.current = null;
+		armAbortRef.current?.abort();
+		armAbortRef.current = null;
 		const armed = armedRef.current;
 		armedRef.current = null;
 		if (armed && armed.deck !== activeRef.current && decksRef.current[armed.deck]?.mediaId === armed.id)
 			freeDeck(armed.deck);
 	}, [freeDeck]);
 
+	/** Puts the next song on the idle deck, where it loads and waits. */
+	const armWith = useCallback((id: string, url: string) => {
+		const deck = 1 - activeRef.current;
+		setDecks((prev) => prev.map((d, i) => (i === deck ? { url, mediaId: id } : d)));
+		armedRef.current = { id, deck };
+	}, []);
+
+	/** Makes the next song ready. `late` if there is no more time to fetch it whole: it is streamed. */
 	const arm = useCallback(
-		(id: string) => {
-			const idle = 1 - activeRef.current;
-			if (armingRef.current === id || (armedRef.current?.id === id && armedRef.current.deck === idle)) return;
+		(id: string, late: boolean) => {
+			if (armedRef.current?.id === id && armedRef.current.deck === 1 - activeRef.current) return;
+			if (armingRef.current === id && !late) return;
+			const failed = armFailedRef.current?.id === id ? armFailedRef.current : null;
+			if (failed && Date.now() - failed.at < REARM_AFTER && (failed.streamed || !late)) return;
+
 			discardArmed();
+			if (late) {
+				const url = playbackURL(id);
+				if (url) armWith(id, url);
+				return;
+			}
+			const stop = new AbortController();
 			armingRef.current = id;
-			void prepare(id).then((result) => {
-				if (armingRef.current !== id) {
+			armAbortRef.current = stop;
+			void prepare(id, stop.signal).then((result) => {
+				if (stop.signal.aborted || armAbortRef.current !== stop) {
 					if (result) URL.revokeObjectURL(result.url);
 					return;
 				}
 				armingRef.current = null;
-				const deck = 1 - activeRef.current;
-				// A song that couldn't be fetched whole still streams, so the next one at least starts without a gap.
-				setDecks((prev) =>
-					prev.map((d, i) => (i === deck ? { url: result?.url ?? playbackURL(id), mediaId: id } : d))
-				);
-				armedRef.current = {
-					id,
-					deck,
-					startOffset: Math.min(result?.analysis?.firstAudible ?? 0, 8)
-				};
+				armAbortRef.current = null;
+				if (result) armWith(id, result.url);
+				else armFailedRef.current = { id, at: Date.now(), streamed: false };
 			});
 		},
-		[discardArmed]
+		[discardArmed, armWith]
 	);
 
-	/** Brings in the song made ready. False if it isn't there to bring in, and the song loads as usual. */
+	/**
+	 * Brings in the song made ready. False if it isn't there to bring in, and the song loads as usual. `play` is whether it is
+	 * to start playing (not if the listener paused while it was on its way).
+	 */
 	const startArmed = useCallback(
-		(armed: Armed, media: NonNullable<typeof currentMedia>) => {
+		(armed: Armed, media: NonNullable<typeof currentMedia>, play = true) => {
 			const outIndex = activeRef.current;
 			const inIndex = armed.deck;
 			const outgoing = deckRefs.current[outIndex] as HTMLMediaElement | null;
 			const incoming = deckRefs.current[inIndex] as HTMLMediaElement | null;
 			if (inIndex === outIndex || !incoming || decksRef.current[inIndex]?.mediaId !== media.id) return false;
+			// A song that failed to load would be silence, with nothing to say so.
+			if (incoming.error) return false;
+			const ready = incoming.readyState >= 3;
 
 			// An easing back to tempo from an earlier mix is cut short: the outgoing song must be at its own speed.
-			endMix(true);
+			abandonMix();
 			// Muted, a mix has no volume to make: its graph (see mixOutput.ts) can't hear the mute that the elements do.
 			const level = () => {
 				const controls = store.get(mediaControlsAtom);
 				return controls?.isMuted ? 0 : levelOf(controls?.volume ?? 1);
 			};
-			const willPlay = shouldPlay();
+			const willPlay = play && shouldPlay();
 			const outPlaying = !!outgoing && !outgoing.paused && !outgoing.ended && outgoing.duration > 0;
 			const seconds = MIX_SECONDS;
 			const outAnalysis = analysisOf(decksRef.current[outIndex]?.mediaId ?? '');
@@ -317,6 +391,7 @@ export default memo(function MediaPlayer() {
 				mix.kind === 'beat' &&
 				outPlaying &&
 				willPlay &&
+				ready &&
 				now >= mix.startAt - 0.6 &&
 				now <= mix.startAt + mix.overlap * 0.5
 					? mix
@@ -325,7 +400,10 @@ export default memo(function MediaPlayer() {
 			const natural = outPlaying && now >= fadeMix.startAt - 4;
 			// Never longer than what is left of the song: after a seek to near the end, the fade is what remains of it.
 			const remaining = outPlaying ? outgoing.duration - now : 0;
-			const fade = beat ? 0 : outPlaying && willPlay ? Math.min(natural ? fadeMix.overlap : 1.2, Math.max(0.8, remaining)) : 0;
+			const fade = beat ? 0 : outPlaying && willPlay && ready ? Math.min(natural ? fadeMix.overlap : 1.2, Math.max(0.8, remaining)) : 0;
+
+			// A skip starts the song from its beginning; the end of the one before can bring it in past a long quiet intro.
+			const startOffset = (natural ? fadeMix.from : undefined) ?? Math.min(inAnalysis?.firstAudible ?? 0, 8);
 
 			armedRef.current = null;
 			mixingRef.current = !!beat || fade > 0;
@@ -365,7 +443,7 @@ export default memo(function MediaPlayer() {
 				setFadingDeck(outIndex);
 			} else {
 				try {
-					incoming.currentTime = armed.startOffset;
+					incoming.currentTime = startOffset;
 				} catch {
 					// It starts from the beginning.
 				}
@@ -393,15 +471,16 @@ export default memo(function MediaPlayer() {
 			if (willPlay) void incoming.play()?.catch(() => {});
 
 			// What the player's events would have done: this deck has been loaded and ready while idle, so none will come.
-			setCurrentSeconds(armed.startOffset);
+			setCurrentSeconds(incoming.currentTime);
 			publishMetadata(media);
 			listenTo(incoming);
 			player.element = incoming;
 			lastCorrection.current = 0;
 			applyRealDuration();
+			// If it isn't ready after all, its own events say when it is.
 			patchControls({
 				isBuffering: false,
-				isLoading: false,
+				isLoading: !ready,
 				isPlaying: willPlay
 			});
 			sendActivity();
@@ -412,8 +491,9 @@ export default memo(function MediaPlayer() {
 			store,
 			shouldPlay,
 			setActive,
+			setFadingDeck,
 			freeDeck,
-			endMix,
+			abandonMix,
 			setMixTransition,
 			setMixFromSeconds,
 			setCurrentSeconds,
@@ -443,21 +523,21 @@ export default memo(function MediaPlayer() {
 		if (!store.get(automixOnAtom) || !canFade() || discordRef.current) return;
 		const media = store.get(currentMediaAtom);
 		const element = playerRef.current as HTMLMediaElement | null;
-		if (!media || !element || element.paused || !(element.duration > 0) || mixRef.current) return;
-		if (store.get(mediaControlsAtom)?.isLooping) return;
+		if (!media || !element || element.paused || !(element.duration > 0) || mixRef.current || !isDeckCurrent()) return;
+		if (store.get(mediaControlsAtom)?.isLooping) return stopWatching();
 
 		const remaining = element.duration - element.currentTime;
 		// This song has no copy of its own to be read from (it started streaming), so it is fetched once more, early.
-		if (remaining <= 150 && !analysisOf(media.id) && studiedRef.current !== media.id) {
+		if (remaining <= ARM_SECONDS + 30 && !analysisOf(media.id) && studiedRef.current !== media.id) {
 			studiedRef.current = media.id;
 			void study(media.id);
 		}
 		// Early enough for a slow first fetch of the next song (the server may have to prepare it) to be done in time.
-		if (remaining > 90) return;
+		if (remaining > ARM_SECONDS) return stopWatching();
 
 		const next = nextAfter(media.id);
-		if (!next) return;
-		arm(next.id);
+		if (!next) return stopWatching();
+		arm(next.id, remaining <= LATE_SECONDS);
 
 		if (!store.get(isHostAtom) || triggeredRef.current === media.id) return;
 		const analysis = analysisOf(media.id);
@@ -466,38 +546,35 @@ export default memo(function MediaPlayer() {
 
 		// The next song never waits for the end of the file: where this one's sound ends, the silence after it is not played.
 		let moment = analysis ? analysis.lastAudible - 0.05 : Number.POSITIVE_INFINITY;
-		let exact = false;
 		const armed = armedRef.current;
-		if (armed && armed.id === next.id) {
+		const waiting = armed?.id === next.id ? (deckRefs.current[armed.deck] as HTMLMediaElement | null) : null;
+		// Only a song that can play is mixed in: one still loading is left until this one's sound ends.
+		if (waiting && !waiting.error && waiting.readyState >= 3) {
 			const mix = planMix(analysis, analysisOf(next.id), seconds, element.duration);
 			if (mix.startAt - (mix.kind === 'beat' ? 0.04 : 0) < moment) moment = mix.startAt - (mix.kind === 'beat' ? 0.04 : 0);
-			// A beatmatched mix begins on a bar line to within a few milliseconds, which the player's four-a-second
-			// updates are too coarse to catch.
-			exact = mix.kind === 'beat';
 		}
 		if (!Number.isFinite(moment)) return;
 
 		const trigger = () => {
-			clearInterval(watchRef.current);
-			watchRef.current = undefined;
+			stopWatching();
 			triggeredRef.current = media.id;
 			commandRef.current('next');
 		};
-		if (element.currentTime >= moment) {
-			trigger();
-		} else if ((exact || moment - element.currentTime < 1.2) && element.currentTime >= moment - 1.2 && !watchRef.current) {
-			// The last moment is watched closely: the position it is watched for is the one that would otherwise be missed.
-			watchRef.current = setInterval(() => {
-				const playing = playerRef.current as HTMLMediaElement | null;
-				if (!playing || playing.paused || store.get(currentMediaAtom)?.id !== media.id) {
-					clearInterval(watchRef.current);
-					watchRef.current = undefined;
-				} else if (playing.currentTime >= moment) {
-					trigger();
-				}
-			}, 8);
-		}
-	}, [store, playerRef, nextAfter, arm]);
+		if (element.currentTime >= moment) return trigger();
+		if (element.currentTime < moment - 1.2) return stopWatching();
+
+		// The last moment is watched closely: the position it is watched for is the one that would otherwise be missed.
+		watchedRef.current = { id: media.id, moment };
+		watchRef.current ??= setInterval(() => {
+			const playing = playerRef.current as HTMLMediaElement | null;
+			const watched = watchedRef.current;
+			if (!watched || !playing || playing.paused || store.get(currentMediaAtom)?.id !== watched.id || !isDeckCurrent()) {
+				stopWatching();
+			} else if (playing.currentTime >= watched.moment) {
+				trigger();
+			}
+		}, 8);
+	}, [store, playerRef, nextAfter, arm, isDeckCurrent, stopWatching]);
 
 	// Turned off by the listener: an overlap going on is finished, and nothing is kept ready for the next song.
 	const automix = useAtomValue(automixOnAtom);
@@ -505,9 +582,8 @@ export default memo(function MediaPlayer() {
 		if (automix) return;
 		endMix(false);
 		discardArmed();
-		clearInterval(watchRef.current);
-		watchRef.current = undefined;
-	}, [automix, endMix, discardArmed]);
+		stopWatching();
+	}, [automix, endMix, discardArmed, stopWatching]);
 
 	// Paused: the overlap is over at once.
 	useEffect(() => {
@@ -516,10 +592,134 @@ export default memo(function MediaPlayer() {
 	useEffect(
 		() => () => {
 			clearInterval(watchRef.current);
+			armAbortRef.current?.abort();
 			mixRef.current?.cancel?.();
 		},
 		[]
 	);
+
+	/**
+	 * Brings in a song loading on the idle deck once it can play, the song going playing on until then. If that takes too
+	 * long, or the song going is over first, it takes its place there and goes on loading: it is not asked for again.
+	 */
+	const bringInWhenReady = (deck: number, media: NonNullable<typeof currentMedia>, setup: number) => {
+		// The song going is not stopped to load the next.
+		patchControls({ isPlaying: true });
+		setCurrentSeconds(0);
+		const began = performance.now();
+		const poll = setInterval(() => {
+			// Another song was chosen meanwhile, and its own setup has taken over.
+			if (setup !== setupCountRef.current) return clearInterval(poll);
+			const loading = decksRef.current[deck]?.mediaId === media.id;
+			const element = loading ? (deckRefs.current[deck] as HTMLMediaElement | null) : null;
+			const going = playerRef.current as HTMLMediaElement | null;
+			const failed = !!element?.error;
+			const ready = !!element && element.readyState >= 3;
+			const over = !going || going.paused || going.ended || !!going.error;
+			if (!failed && !ready && !over && performance.now() - began < HANDOVER_WAIT) return;
+			clearInterval(poll);
+			// Paused by the listener while it was on its way: it comes in paused.
+			const play = store.get(mediaControlsAtom)?.isPlaying ?? true;
+			if (!startArmed({ id: media.id, deck }, media, play)) void setupRef.current(false);
+		}, 50);
+	};
+
+	// When the song playing breaks off, never starts, or can't be played: it is loaded again where it was, and if that doesn't
+	// help the next one is played, instead of the music stopping there.
+	const troubleRef = useRef<{ id: string; reloads: number; at: number; play: boolean } | null>(null);
+	const passedOverRef = useRef(0);
+	const recoverRef = useRef<() => void>(() => {});
+	recoverRef.current = () => {
+		const media = store.get(currentMediaAtom);
+		const element = playerRef.current as HTMLMediaElement | null;
+		if (!media || !element || !isDeckCurrent()) return;
+
+		const id = media.id;
+		const before = troubleRef.current?.id === id ? troubleRef.current : null;
+		const trouble = {
+			id,
+			reloads: before?.reloads ?? 0,
+			at: element.currentTime || before?.at || 0,
+			play: !!store.get(mediaControlsAtom)?.isPlaying
+		};
+		troubleRef.current = trouble;
+
+		const reload = () => {
+			if (troubleRef.current !== trouble || store.get(currentMediaAtom)?.id !== id || !isDeckCurrent()) return;
+			const url = decksRef.current[activeRef.current]?.url ?? '';
+			if (discordRef.current) void setupRef.current(false);
+			// A copy that can't be played is not worth loading again: the song is streamed.
+			else if (url.startsWith('blob:')) setActiveURL(playbackURL(id), id);
+			else {
+				const audio = playerRef.current as HTMLMediaElement;
+				audio.load();
+				if (trouble.play) void audio.play()?.catch(() => {});
+			}
+		};
+
+		// A file from this device doesn't get better by being read again.
+		if (!isLocalId(id)) {
+			if (!navigator.onLine) {
+				patchControls({ isLoading: true, isBuffering: false });
+				window.addEventListener('online', reload, { once: true });
+				return;
+			}
+			if (trouble.reloads < MAX_RELOADS) {
+				trouble.reloads++;
+				patchControls({ isLoading: true, isBuffering: false });
+				setTimeout(reload, trouble.reloads === 1 ? 250 : 2000);
+				return;
+			}
+		}
+
+		patchControls({ isBuffering: false, isLoading: false, isPlaying: false });
+		toast({
+			status: 'error',
+			variant: 'subtle',
+			position: 'top',
+			title: isLocalId(id)
+				? "This file can't be played. Its format may not be supported by this browser."
+				: 'Unable to load media. Please try again later.'
+		});
+		// Several in a row is not the songs' fault: it stops there rather than run through the queue.
+		if (trouble.play && ++passedOverRef.current <= MAX_PASSED_OVER) commandRef.current('next');
+	};
+
+	// Pressing play on a song that had been given up on tries it again.
+	useEffect(() => {
+		if (!mediaControls?.isPlaying || !(playerRef.current as HTMLMediaElement | null)?.error) return;
+		if (troubleRef.current && troubleRef.current.reloads < MAX_RELOADS) return;
+		troubleRef.current = null;
+		recoverRef.current();
+	}, [mediaControls?.isPlaying]);
+
+	// A download can also just stop, with no error to tell of it: the song should be playing, but stands still.
+	useEffect(() => {
+		let id: string | undefined;
+		let at = -1;
+		let still = 0;
+		const timer = setInterval(() => {
+			const media = store.get(currentMediaAtom);
+			const element = playerRef.current as HTMLMediaElement | null;
+			const due =
+				!!media && !!element && isDeckCurrent() && !!store.get(mediaControlsAtom)?.isPlaying && shouldPlay() && !element.ended && !element.error;
+			if (!due || media.id !== id || element.currentTime !== at) {
+				id = media?.id;
+				at = element?.currentTime ?? -1;
+				still = 0;
+				return;
+			}
+			still++;
+			if (element.paused) {
+				// It was asked to play and didn't (the request can be lost as songs change over).
+				if (still % 3 === 0 && element.readyState >= 2) void element.play()?.catch(() => {});
+			} else if (still >= STUCK_SECONDS) {
+				still = 0;
+				recoverRef.current();
+			}
+		}, 1000);
+		return () => clearInterval(timer);
+	}, [store, playerRef, isDeckCurrent, shouldPlay]);
 
 	const setupRef = useRef<(onDemand?: boolean) => Promise<unknown>>(async () => {});
 	const mediaPlayerSetup = useCallback(async (onDemand = true) => {
@@ -559,59 +759,61 @@ export default memo(function MediaPlayer() {
 					return;
 				}
 			}
-			if (startArmed(armed, currentMedia)) return;
+			const waiting = deckRefs.current[armed.deck] as HTMLMediaElement | null;
+			const canPlay = !!waiting && waiting.readyState >= 3;
+			if ((canPlay || !heardNow || heardNow.paused || heardNow.ended) && startArmed(armed, currentMedia)) return;
+			// Nearly there: the song going plays on until it is, as for any other song that is picked (below).
+			if (!canPlay && waiting && !waiting.error && heardNow && !heardNow.paused) {
+				armedRef.current = null;
+				bringInWhenReady(armed.deck, currentMedia, currentSetup);
+				return;
+			}
+		}
+
+		const heard = playerRef.current as HTMLMediaElement | null;
+		// The song asked for is the one being heard (another was picked, and this one again before that had loaded).
+		if (heard && isDeckCurrent() && !heard.error && !heard.ended) {
+			discardArmed();
+			freeDeck(1 - activeRef.current);
+			setCurrentSeconds(heard.currentTime);
+			patchControls({ isLoading: heard.readyState < 3, isBuffering: false, isPlaying: shouldPlay() });
+			publishMetadata(currentMedia);
+			sendActivity();
+			return;
 		}
 
 		// A song picked while another plays (a skip, or any song that isn't the next): it loads on the other deck while this
 		// one plays on, and comes in with a short fade once it can play, instead of a cut.
-		const heard = playerRef.current as HTMLMediaElement | null;
-		const leaving = leavingRef.current;
 		if (
 			onDemand &&
 			store.get(automixOnAtom) &&
 			canFade() &&
 			!discordActivityStatus.isActivity &&
-			leaving &&
 			heard &&
-			decksRef.current[activeRef.current]?.mediaId === leaving.id &&
+			decksRef.current[activeRef.current]?.mediaId &&
 			!heard.paused &&
 			!heard.ended &&
 			heard.readyState >= 3 &&
 			heard.currentTime > 0.5 &&
 			shouldPlay()
 		) {
-			const idle = 1 - activeRef.current;
 			const id = currentMedia.id;
-			discardArmed();
-			setDecks((prev) => prev.map((deck, i) => (i === idle ? { url: playbackURL(id), mediaId: id } : deck)));
-			// The song going is not stopped to load the next: it plays on until that can play.
-			patchControls({ isPlaying: true });
-			const began = performance.now();
-			const wait = setInterval(() => {
-				if (currentSetup !== setupCountRef.current) {
-					// Another song was chosen meanwhile, and its own setup has taken over.
-					clearInterval(wait);
-					return;
-				}
-				const element = deckRefs.current[idle] as HTMLMediaElement | null;
-				const ready = !!element && decksRef.current[idle]?.mediaId === id && element.readyState >= 3;
-				if (!ready && performance.now() - began < 4000) return;
-				clearInterval(wait);
-				const incoming: Armed = { id, deck: idle, startOffset: 0 };
-				armedRef.current = incoming;
-				if (!ready || !startArmed(incoming, currentMedia)) {
-					// It isn't coming: load it the usual way (with a cut), freeing the deck that was trying.
-					armedRef.current = null;
-					freeDeck(idle);
-					void setupRef.current(false);
-				}
-			}, 50);
-			return;
+			learnShared(currentMedia);
+			const url = playbackURL(id);
+			if (url) {
+				// First, for the deck to load on may still be playing out the song before in a mix.
+				abandonMix();
+				discardArmed();
+				const idle = 1 - activeRef.current;
+				setDecks((prev) => prev.map((deck, i) => (i === idle ? { url, mediaId: id } : deck)));
+				bringInWhenReady(idle, currentMedia, currentSetup);
+				return;
+			}
 		}
 
-		endMix(true);
-		shownMixRef.current = null;
-		setMixTransition(null);
+		abandonMix();
+		discardArmed();
+		freeDeck(1 - activeRef.current);
 
 		if (songURL) {
 			URL.revokeObjectURL(songURL);
@@ -702,6 +904,9 @@ export default memo(function MediaPlayer() {
 		// A song brought back later (or seeked to its end again) is mixed out again.
 		triggeredRef.current = null;
 		studiedRef.current = null;
+		troubleRef.current = null;
+		ranOutRef.current = null;
+		stopWatching();
 		previousMediaRef.current = currentMedia;
 		if (currentMedia) {
 			setMediaControls((prev) => ({
@@ -741,12 +946,29 @@ export default memo(function MediaPlayer() {
 		if (hasSuggestion || !seed || !store.get(isHostAtom)) return;
 
 		let cancelled = false;
-		api.content.getUpNext(seed.id).then((results) => {
-			const fresh = (results || []).filter((media: { id: string }) => !currentPlaylist[media.id]);
-			if (!cancelled && fresh.length > 0) setUpNext(fresh);
-		});
+		let again: ReturnType<typeof setTimeout> | undefined;
+		// With none for this song that aren't in the queue already, the songs before it are asked about; and if there was no
+		// answer, they all are again a little later. Without a next song the music would just stop.
+		const seeds = [seed, ...Object.values(store.get(currentPlaylistAtom)).reverse()]
+			.map((media) => media.id)
+			.filter((id, i, all) => !isLocalId(id) && all.indexOf(id) === i)
+			.slice(0, 4);
+		const ask = async (attempt: number) => {
+			let unanswered = false;
+			for (const id of seeds) {
+				const results = await api.content.getUpNext(id).catch(() => null);
+				if (cancelled) return;
+				if (!results) unanswered = true;
+				const queue = store.get(currentPlaylistAtom);
+				const fresh = (results || []).filter((media: { id: string }) => !queue[media.id]);
+				if (fresh.length > 0) return setUpNext(fresh);
+			}
+			if (unanswered && attempt < 5) again = setTimeout(() => void ask(attempt + 1), attempt * 5000);
+		};
+		void ask(1);
 		return () => {
 			cancelled = true;
+			clearTimeout(again);
 		};
 	}, [hasPlaylist, hasSuggestion, currentMedia?.id]);
 
@@ -847,22 +1069,29 @@ export default memo(function MediaPlayer() {
 		// Asked for the way the player asks: a copy the browser kept from a request without CORS can't be played by it.
 		if (canReadAudio()) probe.crossOrigin = 'anonymous';
 		probe.src = api.getStreamURL(id);
-		setTimeout(() => {
+		// Let go of as soon as the song has answered, for the player's own requests for it not to wait behind this one.
+		const letGo = () => {
+			clearTimeout(timer);
 			probe.removeAttribute('src');
 			probe.load();
-		}, 8000);
+		};
+		const timer = setTimeout(letGo, 8000);
+		probe.addEventListener('loadedmetadata', letGo, { once: true });
 	}, []);
 
-	// With the Lyrics tab open, the next song and its lyrics are asked for shortly before it takes over.
+	// The next song is looked up while this one plays. With the Lyrics tab open, its lyrics are too, shortly before it takes over.
 	const prepareNext = useCallback(
 		(seconds: number) => {
 			const media = store.get(currentMediaAtom);
 			const audio = playerRef.current as HTMLMediaElement | null;
 			const controls = store.get(mediaControlsAtom);
 			if (!media || !audio || !(audio.duration > 0) || controls?.isLooping) return;
-			if (controls?.isSidePanelClosed || store.get(sidebarTabAtom) !== LYRICS_TAB) return;
 			const next = nextAfter(media.id);
 			if (!next) return;
+			// The slow part of a first play is the server finding the song: done early, a skip starts at once, and so does
+			// the fetching of the next song when its time comes.
+			if (seconds > 15 && armedRef.current?.id !== next.id && armingRef.current !== next.id) warmStream(next.id);
+			if (controls?.isSidePanelClosed || store.get(sidebarTabAtom) !== LYRICS_TAB) return;
 
 			// With automix the next song comes in before this one ends, where the overlap starts.
 			const mixes = store.get(automixOnAtom) && canFade() && !discordRef.current;
@@ -872,8 +1101,6 @@ export default memo(function MediaPlayer() {
 			if (takesOver - seconds > PREFETCH_SECONDS) return;
 
 			prefetchLyrics(next.id, lyricsQuery(next.id, next.name, next.artist.name, next.album?.name, next.duration));
-			// Automix has its own copy of the song on the way or in hand.
-			if (armingRef.current !== next.id && armedRef.current?.id !== next.id) warmStream(next.id);
 		},
 		[store, playerRef, nextAfter, warmStream]
 	);
@@ -906,6 +1133,13 @@ export default memo(function MediaPlayer() {
 		// other. Taking it out here left it in neither for a moment, until the queue had drawn it.
 		return true;
 	}
+
+	// The suggestions can arrive after the last song has ended: the music then carries on with them.
+	useEffect(() => {
+		const ranOut = ranOutRef.current;
+		if (!isHost || !ranOut || ranOut.id !== currentMedia?.id || Date.now() - ranOut.at > CARRY_ON_FOR) return;
+		if (playNext()) ranOutRef.current = null;
+	}, [upNext]);
 
 	// Controls outside the page, such as the desktop app's tray menu. Kept in a ref so the listener, added once,
 	// always acts on the current playlist.
@@ -947,6 +1181,12 @@ export default memo(function MediaPlayer() {
 			(...args: A) => {
 				if (mine()) handler(...args);
 			};
+		/** For what is said about the current song: not while another one is still being heard on this deck. */
+		const ofCurrent =
+			<A extends unknown[]>(handler: (...args: A) => void) =>
+			(...args: A) => {
+				if (mine() && isDeckCurrent()) handler(...args);
+			};
 		const isActive = active === index;
 
 		return (
@@ -984,31 +1224,42 @@ export default memo(function MediaPlayer() {
 								: undefined;
 					if (typeof seconds === 'number') {
 						if (mine()) {
-							setCurrentSeconds(seconds);
-							heard(seconds);
+							if (isDeckCurrent()) {
+								setCurrentSeconds(seconds);
+								heard(seconds);
+								// Playing well again, past where it had broken off.
+								if (seconds > 3) passedOverRef.current = 0;
+								if (troubleRef.current && seconds > troubleRef.current.at + 10) troubleRef.current = null;
+							}
 						}
 						// The bar shows the song going while it is mixed away: its time goes to the slider.
 						else if (shownMixRef.current?.deck === index) setMixFromSeconds(seconds);
 					}
-					if (mine()) {
+					if (mine() && isDeckCurrent()) {
 						automixTick();
 						if (typeof seconds === 'number') prepareNext(seconds);
 					}
 				}}
-				onProgress={only((p: any) => {
+				onProgress={ofCurrent((p: any) => {
 					if (typeof p?.playedSeconds === 'number') setCurrentSeconds(p.playedSeconds);
 				})}
 				// Functional updates: these fire from the media element at any time, and spreading the value from the
 				// last render could bring back a flag (like isLoading) that has since been cleared.
 				onPlay={only(() => patchControls({ isPlaying: true }))}
 				onPause={only(() => {
+					// The end of a song is told as a pause too, but the listener hasn't paused anything.
+					if ((playerRef.current as HTMLMediaElement | null)?.ended) return;
 					patchControls({ isPlaying: false, isBuffering: false });
 					sendActivity();
 				})}
-				onEnded={only(() => {
-					if (!playNext()) patchControls({ isPlaying: false });
+				// Not for a song that was already being left: the next one is on its way, and would be passed over.
+				onEnded={ofCurrent(() => {
+					if (playNext()) return;
+					if (currentMedia) ranOutRef.current = { id: currentMedia.id, at: Date.now() };
+					patchControls({ isPlaying: false, isBuffering: false });
+					sendActivity();
 				})}
-				onSeeked={only(() => {
+				onSeeked={ofCurrent(() => {
 					const element = playerRef.current;
 					const position =
 						typeof element.currentTime === 'number'
@@ -1019,8 +1270,8 @@ export default memo(function MediaPlayer() {
 					if (isHost) socket?.emit('seekTo', position);
 					sendActivity();
 				})}
-				onWaiting={only(() => patchControls({ isBuffering: true }))}
-				onPlaying={only(() => {
+				onWaiting={ofCurrent(() => patchControls({ isBuffering: true }))}
+				onPlaying={ofCurrent(() => {
 					listenTo(playerRef.current);
 					player.element = playerRef.current;
 					// Also here, for a length that arrived before the song it belongs to was current.
@@ -1038,16 +1289,21 @@ export default memo(function MediaPlayer() {
 					applyRealDuration();
 					sendActivity();
 				})}
-				onLoadedMetadata={only(() => {
+				onLoadedMetadata={ofCurrent(() => {
 					player.element = playerRef.current;
 					lastCorrection.current = 0;
+					// Loaded again after breaking off: from where it was.
+					const trouble = troubleRef.current;
+					if (isHost && trouble && trouble.id === currentMedia?.id && trouble.at > 1) playerRef.current.currentTime = trouble.at;
 					followHost();
 				})}
 				// Enough has arrived to play. A paused guest gets no "playing" event, so this ends the loading for them.
-				onCanPlay={only(() => patchControls({ isBuffering: false, isLoading: false }))}
+				onCanPlay={ofCurrent(() => patchControls({ isBuffering: false, isLoading: false }))}
 				// Despite its name, this comes as soon as the audio starts being asked for.
-				onReady={only(() => {
-					patchControls({ isPlaying: shouldPlay() });
+				onReady={ofCurrent(() => {
+					const trouble = troubleRef.current;
+					const held = !!trouble && trouble.id === currentMedia?.id && !trouble.play;
+					patchControls({ isPlaying: shouldPlay() && !held });
 					// A newly loaded song starts at zero; move it to where the host is.
 					lastCorrection.current = 0;
 					followHost();
@@ -1056,21 +1312,17 @@ export default memo(function MediaPlayer() {
 						hasRequestedSyncRef.current = true;
 					}
 				})}
-				onError={only(() => {
-					patchControls({
-						isBuffering: false,
-						isLoading: false,
-						isPlaying: false
-					});
-					toast({
-						status: 'error',
-						variant: 'subtle',
-						position: 'top',
-						title: isLocalId(store.get(currentMediaAtom)?.id)
-							? "This file can't be played. Its format may not be supported by this browser."
-							: 'Unable to load media. Please try again later.'
-					});
-				})}
+				onError={() => {
+					if (mine()) {
+						if (isDeckCurrent()) recoverRef.current();
+						return;
+					}
+					// The next song, made ready, turned out not to load: it is tried again shortly.
+					const armed = armedRef.current;
+					if (armed?.deck !== index) return;
+					armFailedRef.current = { id: armed.id, at: Date.now(), streamed: true };
+					discardArmed();
+				}}
 			/>
 		);
 	};

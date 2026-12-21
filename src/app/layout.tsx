@@ -6,9 +6,11 @@ import '@fontsource/hanken-grotesk/600.css';
 import '@fontsource/hanken-grotesk/700.css';
 import '@fontsource/hanken-grotesk/800.css';
 import { ChakraProvider, extendTheme } from '@chakra-ui/react';
+import { MotionConfig } from 'framer-motion';
 import { Provider as JotaiProvider } from 'jotai';
 import AppWrapper from '../components/general/AppWrapper';
 import { EARLY_HOME_SCRIPT } from '../util/earlyHome';
+import { MOTION_OK } from '../util/motion';
 import { floatingSurface } from '../util/surface';
 
 const config = {
@@ -32,6 +34,12 @@ const theme = extendTheme({
 		})
 	},
 	components: {
+		// Buttons give a little under the pointer. Not `_active`: that also holds for a button whose menu is open.
+		Button: {
+			baseStyle: {
+				[MOTION_OK]: { '&:active:not(:disabled)': { transform: 'scale(0.95)' } }
+			}
+		},
 		// Chakra draws toasts with its Alert: the icon keeps its status colour, the surface is the app's.
 		Alert: {
 			variants: {
@@ -86,7 +94,10 @@ export default function RootLayout({
 			<body style={{ width: '100%', height: '100%', overflowX: 'hidden' }}>
 				<JotaiProvider>
 					<ChakraProvider theme={theme}>
-						<AppWrapper>{children}</AppWrapper>
+						{/* Whoever asked their system for less motion gets the fades without the movement. */}
+						<MotionConfig reducedMotion='user'>
+							<AppWrapper>{children}</AppWrapper>
+						</MotionConfig>
 					</ChakraProvider>
 				</JotaiProvider>
 			</body>

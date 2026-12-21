@@ -52,6 +52,10 @@ export type Analysis = {
 const FRAME = 1024;
 const HOP = 256;
 const SILENCE_STEP = 0.05;
+/** How long a stretch, in steps, its loudness is judged over: a single note in a quiet ending is not the song going on. */
+const STRETCH = 40;
+/** How far under its usual loudness, in dB, a song has thinned out. */
+const THIN = 5;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -121,7 +125,6 @@ function loudness(samples: Float32Array, sampleRate: number) {
 	// Quiet enough to be silence to a listener (a song's last reverb, or the noise floor of an old recording, sits at -55):
 	// -50 dB or 36 dB under the song's body, whichever is higher, so what is heard as the end is where the song ends.
 	const quiet = Math.max(-50, loud - 36);
-	const soft = loud - 9;
 	const average = (from: number, to: number) => {
 		let sum = 0;
 		for (let i = from; i < to; i++) sum += db[i]!;
@@ -137,10 +140,22 @@ function loudness(samples: Float32Array, sampleRate: number) {
 	const duration = samples.length / sampleRate;
 	if (first >= last) return { firstAudible: 0, lastAudible: duration, introLen: 0, outroLen: 0 };
 
+	// Where the song reaches its usual loudness, and where it leaves it for good, by the power of whole stretches.
+	const power = new Float64Array(count + 1);
+	for (let i = 0; i < count; i++) power[i + 1] = power[i]! + 10 ** (db[i]! / 10);
+	const stretch = (from: number, to: number) => (power[to]! - power[from]!) / Math.max(1, to - from);
+	const stretches: number[] = [];
+	for (let i = first; i + STRETCH <= last; i += 5) stretches.push(stretch(i, i + STRETCH));
+	stretches.sort((x, y) => x - y);
+	const full = (stretches[Math.floor(stretches.length * 0.9)] ?? 0) * 10 ** (-THIN / 10);
+	// A stretch counts as loud when a small part of it (some 8 steps) is, so the edge itself is that much further in.
+	const edge = 8;
 	let settled = first;
-	while (settled < last && average(settled, Math.min(count, settled + 5)) < soft) settled++;
+	while (settled < last && stretch(Math.max(first, settled - STRETCH), settled + 1) < full) settled++;
+	if (settled > first) settled = Math.max(first, settled - edge);
 	let fading = last;
-	while (fading > first && average(Math.max(0, fading - 5), fading) < soft) fading--;
+	while (fading > first && stretch(fading, Math.min(last + 1, fading + STRETCH)) < full) fading--;
+	if (fading < last) fading = Math.min(last, fading + edge);
 
 	return {
 		firstAudible: Math.min(8, first * SILENCE_STEP),

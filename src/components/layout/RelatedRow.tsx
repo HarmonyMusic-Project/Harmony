@@ -5,6 +5,7 @@ import { useEntityMenu } from '../../hooks/useEntityMenu';
 import { useShelfAction } from '../../hooks/useShelfAction';
 import { useSongMenu } from '../../hooks/useSongMenu';
 import { type ShelfItem, getImageUrl, sizedImage } from '../../util/api';
+import { playReveal } from '../../util/motion';
 import { shelfSong } from '../../util/shelfSong';
 import { warmItem } from '../../util/warmPage';
 import Image from '../general/FadeImage';
@@ -84,6 +85,7 @@ export default memo(function RelatedRow({ item }: Readonly<{ item: ShelfItem }>)
 					_groupHover={{ opacity: 1 }}
 					_groupFocusVisible={{ opacity: 1 }}
 					transition='opacity 0.2s'
+					sx={playReveal}
 				>
 					{busy ? <Spinner size='sm' /> : isNowPlaying ? <SoundWave height={16} /> : <MdPlayArrow fontSize='26px' />}
 				</Center>

@@ -5,6 +5,7 @@ import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { selectAtom } from 'jotai/utils';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
+import { viewEnterAfter, viewLeave } from '../../util/motion';
 import { currentPageAtom } from '../../atoms/PageAtom';
 import { pageImageAtom } from '../../atoms/PageImageAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
@@ -154,8 +155,8 @@ export default function IndexScreen() {
 							initial={false}
 							animate={
 								coversPage
-									? { opacity: 0, y: -8, transition: { duration: 0.16, ease: 'easeOut' }, transitionEnd: { visibility: 'hidden' } }
-									: { opacity: 1, y: 0, visibility: 'inherit', transition: { duration: 0.16, ease: 'easeOut', delay: 0.16 } }
+									? { opacity: 0, y: -8, transition: viewLeave, transitionEnd: { visibility: 'hidden' } }
+									: { opacity: 1, y: 0, visibility: 'inherit', transition: viewEnterAfter }
 							}
 							style={{ width: '100%', height: '100%', pointerEvents: coversPage ? 'none' : 'auto' }}
 							aria-hidden={coversPage}

@@ -63,6 +63,7 @@ import {
 	MdWaves,
 	MdWbSunny
 } from 'react-icons/md';
+import { viewEnterAfter, viewHidden, viewLeave } from '../../util/motion';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { isPlayingAtom } from '../../atoms/MediaControlAtom';
 import { paletteAtom } from '../../atoms/PaletteAtom';
@@ -261,6 +262,8 @@ function Stage({
 
 		const frame = (now: number) => {
 			raf = requestAnimationFrame(frame);
+			// 60 a second and a little over is plenty: a 120 or 165 Hz screen would have it draw two or three times as much.
+			if (now - last < 10) return;
 			const dt = Math.min(0.1, (now - last) / 1000);
 			last = now;
 			const t = (now - started) / 1000;
@@ -523,9 +526,9 @@ export default function VisualizerView() {
 
 	return (
 		<motion.div
-			initial={{ opacity: 0, y: 14 }}
-			animate={{ opacity: 1, y: 0, transition: { duration: 0.16, ease: 'easeOut', delay: 0.16 } }}
-			exit={{ opacity: 0, y: -8, transition: { duration: 0.16, ease: 'easeOut' } }}
+			initial={viewHidden}
+			animate={{ opacity: 1, y: 0, transition: viewEnterAfter }}
+			exit={{ opacity: 0, y: -8, transition: viewLeave }}
 			// The same room around it as a page has.
 			style={{ position: 'absolute', inset: 0, paddingRight: PAGE_GAP, paddingTop: '20px', paddingBottom: '10px' }}
 		>

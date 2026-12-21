@@ -10,7 +10,7 @@ export default function ContentList({ items, hideHeadings }: { items: SearchResu
 	return (
 		<Flex direction='column' w='100%' h='fit-content' gap='0px'>
 			{entries.map(([type, results], i) => (
-				<Arrive key={'results-' + type + i} delay={i * 0.05}>
+				<Arrive key={'results-' + type + i} delay={Math.min(i, 6) * 0.04}>
 					<Flex direction='column' w='100%' h='fit-content' gap='10px' pb={i < entries.length - 1 ? '20px' : 0}>
 						{!hideHeadings && (
 							<Heading size='md'>
