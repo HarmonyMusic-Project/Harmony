@@ -98,10 +98,18 @@ export default function SoundWave({ height = 18 }: Readonly<{ height?: number }>
 	}, [isPlaying, isBusy]);
 
 	// The bars stand for sound, so until there is some this shows that the song is on its way.
-	if (isBusy) return <Spinner aria-label='Loading' w={`${height}px`} h={`${height}px`} animation={`${fadeIn} 0.2s ease`} />;
+	if (isBusy)
+		return <Spinner aria-label='Loading' w={`${height}px`} h={`${height}px`} animation={`${fadeIn} 0.2s ease`} />;
 
 	return (
-		<Flex ref={wave} aria-label='Playing' h={`${height}px`} gap='2px' alignItems='center' animation={`${fadeIn} 0.2s ease`}>
+		<Flex
+			ref={wave}
+			aria-label='Playing'
+			h={`${height}px`}
+			gap='2px'
+			alignItems='center'
+			animation={`${fadeIn} 0.2s ease`}
+		>
 			{BARS.map(([duration, delay]) => (
 				<Box
 					key={duration}

@@ -18,7 +18,15 @@ import {
 } from '@chakra-ui/react';
 import { useAtom, useSetAtom } from 'jotai';
 import type { IconType } from 'react-icons';
-import { MdCenterFocusStrong, MdExpandMore, MdFullscreen, MdMic, MdTextFields, MdTune, MdViewList } from 'react-icons/md';
+import {
+	MdCenterFocusStrong,
+	MdExpandMore,
+	MdFullscreen,
+	MdMic,
+	MdTextFields,
+	MdTune,
+	MdViewList
+} from 'react-icons/md';
 import {
 	LYRIC_SIZES,
 	LYRIC_STYLES,
@@ -26,6 +34,7 @@ import {
 	type LyricStyle,
 	fullscreenPlayerAtom,
 	lyricsAlignAtom,
+	lyricsHighlightAtom,
 	lyricsSizeAtom,
 	lyricsStyleAtom
 } from '../../atoms/LyricsStyleAtom';
@@ -45,7 +54,12 @@ function Choices<T extends string | number>({
 	value,
 	choices,
 	onChange
-}: Readonly<{ label: string; value: T; choices: readonly { value: T; label: string }[]; onChange: (value: T) => void }>) {
+}: Readonly<{
+	label: string;
+	value: T;
+	choices: readonly { value: T; label: string }[];
+	onChange: (value: T) => void;
+}>) {
 	return (
 		<Flex direction='column' gap='4px'>
 			<Text fontSize='sm'>{label}</Text>
@@ -85,22 +99,27 @@ export default function LyricStylePicker({
 	const [style, setStyle] = useAtom(lyricsStyleAtom);
 	const [size, setSize] = useAtom(lyricsSizeAtom);
 	const [align, setAlign] = useAtom(lyricsAlignAtom);
+	const [highlight, setHighlight] = useAtom(lyricsHighlightAtom);
 	const setFullscreen = useSetAtom(fullscreenPlayerAtom);
 	// Lyrics that can't be timed are shown as a list whatever was chosen, and the button says so.
 	const shown: LyricStyle = timed ? style : 'list';
 	const current = LYRIC_STYLES.find((option) => option.id === shown) ?? LYRIC_STYLES[0];
 	const CurrentIcon = ICONS[current.id];
+	// In the full screen player's top bar the buttons are the size of the bar's others and sit at its right edge.
+	const buttonSize = inFullscreen ? 'md' : 'sm';
+	const iconSize = inFullscreen ? 22 : 20;
+	const placement = inFullscreen ? 'bottom-end' : 'bottom-start';
 
 	return (
 		<Flex align='center' gap='2px' h='40px' flexShrink={0}>
-			<Menu isLazy placement='bottom-start'>
+			<Menu isLazy placement={placement}>
 				{/* A ghost button, like the ones in the player bar. */}
 				<MenuButton
 					as={Button}
 					variant='ghost'
-					size='sm'
-					leftIcon={<CurrentIcon size={20} />}
-					rightIcon={<MdExpandMore size={20} />}
+					size={buttonSize}
+					leftIcon={<CurrentIcon size={iconSize} />}
+					rightIcon={<MdExpandMore size={iconSize} />}
 					aria-label='Lyrics style'
 					isDisabled={!ready}
 				>
@@ -157,9 +176,14 @@ export default function LyricStylePicker({
 					</MenuList>
 				</Portal>
 			</Menu>
-			<Popover isLazy placement='bottom-start' gutter={8}>
+			<Popover isLazy placement={placement} gutter={8}>
 				<PopoverTrigger>
-					<IconButton variant='ghost' size='sm' aria-label='Lyrics settings' icon={<MdTune size={20} />} />
+					<IconButton
+						variant='ghost'
+						size={buttonSize}
+						aria-label='Lyrics settings'
+						icon={<MdTune size={iconSize} />}
+					/>
 				</PopoverTrigger>
 				<Portal>
 					<PopoverContent {...menuSurface} w='min(300px, calc(100vw - 24px))' zIndex={1500}>
@@ -170,16 +194,22 @@ export default function LyricStylePicker({
 									<Button
 										size='xs'
 										variant='ghost'
-										isDisabled={size === 1 && align === 'left'}
+										isDisabled={size === 1 && align === 'left' && highlight}
 										onClick={() => {
 											setSize(1);
 											setAlign('left');
+											setHighlight(true);
 										}}
 									>
 										Reset
 									</Button>
 								</Flex>
-								<Choices label='Size' value={size} choices={LYRIC_SIZES.map((o) => ({ value: o.id as number, label: o.label }))} onChange={setSize} />
+								<Choices
+									label='Size'
+									value={size}
+									choices={LYRIC_SIZES.map((o) => ({ value: o.id as number, label: o.label }))}
+									onChange={setSize}
+								/>
 								<Choices
 									label='Lines'
 									value={align}
@@ -189,6 +219,17 @@ export default function LyricStylePicker({
 									]}
 									onChange={setAlign}
 								/>
+									{shown === 'list' && (
+										<Choices
+											label='Current line'
+											value={highlight ? 'on' : 'off'}
+											choices={[
+												{ value: 'on', label: 'Highlighted' },
+												{ value: 'off', label: 'Plain' }
+											]}
+											onChange={(value) => setHighlight(value === 'on')}
+										/>
+									)}
 							</Flex>
 						</PopoverBody>
 					</PopoverContent>

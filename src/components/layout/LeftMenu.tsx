@@ -17,7 +17,7 @@ import {
 } from '@chakra-ui/react';
 import { AnimatePresence, type MotionValue, animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { type ReactNode, memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MdContentCopy } from 'react-icons/md';
 import { useFollowPlaying } from '../../hooks/useFollowPlaying';
 import { useQueueActions } from '../../hooks/useQueueActions';
@@ -38,7 +38,7 @@ import { lyricsQuery, prefetchedLyrics } from '../../util/lyricsPrefetch';
 import SungWords from './SungWords';
 import LyricStylePicker from '../lyrics/LyricStylePicker';
 import StageLyrics from '../lyrics/StageLyrics';
-import { lyricsAlignAtom, lyricsSizeAtom, lyricsStyleAtom } from '../../atoms/LyricsStyleAtom';
+import { lyricsAlignAtom, lyricsHighlightAtom, lyricsSizeAtom, lyricsStyleAtom } from '../../atoms/LyricsStyleAtom';
 import { isHostAtom } from '../general/AppFlow';
 import Arrive from '../general/Arrive';
 import ContentItem from '../general/content/ContentItem';
@@ -600,6 +600,7 @@ const LyricLine = memo(function LyricLine({
 	text,
 	words,
 	isPlaying,
+	highlight,
 	timestamp,
 	state,
 	isHost,
@@ -618,6 +619,8 @@ const LyricLine = memo(function LyricLine({
 	words?: Word[] | undefined;
 	/** Only meaningful for the active line, so the others don't re-render on play and pause. */
 	isPlaying: boolean;
+	/** Whether the line being sung has a box lit behind it. */
+	highlight: boolean;
 	timestamp: number;
 	state: LyricState;
 	isHost: boolean;
@@ -649,13 +652,13 @@ const LyricLine = memo(function LyricLine({
 				py='8px'
 				px='5px'
 				borderRadius='4px'
-				bg={isActive ? '#FFFFFF20' : 'transparent'}
-				backdropFilter={isActive ? 'blur(10px)' : 'none'}
+				bg={isActive && highlight ? '#FFFFFF20' : 'transparent'}
+				backdropFilter={isActive && highlight ? 'blur(10px)' : 'none'}
 				transition='all 0.3s ease'
 				overflow='hidden'
 				cursor={isHost ? 'pointer' : 'default'}
 				onClick={() => onSeek(timestamp)}
-				_hover={{ bg: isActive ? '#FFFFFF30' : '#FFFFFF10' }}
+				_hover={{ bg: isActive && highlight ? '#FFFFFF30' : '#FFFFFF10' }}
 			>
 				{isActive && isBlankText(text) ? (
 					<Fade in unmountOnExit>
@@ -722,6 +725,7 @@ const SyncedLyrics = memo(function SyncedLyrics({
 	const containerRef = useRef<HTMLDivElement>(null);
 	const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 	const [isHost] = useAtom(isHostAtom);
+	const highlight = useAtomValue(lyricsHighlightAtom);
 
 	const handleLyricClick = useCallback(
 		(timestamp: number) => {
@@ -881,6 +885,7 @@ const SyncedLyrics = memo(function SyncedLyrics({
 					text={lyric.text}
 					words={lyric.words}
 					isPlaying={lineState(index, currentLineIndex) === 'active' && isPlaying}
+					highlight={highlight}
 					timestamp={lyric.timestamp}
 					state={lineState(index, currentLineIndex)}
 					isHost={isHost}
@@ -944,12 +949,18 @@ function RelatedSkeleton() {
 	);
 }
 
+/** Where the lyrics of the song are at: still being looked for, found or not, and whether they have times. */
+export type LyricsStatus = { loading: boolean; found: boolean; timed: boolean };
+
 export const Lyrics = memo(function Lyrics({
 	mediaId,
 	mediaName,
 	mediaArtist,
 	mediaAlbum,
-	large
+	large,
+	alignTo,
+	picker = true,
+	onStatus
 }: Readonly<{
 	mediaId?: string;
 	mediaName?: string;
@@ -957,6 +968,12 @@ export const Lyrics = memo(function Lyrics({
 	mediaAlbum?: string;
 	/** The full screen player's, where the lyrics have the room to be bigger. */
 	large?: boolean;
+	/** For the styles with a stage: what the line being sung is lined up with (the full screen player's cover). */
+	alignTo?: RefObject<HTMLElement | null>;
+	/** False when the style buttons are shown somewhere else (the full screen player has them in its top bar). */
+	picker?: boolean;
+	/** Told whether the lyrics are loading, found and timed, for whoever shows the style buttons or lays out around them. */
+	onStatus?: (status: LyricsStatus) => void;
 }>) {
 	const style = useAtomValue(lyricsStyleAtom);
 	const size = useAtomValue(lyricsSizeAtom);
@@ -1011,6 +1028,11 @@ export const Lyrics = memo(function Lyrics({
 	};
 	const timed = syncedLyrics.length > 0;
 	const staged = timed && style !== 'list';
+	const found = !!lyricsRes?.lyrics;
+
+	useEffect(() => {
+		onStatus?.({ loading: isLoading, found, timed });
+	}, [onStatus, isLoading, found, timed]);
 
 	// What shows under the row of buttons. Each is keyed, so one going and the next coming crossfade (a song's lyrics
 	// arriving, another style being chosen) instead of swapping in a frame.
@@ -1038,6 +1060,7 @@ export const Lyrics = memo(function Lyrics({
 					scale={scale}
 					align={align}
 					duration={currentMedia?.duration ?? 0}
+					alignTo={alignTo}
 					onSeek={seekTo}
 				/>
 			);
@@ -1079,7 +1102,7 @@ export const Lyrics = memo(function Lyrics({
 	return (
 		<Flex direction='column' w='100%' h='100%' minH={0}>
 			{/* Always there, so the lyrics arriving don't push anything down. */}
-			<LyricStylePicker timed={timed || isLoading} inFullscreen={large} ready={!isLoading && !!lyricsRes?.lyrics} />
+			{picker && <LyricStylePicker timed={timed || isLoading} inFullscreen={large} ready={!isLoading && found} />}
 			<Box flex='1' minH={0} position='relative'>
 				<AnimatePresence mode='wait' initial={false}>
 					<motion.div

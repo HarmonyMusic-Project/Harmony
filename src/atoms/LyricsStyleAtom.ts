@@ -3,8 +3,8 @@ import { atomWithStorage } from 'jotai/utils';
 
 export const LYRIC_STYLES = [
 	{ id: 'list', label: 'List', hint: 'All the lines, scrolling along' },
-	{ id: 'karaoke', label: 'Karaoke', hint: 'One big line, the next one below' },
-	{ id: 'focus', label: 'Focus', hint: 'The line before, the one being sung and the one after' },
+	{ id: 'karaoke', label: 'Karaoke', hint: 'The line being sung big, filling as it goes' },
+	{ id: 'focus', label: 'Focus', hint: 'The line being sung in focus, the rest faded around it' },
 	{ id: 'words', label: 'Word by word', hint: 'Big words that light up as they are sung' }
 ] as const;
 
@@ -26,6 +26,9 @@ export type LyricAlign = 'left' | 'center';
 
 /** Where the lines sit, for the styles that show a few at a time. */
 export const lyricsAlignAtom = atomWithStorage<LyricAlign>('harmony.lyrics.align', 'left');
+
+/** Whether the list lights up a box behind the line being sung. */
+export const lyricsHighlightAtom = atomWithStorage<boolean>('harmony.lyrics.highlight', true);
 
 /** Whether the full screen player is showing. Each listener chooses for themselves. */
 export const fullscreenPlayerAtom = atom(false);
