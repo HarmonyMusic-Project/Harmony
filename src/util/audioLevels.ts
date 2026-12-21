@@ -14,6 +14,21 @@ let analyser: AnalyserNode | null = null;
 let source: AudioNode | null = null;
 // An element can only be turned into a source once, so each keeps its own.
 const elementSources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
+let volumeGain: GainNode | null = null;
+let followed: { media: HTMLMediaElement; apply: () => void } | null = null;
+
+/** Keeps the gain at the element's volume (0 when muted), since the element's own no longer reaches the speakers. */
+function followVolume(media: HTMLMediaElement, gain: GainNode) {
+	const apply = () => {
+		gain.gain.value = media.muted ? 0 : Math.min(1, Math.max(0, media.volume));
+	};
+	if (followed?.media !== media) {
+		followed?.media.removeEventListener('volumechange', followed.apply);
+		media.addEventListener('volumechange', apply);
+		followed = { media, apply };
+	}
+	apply();
+}
 let bins: Uint8Array;
 // A finer one for the visualizer, which wants many more bins than the four ranges above (about 21 Hz a bin).
 let fine: AnalyserNode | null = null;
@@ -88,8 +103,12 @@ export function listenTo(element: unknown) {
 				node = context.createMediaElementSource(media);
 				elementSources.set(media, node);
 			}
-			// The song now plays through here, so it has to be sent on to the speakers too.
-			node.connect(context.destination);
+			// The song now plays through here, so it has to be sent on to the speakers too. The web view on Linux then
+			// ignores the element's volume and mute, so a gain applies them instead.
+			const gain = (volumeGain ??= context.createGain());
+			followVolume(media, gain);
+			node.connect(gain);
+			gain.connect(context.destination);
 			source = node;
 		}
 		source.connect(analyser);
