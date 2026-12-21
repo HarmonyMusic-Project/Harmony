@@ -25,10 +25,6 @@ import {
 	MdPlayArrow,
 	MdSkipNext,
 	MdSkipPrevious,
-	MdVolumeDown,
-	MdVolumeMute,
-	MdVolumeOff,
-	MdVolumeUp
 } from 'react-icons/md';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
@@ -45,6 +41,7 @@ import LyricStylePicker from '../lyrics/LyricStylePicker';
 import { isHostAtom } from './AppFlow';
 import { EntityLink, LinkedText, SongLink } from '../pages/EntityLinks';
 import { Picture } from './VideoView';
+import VolumeIcon from './VolumeIcon';
 import ArtBackdrop from './ArtBackdrop';
 import Backdrop from './Backdrop';
 
@@ -111,8 +108,6 @@ function Volume() {
 
 	const muted = !!controls?.isMuted;
 	const volume = controls?.volume ?? defaultMediaControls.volume;
-	const Icon =
-		muted || volume === 0 ? MdVolumeOff : volume < 0.15 ? MdVolumeMute : volume < 0.6 ? MdVolumeDown : MdVolumeUp;
 
 	const setVolume = (value: number) =>
 		setControls((previous) => ({ ...(previous ?? defaultMediaControls), isMuted: false, volume: value / 100 }));
@@ -200,7 +195,7 @@ function Volume() {
 					variant='ghost'
 					aria-label={shown || !roomy ? (muted ? 'Unmute' : 'Mute') : 'Volume'}
 					aria-expanded={roomy ? shown : undefined}
-					icon={<Icon size={24} />}
+					icon={<VolumeIcon volume={volume} muted={muted} size={24} />}
 					flexShrink={0}
 					onClick={() => {
 						if (shown || !roomy) toggleMute();

@@ -3,7 +3,8 @@
 import { useAtomValue, useSetAtom } from 'jotai';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MdPause, MdPlayArrow, MdSkipNext, MdSkipPrevious, MdVolumeOff, MdVolumeUp } from 'react-icons/md';
+import { MdPause, MdPlayArrow, MdSkipNext, MdSkipPrevious } from 'react-icons/md';
+import VolumeIcon from './VolumeIcon';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
@@ -147,7 +148,7 @@ function Content({ win }: Readonly<{ win: Window }>) {
 						onFocus={() => setShowVolume(true)}
 						onClick={toggleMute}
 					>
-						{silent ? <MdVolumeOff size={24} style={iconStyle} /> : <MdVolumeUp size={24} style={iconStyle} />}
+						<VolumeIcon volume={volume} muted={muted} size={24} style={iconStyle} />
 					</button>
 					<input
 						type='range'
