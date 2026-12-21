@@ -71,6 +71,9 @@ export default function RootLayout({
 				scrollBehavior: 'smooth',
 				userSelect: 'none',
 				WebkitTapHighlightColor: 'transparent',
+				// Black from the first paint: the theme's own background only arrives once the scripts have run.
+				backgroundColor: '#000000',
+				colorScheme: 'dark',
 				overflowX: 'hidden'
 			}}
 		>
