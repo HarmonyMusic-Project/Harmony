@@ -8,8 +8,19 @@ import { type Heard, topSeeds, weightOf } from '../util/listening';
 const SEEDS = 3;
 const MIX_SIZE = 20;
 
-// Kept while the Home page is away, so coming back shows the shelves at once.
+// Kept while the Home page is away, so coming back shows the shelves at once, and between visits, so they are there
+// when the next one starts instead of arriving late and pushing the feed down.
 let memory: { key: string; shelves: Shelf[] } = { key: '', shelves: [] };
+const STORAGE_KEY = 'harmony-for-you';
+
+const storedShelves = (): Shelf[] => {
+	try {
+		const shelves = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+		return Array.isArray(shelves) ? shelves : [];
+	} catch {
+		return [];
+	}
+};
 
 const toItem = (song: Song): ShelfItem => ({
 	type: 'SONG',
@@ -58,19 +69,26 @@ async function build(seeds: Heard[], avoid: Set<string>): Promise<Shelf[]> {
 	return shelves;
 }
 
-/** Home shelves made from what this device has played; none until something has been. */
-export function useForYou(enabled: boolean): Shelf[] {
+/**
+ * Home shelves made from what this device has played; none until something has been. `pending` while there are some to
+ * come and none to show yet.
+ */
+export function useForYou(enabled: boolean): { shelves: Shelf[]; pending: boolean } {
 	const history = useAtomValue(listeningAtom);
 	const [shelves, setShelves] = useState<Shelf[]>([]);
 	const seeds = enabled ? topSeeds(history, Date.now(), SEEDS) : [];
 	// Asked for again only when what they are based on changes, not on every song.
 	const key = seeds.map((seed) => seed.id).join();
+	// The key whose request brought nothing, so its place is not held for ever.
+	const [empty, setEmpty] = useState('');
 
 	useEffect(() => {
 		if (!key) {
 			setShelves([]);
 			return;
 		}
+		// The last visit's stand in until this one's are ready.
+		if (memory.shelves.length === 0) memory = { key: '', shelves: storedShelves() };
 		setShelves(memory.shelves);
 		if (memory.key === key) return;
 
@@ -81,15 +99,26 @@ export function useForYou(enabled: boolean): Shelf[] {
 			...seeds.map((seed) => seed.id),
 			...history.filter((song) => weightOf(song, now) <= 0).map((song) => song.id)
 		]);
-		void build(seeds, avoid).then((built) => {
-			if (cancelled || built.length === 0) return;
-			memory = { key, shelves: built };
-			setShelves(built);
-		});
+		void build(seeds, avoid)
+			.catch(() => [])
+			.then((built) => {
+				if (cancelled) return;
+				if (built.length === 0) {
+					setEmpty(key);
+					return;
+				}
+				memory = { key, shelves: built };
+				setShelves(built);
+				try {
+					localStorage.setItem(STORAGE_KEY, JSON.stringify(built));
+				} catch {
+					// Storage full or blocked: the next visit holds their place while they are made again.
+				}
+			});
 		return () => {
 			cancelled = true;
 		};
 	}, [key]);
 
-	return shelves;
+	return { shelves, pending: !!key && shelves.length === 0 && empty !== key };
 }
