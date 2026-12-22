@@ -478,7 +478,7 @@ export default function FullscreenPlayer() {
 											<Picture
 												key={media.id}
 												id={media.id}
-												poster={media.thumbnail ? getImageUrl(media.thumbnail) : undefined}
+												poster={media.thumbnail ? getImageUrl(sizedImage(media.thumbnail, 1200)) : undefined}
 											/>
 										</motion.div>
 									)}
