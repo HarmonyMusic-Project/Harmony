@@ -30,7 +30,7 @@ export default function ShelfSection({ shelf }: Readonly<{ shelf: Shelf }>) {
 			// hover backgrounds, which do by 10px, get that much room inside it.
 			mx='-10px'
 			px='10px'
-			sx={{ contentVisibility: 'auto', containIntrinsicSize: songs ? 'auto 270px' : 'auto 310px' }}
+			sx={{ contentVisibility: 'auto', containIntrinsicSize: `auto ${(songs ? 270 : 310) + (shelf.subtitle ? 18 : 0)}px` }}
 		>
 			<Flex align='flex-end' justify='space-between' gap='12px' mb='10px'>
 				<Box minW={0}>

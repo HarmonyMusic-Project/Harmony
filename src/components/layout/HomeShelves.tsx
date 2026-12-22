@@ -79,7 +79,7 @@ export default memo(function HomeShelves() {
 	// Vertical: the top edge only fades once you've scrolled, so the first shelf isn't dimmed at rest.
 	const vFade = useScrollFade({ axis: 'y', fade: 36 });
 	// An account's feed is already its own, and a mood asks for something in particular.
-	const forYou = useForYou(!waiting && key === 'out' && !activeChip);
+	const { shelves: forYou, pending: forYouPending } = useForYou(!waiting && key === 'out' && !activeChip);
 
 	const load = useCallback(async (params: string | null, background = false) => {
 		const id = ++requestId.current;
@@ -242,13 +242,25 @@ export default memo(function HomeShelves() {
 					</Flex>
 				)}
 
+				{/* Where the chips will be, so above the recommendations. */}
+				{status === 'loading' && !home && <ChipsSkeleton />}
+
 				{forYou.map((shelf) => (
 					<ShelfSection key={`for-you-${shelf.title}`} shelf={shelf} />
 				))}
 
+				{/* Their place, until they are first made: two song shelves, the first with a line above its title. */}
+				{forYouPending && (
+					<>
+						<Box flexShrink={0} pt='18px'>
+							<SongShelfSkeleton />
+						</Box>
+						<SongShelfSkeleton />
+					</>
+				)}
+
 				{status === 'loading' && (
 					<>
-						{!home && <ChipsSkeleton />}
 						{/* The same kinds of shelf as last time (a script in the page's head says which), so what replaces them doesn't push the page. */}
 						{[0, 1].map((slot) => (
 							<Fragment key={slot}>
