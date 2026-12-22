@@ -33,6 +33,8 @@ export default function FadingCover({ src, seconds }: Readonly<{ src: string | n
 			return;
 		}
 		const image = new window.Image();
+		// As the lists do: Google's image hosts turn down some requests that say which page they come from.
+		image.referrerPolicy = 'no-referrer';
 		// One that can't be loaded still takes over: the last song's cover must not stay.
 		image.onload = show;
 		image.onerror = show;
@@ -56,6 +58,7 @@ export default function FadingCover({ src, seconds }: Readonly<{ src: string | n
 				{shown.src ? (
 					<Image
 						src={shown.src}
+						referrerPolicy='no-referrer'
 						alt=''
 						draggable={false}
 						borderRadius='14px'
