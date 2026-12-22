@@ -38,7 +38,7 @@ import { paletteAtom } from '../../atoms/PaletteAtom';
 import { useQueueEnds } from '../../hooks/useQueueEnds';
 import type { Media } from '../../types/content/Media';
 import type { Song } from '../../types/content/Song';
-import { getImageUrl } from '../../util/api';
+import { getImageUrl, sizedImage } from '../../util/api';
 import { isLocalId } from '../../util/localFiles';
 import formatDuration from '../../util/formatDuration';
 import { localCoverData } from '../../util/localLibrary';
@@ -53,7 +53,9 @@ import Backdrop from './Backdrop';
 
 const command = (detail: string) => window.dispatchEvent(new CustomEvent('harmony-command', { detail }));
 
-const coverOf = (media: Media) => localCoverData(media.id) ?? (media.thumbnail ? getImageUrl(media.thumbnail) : null);
+// Shown far bigger here than anywhere else, so asked for at a size that stays sharp.
+const coverOf = (media: Media) =>
+	localCoverData(media.id) ?? (media.thumbnail ? getImageUrl(sizedImage(media.thumbnail, 1200)) : null);
 
 /** How long the lyrics take to make room, or give it back, when a song has them or not. */
 const MAKE_ROOM = '0.45s cubic-bezier(0.2, 0.8, 0.2, 1)';

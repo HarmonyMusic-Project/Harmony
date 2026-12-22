@@ -56,7 +56,8 @@ const getDesktopAudioBase = () =>
 	typeof window === 'undefined' ? undefined : (window as { api?: { audioBase?: string } }).api?.audioBase;
 
 /** Google's image hosts resize on request: ask for about twice the size something is shown at, not 400px. */
-export const sizedImage = (url: string, size: number) => url.replace(/=w\d+-h\d+/, `=w${size}-h${size}`);
+export const sizedImage = (url: string, size: number) =>
+	url.replace(/=(w\d+-h\d+|s\d+)/, (_, asked: string) => (asked.startsWith('s') ? `=s${size}` : `=w${size}-h${size}`));
 
 export const getImageUrl = (url: string) => (isDiscordActivity ? `/.proxy/image?url=${url}` : url);
 
