@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, Center, CloseButton, IconButton, Spinner, Text } from '@chakra-ui/react';
+import { Box, Center, CloseButton, IconButton, Image, Spinner, Text } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { MdFullscreen, MdFullscreenExit, MdPause, MdPlayArrow } from 'react-icons/md';
@@ -11,7 +11,7 @@ import { defaultMediaControls, isBusyAtom, isPlayingAtom, mediaControlsAtom } fr
 import { mixSettledAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
 import { videoModeAtom } from '../../atoms/VideoModeAtom';
 import { videoThumbnailAtom } from '../../atoms/VideoThumbnailAtom';
-import { api, getImageUrl } from '../../util/api';
+import { api, getImageUrl, sizedImage } from '../../util/api';
 import { isLocalId } from '../../util/localFiles';
 import { localObjectURL, sharedURL } from '../../util/localLibrary';
 import { player } from '../../util/playerElement';
@@ -90,11 +90,15 @@ export function Picture({ id, poster }: Readonly<{ id: string; poster: string | 
 
 	return (
 		<>
+			{/* The song's thumbnail, until the picture arrives. Not the video's own poster, which can't keep quiet about which
+			    page asks for it: Google's image hosts then turn down the large size. */}
+			{poster && (state === 'loading' || state === 'failed') && (
+				<Image src={poster} alt='' referrerPolicy='no-referrer' position='absolute' inset={0} w='100%' h='100%' objectFit='contain' />
+			)}
 			<video
 				// A new element and address for each try.
 				key={attempt}
 				ref={ref}
-				poster={poster}
 				src={attempt && !local ? `${source}?try=${attempt}` : source}
 				muted
 				playsInline
@@ -113,7 +117,8 @@ export function Picture({ id, poster }: Readonly<{ id: string; poster: string | 
 				onPlaying={() => setState((current) => (current === 'buffering' ? 'ready' : current))}
 				onSeeked={() => setState((current) => (current === 'buffering' ? 'ready' : current))}
 				onCanPlay={() => setState((current) => (current === 'buffering' ? 'ready' : current))}
-				style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+				// Over the thumbnail.
+				style={{ position: 'relative', width: '100%', height: '100%', objectFit: 'contain' }}
 			/>
 			{(state !== 'ready' || soundBusy || soundStalled) && (
 				// The song's thumbnail shows under the spinner while it loads, a little dimmed so the spinner reads over it.
@@ -332,7 +337,7 @@ export default memo(function VideoView({ isShown }: Readonly<{ isShown: boolean 
 								exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.35, ease: 'easeIn' } }}
 								style={{ position: 'absolute', inset: 0 }}
 							>
-								<Picture id={media.id} poster={media.thumbnail ? getImageUrl(media.thumbnail) : undefined} />
+								<Picture id={media.id} poster={media.thumbnail ? getImageUrl(sizedImage(media.thumbnail, 1200)) : undefined} />
 							</motion.div>
 						)}
 					</AnimatePresence>
