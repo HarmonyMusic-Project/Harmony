@@ -13,27 +13,10 @@ import { floatingSurface } from '../../util/surface';
 export default function OpenInApp() {
 	const [page, setPage] = useState<SharedPage | null>(null);
 
-	// The address as the visit began: read once, after mounting (the static page can't know it).
-	useEffect(() => {
-		const shared = sharedPageForDesktop();
-		if (!shared) return;
-		try {
-			if (sessionStorage.getItem(`harmony-open-in-app:${shared.id}`)) return;
-		} catch {
-			// Storage is off: it asks again on a reload, which is fine.
-		}
-		setPage(shared);
-	}, []);
-
-	const answer = () => {
-		if (!page) return;
-		try {
-			sessionStorage.setItem(`harmony-open-in-app:${page.id}`, '1');
-		} catch {
-			// As above.
-		}
-		setPage(null);
-	};
+	// The address as the visit began: read once, after mounting (the static page can't know it). An answer holds until
+	// the page is left, so opening the link again asks again.
+	useEffect(() => setPage(sharedPageForDesktop()), []);
+	const answer = () => setPage(null);
 
 	return (
 		<AnimatePresence>
