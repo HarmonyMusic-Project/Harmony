@@ -31,7 +31,7 @@ import { learnShared, localObjectURL, sharedURL } from '../../util/localLibrary'
 import { lyricsQuery, prefetchLyrics } from '../../util/lyricsPrefetch';
 import { roomPlayback, roomPosition } from '../../util/roomSync';
 import MediaSlider from '../layout/MediaSlider';
-import { canReadAudio, listenTo } from '../../util/audioLevels';
+import { canReadAudio, listenTo, refreshVolume, setLevelSource } from '../../util/audioLevels';
 import { levelOf } from '../../util/volumeCurve';
 import { player } from '../../util/playerElement';
 import { hasRequestedSyncRef, isHostAtom, socket } from './AppFlow';
@@ -275,6 +275,19 @@ export default memo(function MediaPlayer() {
 	const studiedRef = useRef<string | null>(null);
 	const discordRef = useRef(false);
 	discordRef.current = discordActivityStatus.isActivity;
+
+	// What the slider and the mute button ask for, for the desktop app on Linux (see util/audioLevels.ts).
+	const controlsRef = useRef(mediaControls);
+	controlsRef.current = mediaControls;
+	useEffect(() => {
+		setLevelSource(() => {
+			if (controlsRef.current?.isMuted) return 0;
+			return mixingRef.current ? null : levelOf(controlsRef.current?.volume ?? 1);
+		});
+	}, []);
+	useEffect(() => {
+		refreshVolume();
+	}, [mediaControls?.volume, mediaControls?.isMuted]);
 
 	const endMix = useCallback((hard: boolean) => {
 		const mix = mixRef.current;

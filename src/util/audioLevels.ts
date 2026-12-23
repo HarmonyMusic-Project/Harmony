@@ -17,10 +17,22 @@ const elementSources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode
 let volumeGain: GainNode | null = null;
 let followed: { media: HTMLMediaElement; apply: () => void } | null = null;
 
-/** Keeps the gain at the element's volume (0 when muted), since the element's own no longer reaches the speakers. */
+// What the app asks to be heard, or null while a mix is moving the element's volume itself. Taken from the app rather
+// than read back from the element, which on Linux can still report the old volume just after it was changed: a click
+// on the slider, being a single change, then did nothing.
+let appLevel: () => number | null = () => null;
+
+export function setLevelSource(source: () => number | null) {
+	appLevel = source;
+}
+
+/** To be called when what the app asks for has changed. */
+export const refreshVolume = () => followed?.apply();
+
+/** Keeps the gain at the app's volume, since the element's own no longer reaches the speakers. */
 function followVolume(media: HTMLMediaElement, gain: GainNode) {
 	const apply = () => {
-		gain.gain.value = media.muted ? 0 : Math.min(1, Math.max(0, media.volume));
+		gain.gain.value = appLevel() ?? (media.muted ? 0 : Math.min(1, Math.max(0, media.volume)));
 	};
 	if (followed?.media !== media) {
 		followed?.media.removeEventListener('volumechange', followed.apply);
