@@ -53,5 +53,5 @@ export function sharedPageForDesktop(): SharedPage | null {
 	return null;
 }
 
-/** Under `join` with no code, so that versions of the app from before pages only come to the front. */
-export const openPageInDesktop = ({ kind, id }: SharedPage) => openInDesktop(`harmony://join/?${kind}=${id}`);
+/** With no `//`, so that versions of the app from before pages find no session code in it and only come to the front. */
+export const openPageInDesktop = ({ kind, id }: SharedPage) => openInDesktop(`harmony:open?${kind}=${id}`);
