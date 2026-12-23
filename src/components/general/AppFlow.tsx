@@ -33,6 +33,7 @@ import { api, setIsDiscordActivity } from '../../util/api';
 import { discordLibrary, isDiscord } from '../../util/discord';
 import { setRoomPlayback } from '../../util/roomSync';
 import { offerDesktopApp } from '../../util/desktopHandoff';
+import OpenInApp from './OpenInApp';
 import LogoIcon from '../icons/LogoIcon';
 
 const clientId = process.env['NEXT_PUBLIC_DISCORD_CLIENT_ID'] ?? '';
@@ -487,6 +488,7 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 					</ModalContent>
 				</Modal>
 			)}
+			<OpenInApp />
 			{typeof children === 'function' ? children({ isModalOpen }) : children}
 		</>
 	);
