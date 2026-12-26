@@ -77,24 +77,14 @@ import {
 import { VisualizerErrorBoundary } from '../../features/visualizer-beta/ui/VisualizerErrorBoundary';
 import { getImageUrl } from '../../util/api';
 import { menuSurface } from '../../util/surface';
-import {
-	Analyser,
-	type Frame,
-	LOOKS,
-	lookById,
-	makeColors,
-	type Opt,
-	optionsOf,
-	PALETTES,
-	resolveOptions,
-	type Tone,
-	toneOf
-} from '../../util/visualizers';
+import { LOOKS, lookById, type Opt, optionsOf, resolveOptions, toneOf } from '../../util/visualizers';
+import { AUTO_EVERY, COVER_MOST, COVER_SHARE, Engine } from '../../util/visualizers/engine';
 import { EntityLink } from '../pages/EntityLinks';
 import { PAGE_GAP } from './PageTransition';
 
-/** Auto moves on to another look this often (seconds). */
-const AUTO_EVERY = 20;
+/** The cover in the middle, sized from the room there is, as the looks that go round it expect. */
+const COVER_SIZE = `min(${COVER_SHARE * 100}cqmin, ${COVER_MOST}px)`;
+const layer: CSSProperties = { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' };
 /** The picture on each look's tile. */
 const ICONS: Record<string, IconType> = {
 	auto: MdAutorenew,
@@ -192,8 +182,8 @@ function CoverArt({ src, style }: Readonly<{ src: string | null; style?: CSSProp
 }
 
 /**
- * The canvas, and the cover in its middle for the looks that have one. One loop draws whichever look is chosen from the
- * same analysis of the sound, so changing look is only changing what is drawn.
+ * The canvases, and the cover in their middle for the looks that have one. The engine draws whichever look is chosen from
+ * the same analysis of the sound, so changing look is only changing what is drawn.
  */
 function Stage({
 	playing,
@@ -214,155 +204,55 @@ function Stage({
 	const tonesRef = useRef(tones);
 	tonesRef.current = tones;
 	const canvas = useRef<HTMLCanvasElement>(null);
+	// The look before, while it fades out, and the light that spills from the one that is showing.
+	const ghost = useRef<HTMLCanvasElement>(null);
+	const glow = useRef<HTMLCanvasElement>(null);
 	const cover = useRef<HTMLDivElement>(null);
 	const live = useRef({ playing, style, mediaId, options });
 	live.current = { playing, style, mediaId, options };
-	// Which look Auto is showing, shared with the label that says so.
-	const autoLook = useRef(LOOKS[0]!.id);
 
 	useEffect(() => {
 		const el = canvas.current;
 		const box = cover.current;
-		const ctx = el?.getContext('2d');
-		if (!el || !box || !ctx) return;
+		if (!el || !box || !ghost.current || !glow.current) return;
 
-		let width = 0;
-		let height = 0;
-		const resize = () => {
-			const ratio = window.devicePixelRatio || 1;
-			width = el.clientWidth;
-			height = el.clientHeight;
-			el.width = Math.round(width * ratio);
-			el.height = Math.round(height * ratio);
-			ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-		};
+		const engine = new Engine(el, ghost.current, glow.current);
+		const resize = () => engine.resize(el.clientWidth, el.clientHeight, window.devicePixelRatio || 1);
 		resize();
 		const observer = new ResizeObserver(resize);
 		observer.observe(el);
 
-		const analyser = new Analyser();
-		const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		const started = performance.now();
-		let last = started;
+		const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+		let last = performance.now();
 		let raf = 0;
-		let shown = '';
-		let lookState: unknown;
-		let autoSince = 0;
-
-		// The looks' options, worked out again only when what was chosen changes; and the colours of the palettes.
-		let resolvedFor: unknown;
-		let resolvedLook = '';
-		let o: any = {};
-		const customColors = new Map<string, ReturnType<typeof makeColors>>();
-		// The cover's colours as they are drawn: they glide to the new song's rather than jumping.
-		let blended: Tone[] | null = null;
-		let blendedColors = makeColors(tonesRef.current);
-		// Time as the look sees it: it runs faster or slower with the Speed option.
-		let clock = 0;
+		// How long it has been paused: once all has settled, half the frames are enough for what still drifts.
+		let still = 0;
+		let middleShown: boolean | null = null;
+		let smallShown: boolean | null = null;
 
 		const frame = (now: number) => {
 			raf = requestAnimationFrame(frame);
+			const { playing: isPlaying, style: chosen, mediaId: song, options: allOptions } = live.current;
 			// 60 a second and a little over is plenty: a 120 or 165 Hz screen would have it draw two or three times as much.
-			if (now - last < 10) return;
+			if (now - last < (still > 3 ? 30 : 10)) return;
 			const dt = Math.min(0.1, (now - last) / 1000);
 			last = now;
-			const t = (now - started) / 1000;
-			const { playing: isPlaying, style: chosen, mediaId: id, options: allOptions } = live.current;
+			still = isPlaying ? 0 : still + dt;
+			const reduced = motionQuery.matches;
+			engine.frame(dt, { playing: isPlaying, style: chosen, song, options: allOptions, tones: tonesRef.current, reduced });
 
-			// Auto: one look for a while, then the next.
-			if (chosen === 'auto' && t - autoSince > AUTO_EVERY) {
-				autoSince = t;
-				const index = LOOKS.findIndex((look) => look.id === autoLook.current);
-				autoLook.current = LOOKS[(index + 1) % LOOKS.length]!.id;
+			// The cover: in the middle, small beside the name, or not at all. Only touched when it changes.
+			const { middle, small } = engine.covers;
+			if (middle !== middleShown) {
+				middleShown = middle;
+				box.style.opacity = middle ? '1' : '0';
+				if (!middle) box.style.transform = 'none';
 			}
-			const look = lookById(chosen === 'auto' ? autoLook.current : chosen);
-			if (resolvedLook !== look.id || resolvedFor !== allOptions[look.id]) {
-				resolvedLook = look.id;
-				resolvedFor = allOptions[look.id];
-				o = resolveOptions(look, allOptions[look.id]);
+			if (small !== smallShown && smallCover.current) {
+				smallShown = small;
+				smallCover.current.style.opacity = small ? '1' : '0';
 			}
-			clock += dt * o.speed;
-			const hit = analyser.step(clock, dt, isPlaying, reduced, o.sensitivity);
-
-			// A look that remembers things starts afresh when it is chosen and for each song.
-			const key = `${look.id}:${id}`;
-			const fresh = key !== shown;
-			if (fresh) {
-				shown = key;
-				lookState = look.create?.();
-			}
-
-			// The cover: in the middle, small beside the name, or not at all, as chosen (Auto is what the look suits).
-			const wantsMiddle = o.cover === 'center' || (o.cover === 'default' && look.cover);
-			const wantsSmall = o.cover === 'small' || (o.cover === 'default' && !look.cover);
-			box.style.opacity = wantsMiddle ? '1' : '0';
-			if (smallCover.current) smallCover.current.style.opacity = wantsSmall ? '1' : '0';
-			box.style.transform = reduced || !wantsMiddle ? 'none' : `scale(${1 + analyser.bass * 0.07})`;
-
-			if (look.trail && !fresh) {
-				// What was drawn fades rather than going at once, which leaves a trail behind whatever moves.
-				ctx.globalCompositeOperation = 'destination-out';
-				ctx.fillStyle = `rgba(0,0,0,${1 - look.trail ** Math.min(4, dt * 60)})`;
-				ctx.fillRect(0, 0, width, height);
-				ctx.globalCompositeOperation = 'source-over';
-			} else ctx.clearRect(0, 0, width, height);
-
-			const target = tonesRef.current;
-			if (!blended) {
-				blended = target.map((tone) => ({ ...tone }));
-				blendedColors = makeColors(blended);
-			} else {
-				const k = 1 - Math.exp(-dt * 3);
-				let moving = false;
-				blended.forEach((tone, i) => {
-					const to = target[i]!;
-					let dh = to.h - tone.h;
-					if (dh > 180) dh -= 360;
-					if (dh < -180) dh += 360;
-					if (Math.abs(dh) + Math.abs(to.s - tone.s) + Math.abs(to.l - tone.l) < 0.05) return;
-					moving = true;
-					tone.h = (tone.h + dh * k + 360) % 360;
-					tone.s += (to.s - tone.s) * k;
-					tone.l += (to.l - tone.l) * k;
-				});
-				if (moving) blendedColors = makeColors(blended);
-			}
-			let colors = blendedColors;
-			if (o.colors !== 'cover' && PALETTES[o.colors]) {
-				let custom = customColors.get(o.colors);
-				if (!custom) {
-					custom = makeColors(PALETTES[o.colors]!);
-					customColors.set(o.colors, custom);
-				}
-				colors = custom;
-			}
-			// Turned on its side: the look draws as if across, on a canvas that has been turned.
-			const sideways = look.rotatable && o.orientation === 'vertical';
-			const data: Frame = {
-				ctx,
-				w: sideways ? height : width,
-				h: sideways ? width : height,
-				t: clock,
-				dt: dt * o.speed,
-				bands: analyser.bands,
-				peaks: analyser.peaks,
-				wave: analyser.wave,
-				bass: analyser.bass,
-				mid: analyser.mid,
-				treble: analyser.treble,
-				beat: analyser.beat,
-				hit,
-				playing: isPlaying,
-				o,
-				...colors
-			};
-			ctx.save();
-			if (sideways) {
-				ctx.translate(width, 0);
-				ctx.rotate(Math.PI / 2);
-			}
-			look.draw(data, lookState);
-			ctx.restore();
+			if (middle && !reduced) box.style.transform = `scale(${(1 + engine.analyser.bass * 0.07).toFixed(4)})`;
 		};
 		raf = requestAnimationFrame(frame);
 
@@ -376,13 +266,15 @@ function Stage({
 
 	return (
 		<Box position='absolute' inset={0}>
-			<canvas ref={canvas} style={{ width: '100%', height: '100%', display: 'block' }} />
+			<canvas ref={glow} style={layer} />
+			<canvas ref={ghost} width={1} height={1} style={layer} />
+			<canvas ref={canvas} style={layer} />
 			<Box position='absolute' inset={0} display='flex' alignItems='center' justifyContent='center' pointerEvents='none'>
 				{/* Sized from the room there is, so a ring round it always fits. It fades out for the looks without one. */}
 				<Box
 					ref={cover}
-					w='min(26cqmin, 360px)'
-					h='min(26cqmin, 360px)'
+					w={COVER_SIZE}
+					h={COVER_SIZE}
 					willChange='transform, opacity'
 					transition='opacity 0.35s'
 				>
@@ -606,7 +498,7 @@ export default function VisualizerView() {
 										>
 											<Icon size={choice === 'auto' ? 20 : 26} />
 											<Text fontSize='13px' fontWeight='semibold' lineHeight='1.1'>
-												{choice === 'auto' ? 'Auto: a new look every 20 seconds' : lookById(choice).label}
+												{choice === 'auto' ? `Auto: a new look every ${AUTO_EVERY} seconds` : lookById(choice).label}
 											</Text>
 										</MenuItem>
 									);
