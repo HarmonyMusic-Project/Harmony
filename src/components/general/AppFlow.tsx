@@ -14,7 +14,6 @@ import { useAtom, useStore, useAtomValue, useSetAtom } from 'jotai';
 import { atom } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
 import { MdArrowForward } from 'react-icons/md';
-import { io } from 'socket.io-client';
 import { automixAtom, automixSessionAtom } from '../../atoms/AutomixAtom';
 import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
@@ -32,6 +31,7 @@ import { guestName } from '../../util/guestName';
 import { api, setIsDiscordActivity } from '../../util/api';
 import { discordLibrary, isDiscord } from '../../util/discord';
 import { setRoomPlayback } from '../../util/roomSync';
+import { WireClient } from '../../util/wire';
 import { offerDesktopApp } from '../../util/desktopHandoff';
 import OpenInApp from './OpenInApp';
 import LogoIcon from '../icons/LogoIcon';
@@ -39,7 +39,7 @@ import LogoIcon from '../icons/LogoIcon';
 const clientId = process.env['NEXT_PUBLIC_DISCORD_CLIENT_ID'] ?? '';
 
 let discordSDK: DiscordSDK | null = null;
-let socket: ReturnType<typeof io> | null = null;
+let socket: WireClient | null = null;
 
 /** Sets up Discord's SDK, once. Only called inside Discord. */
 async function setupDiscord() {
@@ -262,7 +262,6 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 	}
 
 	function disconnect() {
-		socket?.removeAllListeners();
 		socket?.disconnect();
 		socket = null;
 		hasJoinedRef.current = false;
@@ -296,35 +295,26 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		setIsHost(startsAsHost);
 
 		const auth = discordAuthRef.current;
-		socket = io(
-			`${discordSDK ? `/` : process.env.NODE_ENV === 'production' ? 'https://harmony-events.tnfangel.com' : 'http://localhost:4001'}`,
-			{
-				// Straight to a WebSocket: starting with polling costs several round trips before the room answers.
-				// Discord's proxy is the exception.
-				transports: discordSDK ? ['polling', 'websocket'] : ['websocket', 'polling'],
-				tryAllTransports: true,
-				path: `${discordSDK ? '/.proxy/events/' : '/events'}`,
-				// A function, so each reconnection says what this client was before the connection dropped.
-				auth: (send) => {
-					// Who this is: their Discord name, else the account signed in to YouTube Music, else a guest name.
-					const account = store.get(accountAtom);
-					const signedIn = account.status === 'in' ? account.info : null;
-					send({
-						roomId,
-						name: auth?.user?.username ?? signedIn?.name ?? guestName(),
-						avatarURL: auth?.user?.avatar
-							? `https://cdn.discordapp.com/avatars/${auth.user.id}/${auth.user.avatar}.png`
-							: signedIn?.photo,
-						reconnecting: hasJoinedRef.current,
-						wasHost: isHostRef.current
-					});
-				},
-				reconnection: true,
-				reconnectionAttempts: Infinity,
-				reconnectionDelay: 2000,
-				reconnectionDelayMax: 60000
-			}
-		);
+		const url = discordSDK
+			? `wss://${window.location.host}/.proxy/events/`
+			: process.env.NODE_ENV === 'production'
+				? 'wss://harmony-events.tnfangel.com/events'
+				: 'ws://localhost:4001/events';
+		// Asked on each connection, so a reconnection says what this client was before the connection dropped.
+		socket = new WireClient(url, () => {
+			// Who this is: their Discord name, else the account signed in to YouTube Music, else a guest name.
+			const account = store.get(accountAtom);
+			const signedIn = account.status === 'in' ? account.info : null;
+			return {
+				roomId,
+				name: auth?.user?.username ?? signedIn?.name ?? guestName(),
+				avatarURL: auth?.user?.avatar
+					? `https://cdn.discordapp.com/avatars/${auth.user.id}/${auth.user.avatar}.png`
+					: signedIn?.photo,
+				reconnecting: hasJoinedRef.current,
+				wasHost: isHostRef.current
+			};
+		});
 
 		socket.on('ready', handleReady);
 		socket.on('newHost', handleNewHost);
