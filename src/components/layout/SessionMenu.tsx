@@ -292,7 +292,7 @@ export default function SessionMenu() {
 						)}
 
 						{/* A guest is told what they can do. */}
-						{current && !isHost && myRole !== 'host' && participants.length > 0 && (
+						{current && myRole !== 'host' && participants.length > 0 && (
 							<Flex
 								align='center'
 								gap='10px'

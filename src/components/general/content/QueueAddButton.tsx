@@ -3,6 +3,7 @@ import { atom, useAtomValue } from 'jotai';
 import { useMemo } from 'react';
 import { MdPlaylistAdd, MdPlaylistAddCheck } from 'react-icons/md';
 import { currentPlaylistAtom } from '../../../atoms/CurrentPlaylistAtom';
+import { canQueueAtom } from '../AppFlow';
 import { useQueueActions } from '../../../hooks/useQueueActions';
 import type { ShelfItem } from '../../../util/api';
 import { shelfSong } from '../../../util/shelfSong';
@@ -14,6 +15,8 @@ export default function QueueAddButton({ item, ...rest }: Readonly<{ item: Shelf
 	const id = item.videoId ?? item.id;
 	const queuedAtom = useMemo(() => atom((get) => !!get(currentPlaylistAtom)[id]), [id]);
 	const queued = useAtomValue(queuedAtom);
+	const canQueue = useAtomValue(canQueueAtom);
+	if (!canQueue) return null;
 
 	return (
 		<IconButton

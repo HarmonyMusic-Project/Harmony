@@ -62,17 +62,15 @@ export function useShelfAction(item: ShelfItem) {
 						else actions.addMedia([song]);
 						break;
 					}
-					if (isHost) {
-						store.set(mediaControlsAtom, {
-							...(store.get(mediaControlsAtom) ?? defaultMediaControls),
-							isLoading: true,
-							isPlaying: false
-						});
-						store.set(currentMediaAtom, song);
-					}
+					store.set(mediaControlsAtom, {
+						...(store.get(mediaControlsAtom) ?? defaultMediaControls),
+						isLoading: true,
+						isPlaying: false
+					});
+					store.set(currentMediaAtom, song);
 					store.set(currentPlaylistAtom, { ...store.get(currentPlaylistAtom), [song.id]: song });
 					socket?.emit('addMediaToPlaylist', song);
-					if (isHost) void fillDuration(store, songId, item.type === 'VIDEO');
+					void fillDuration(store, songId, item.type === 'VIDEO');
 					break;
 				}
 				case 'ALBUM':

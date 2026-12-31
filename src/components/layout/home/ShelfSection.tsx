@@ -2,6 +2,8 @@
 
 import { Box, Button, Flex, Heading, IconButton, Text } from '@chakra-ui/react';
 import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
+import { useAtomValue } from 'jotai';
+import { canQueueAtom } from '../../general/AppFlow';
 import { useQueueActions } from '../../../hooks/useQueueActions';
 import { useScrollFade } from '../../../hooks/useScrollFade';
 import type { Shelf } from '../../../util/api';
@@ -20,6 +22,7 @@ export const isSongShelf = (shelf: Shelf) =>
 export default function ShelfSection({ shelf }: Readonly<{ shelf: Shelf }>) {
 	const fade = useScrollFade();
 	const { playMedia } = useQueueActions();
+	const canQueue = useAtomValue(canQueueAtom);
 	const songs = isSongShelf(shelf);
 
 	return (
@@ -50,6 +53,7 @@ export default function ShelfSection({ shelf }: Readonly<{ shelf: Shelf }>) {
 							size='sm'
 							variant='outline'
 							borderRadius='full'
+							isDisabled={!canQueue}
 							onClick={() => playMedia(shelf.items.map(shelfItemToMedia))}
 						>
 							Play all

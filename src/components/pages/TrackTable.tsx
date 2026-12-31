@@ -7,6 +7,7 @@ import { useAtomValue } from 'jotai';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { MdDragIndicator, MdPlayArrow, MdPlaylistAdd, MdRemoveCircleOutline } from 'react-icons/md';
 import { currentMediaIdAtom } from '../../atoms/CurrentMediaAtom';
+import { canQueueAtom } from '../general/AppFlow';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useSongMenu } from '../../hooks/useSongMenu';
 import type { Link, PageTrack } from '../../types/pages';
@@ -74,6 +75,7 @@ const Row = memo(function Row({
 		onDragEnd: () => void;
 	} & Pick<Props, 'fallback' | 'showThumb' | 'showAlbum' | 'showPlays'>
 >) {
+	const canQueue = useAtomValue(canQueueAtom);
 	const art = track.thumbnail ?? fallback?.thumbnail ?? null;
 	const artists = track.artists.length > 0 ? track.artists : (fallback?.artists ?? []);
 
@@ -199,6 +201,7 @@ const Row = memo(function Row({
 				size='sm'
 				variant='ghost'
 				aria-label='Add to queue'
+				isDisabled={!canQueue}
 				icon={<MdPlaylistAdd fontSize='22px' />}
 				opacity={{ base: 1, md: 0 }}
 				_groupHover={{ opacity: 1 }}

@@ -160,18 +160,16 @@ export default memo(function ContentItem({
 						else actions.addMedia([playItem]);
 						break;
 					}
-					if (isHost) {
-						setMediaControls({
-							...controls(),
-							isLoading: true,
-							isPlaying: false
-						});
-					}
+					setMediaControls({
+						...controls(),
+						isLoading: true,
+						isPlaying: false
+					});
 					setCurrentPlaylist({ ...queue(), [playItem.id]: playItem });
-					if (isHost && store.get(currentMediaAtom)?.id !== playItem.id) {
+					if (store.get(currentMediaAtom)?.id !== playItem.id) {
 						setCurrentMedia(playItem);
 					}
-					if (isHost && !playItem.duration) void fillDuration(store, playItem.id, item.type === ContentType.Video);
+					if (!playItem.duration) void fillDuration(store, playItem.id, item.type === ContentType.Video);
 					break;
 				}
 				case ContentType.Album:
