@@ -3,12 +3,12 @@
 import { Box, Button, Flex, Heading, IconButton, Text } from '@chakra-ui/react';
 import { useEffect, useState } from 'react';
 import { MdClose, MdFolderOpen, MdPlayArrow } from 'react-icons/md';
-import { playReveal, pressable } from '../../../util/motion';
 import { useLocalFiles } from '../../../hooks/useLocalFiles';
 import { useScrollFade } from '../../../hooks/useScrollFade';
-import { type Recent, forgetRecent, listRecents, onRecentsChanged } from '../../../util/localLibrary';
 import formatDuration from '../../../util/formatDuration';
-import { CARD_W, ShelfRow } from './ShelfCard';
+import { type Recent, forgetRecent, listRecents, onRecentsChanged } from '../../../util/localLibrary';
+import { playReveal, pressable } from '../../../util/motion';
+import { ShelfRow } from './ShelfCard';
 
 function RecentCard({ recent, onOpen }: Readonly<{ recent: Recent; onOpen: () => void }>) {
 	const [cover, setCover] = useState<string | null>(null);
@@ -20,29 +20,35 @@ function RecentCard({ recent, onOpen }: Readonly<{ recent: Recent; onOpen: () =>
 	}, [recent.cover]);
 
 	return (
-		<Box
+		<Flex
 			flex='0 0 auto'
-			w={CARD_W}
-			p='10px'
+			w={{ base: '230px', md: '270px' }}
+			align='center'
+			gap='10px'
+			px='10px'
+			py='8px'
 			cursor='pointer'
 			role='group'
 			tabIndex={0}
-			position='relative'
+			title={recent.title}
+			aria-label={`${recent.title}. ${recent.artist}`}
+			scrollSnapAlign='start'
 			borderRadius='12px'
 			outline='none'
 			transition='background 0.2s'
 			sx={pressable}
 			_hover={{ bg: '#FFFFFF14' }}
-			_focusVisible={{ boxShadow: '0 0 0 3px #FFFFFFAA' }}
+			_focusVisible={{ boxShadow: 'inset 0 0 0 3px #FFFFFFAA' }}
 			onClick={onOpen}
 			onKeyDown={(e: React.KeyboardEvent) => {
-				if (e.key === 'Enter' || e.key === ' ') {
+				// Not the keys pressed on the button inside.
+				if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
 					e.preventDefault();
 					onOpen();
 				}
 			}}
 		>
-			<Box position='relative' w='100%' sx={{ aspectRatio: '1 / 1' }} borderRadius='8px' overflow='hidden' bg='#FFFFFF10'>
+			<Box position='relative' boxSize='48px' flexShrink={0} borderRadius='8px' overflow='hidden' bg='#FFFFFF10'>
 				{/* biome-ignore lint/performance/noImgElement: a local picture, nothing for the image optimizer */}
 				{cover && <img src={cover} alt='' style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
 				<Flex
@@ -57,39 +63,41 @@ function RecentCard({ recent, onOpen }: Readonly<{ recent: Recent; onOpen: () =>
 					transition='opacity 0.2s'
 					sx={playReveal}
 				>
-					<MdPlayArrow fontSize='44px' />
+					<MdPlayArrow fontSize='26px' />
 				</Flex>
-				<IconButton
-					aria-label='Forget this file'
-					icon={<MdClose />}
-					size='xs'
-					isRound
-					position='absolute'
-					top='6px'
-					right='6px'
-					bg='#000000AA'
-					opacity={0}
-					_groupHover={{ opacity: 1 }}
-					_groupFocusVisible={{ opacity: 1 }}
-					onClick={(e) => {
-						e.stopPropagation();
-						void forgetRecent(recent.id);
-					}}
-				/>
 			</Box>
-			<Text mt='10px' fontWeight={600} noOfLines={1} fontSize={{ base: 'sm', md: 'md' }}>
-				{recent.title}
-			</Text>
-			<Text mt='2px' fontSize='sm' opacity={0.65} noOfLines={1}>
-				{recent.artist}
-				{recent.duration > 0 ? ` • ${formatDuration(recent.duration)}` : ''}
-			</Text>
-		</Box>
+			<Box minW={0} flex={1}>
+				<Text fontWeight={600} noOfLines={1} wordBreak='break-all' fontSize='sm'>
+					{recent.title}
+				</Text>
+				<Text mt='2px' fontSize='xs' opacity={0.65} noOfLines={1}>
+					{recent.artist}
+					{recent.duration > 0 ? ` • ${formatDuration(recent.duration)}` : ''}
+				</Text>
+			</Box>
+			<IconButton
+				aria-label='Forget this file'
+				icon={<MdClose />}
+				size='xs'
+				isRound
+				variant='ghost'
+				flexShrink={0}
+				opacity={0}
+				_groupHover={{ opacity: 1 }}
+				_groupFocusVisible={{ opacity: 1 }}
+				_focusVisible={{ opacity: 1, boxShadow: '0 0 0 3px #FFFFFFAA' }}
+				onClick={(e) => {
+					e.stopPropagation();
+					void forgetRecent(recent.id);
+				}}
+			/>
+		</Flex>
 	);
 }
 
 /**
- * The files opened before, on the Home. Where the browser can't keep a way back to a file (no file system access) it has
+ * The files opened before, on the Home: one low row, as their names and covers are often plain and the music around them is
+ * what the page is for. Where the browser can't keep a way back to a file (no file system access) it has
  * nothing to show, and is not drawn.
  */
 export default function LocalShelf() {
@@ -121,7 +129,13 @@ export default function LocalShelf() {
 						Local files
 					</Heading>
 				</Box>
-				<Button size='sm' variant='outline' borderRadius='full' leftIcon={<MdFolderOpen />} onClick={() => void openFiles()}>
+				<Button
+					size='sm'
+					variant='outline'
+					borderRadius='full'
+					leftIcon={<MdFolderOpen />}
+					onClick={() => void openFiles()}
+				>
 					Open files
 				</Button>
 			</Flex>

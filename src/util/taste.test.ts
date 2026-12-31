@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Shelf, ShelfItem } from './api';
 import type { Heard } from './listening';
-import { rankChips, rankShelves } from './taste';
+import { rankChips, rankShelves, songsFirst } from './taste';
 
 const card = (id: string, subtitle: string): ShelfItem => ({ type: 'PLAYLIST', id, name: id, subtitle, thumbnail: '' });
 const heard = (id: string, artistName: string, score: number): Heard => ({
@@ -27,6 +27,17 @@ describe('home order', () => {
 	test('nothing moves without history, or for a skipped artist', () => {
 		expect(rankShelves(shelves, [], 0)).toEqual(shelves);
 		expect(rankShelves(shelves, [heard('1', 'Shakira', -1)], 0)).toEqual(shelves);
+	});
+
+	test('the first shelf of songs goes to the front, the rest keep their order', () => {
+		const songs: Shelf = { title: 'songs', items: [{ ...card('s', 'Nobody'), type: 'SONG' }] };
+		const isSongs = (shelf: Shelf) => shelf.items.every((item) => item.type === 'SONG');
+		expect(songsFirst([...shelves, songs], isSongs).map((shelf) => shelf.title)).toEqual([
+			'songs',
+			'first',
+			'second'
+		]);
+		expect(songsFirst(shelves, isSongs)).toEqual(shelves);
 	});
 
 	test('picked moods come first, the rest keep their order', () => {
