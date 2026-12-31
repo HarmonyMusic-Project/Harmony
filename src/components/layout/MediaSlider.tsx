@@ -9,14 +9,15 @@ import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { mixFromSecondsAtom, mixSettledAtom, mixTransitionAtom } from '../../atoms/MixTransitionAtom';
 import formatDuration from '../../util/formatDuration';
-import { isHostAtom, socket } from '../general/AppFlow';
+import { canControlAtom } from '../general/AppFlow';
 
 export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; isDisabled?: boolean }) {
 	const [currentMedia] = useAtom(currentMediaAtom);
 	const [mediaControls] = useAtom(mediaControlsAtom);
 	const [currentSeconds] = useAtom(currentSecondsAtom);
 	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
-	const [isHost] = useAtom(isHostAtom);
+	// The host, or a guest given control: their seek moves the host's player.
+	const [canControl] = useAtom(canControlAtom);
 	const [mix] = useAtom(mixTransitionAtom);
 	const [mixFromSeconds] = useAtom(mixFromSecondsAtom);
 	const [settled] = useAtom(mixSettledAtom);
@@ -52,7 +53,7 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 								<Slider
 									key='slider'
 									as={motion.div}
-									isReadOnly={!isHost || mediaControls?.isLoading || mixing}
+									isReadOnly={!canControl || mediaControls?.isLoading || mixing}
 									isDisabled={isDisabled}
 									value={
 										isDragging.current || useSliderValue
@@ -64,7 +65,7 @@ export default memo(function MediaSlider({ seekTo, isDisabled }: { seekTo: any; 
 									aria-label='track'
 									colorScheme='gray'
 									onChange={(v) => {
-										if (!isHost) return;
+										if (!canControl) return;
 										chosen.current = v;
 										setSliderValue(v);
 									}}

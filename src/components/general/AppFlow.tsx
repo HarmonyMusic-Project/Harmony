@@ -24,9 +24,10 @@ import { hostIDAtom } from '../../atoms/HostIDAtom';
 import { loadingAtom } from '../../atoms/LoadingAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
 import { accountAtom } from '../../atoms/AccountAtom';
-import { participantsAtom } from '../../atoms/ParticipantsAtom';
+import { defaultRoleAtom, participantsAtom, type Role } from '../../atoms/ParticipantsAtom';
 import { sessionAtom } from '../../atoms/SessionAtom';
 import { userIDAtom } from '../../atoms/UserIDAtom';
+import type { Media } from '../../types/content/Media';
 import { guestName } from '../../util/guestName';
 import { api, setIsDiscordActivity } from '../../util/api';
 import { discordLibrary, isDiscord } from '../../util/discord';
@@ -53,6 +54,60 @@ async function setupDiscord() {
 }
 
 export const isHostAtom = atom<boolean>(false);
+
+/** What this player may do in its session: on its own, or as the host, everything. */
+export const myRoleAtom = atom<Role | 'host'>((get) => {
+	if (get(isHostAtom)) return 'host';
+	const me = get(participantsAtom).find((p) => p.id === get(userIDAtom));
+	return me?.role ?? get(defaultRoleAtom);
+});
+
+/** Whether this player can play, pause, seek, skip and reorder: the host's own player, or a guest given control. */
+export const canControlAtom = atom((get) => {
+	const role = get(myRoleAtom);
+	return role === 'host' || role === 'control';
+});
+
+/** Whether this player can add songs to the queue. */
+export const canQueueAtom = atom((get) => get(myRoleAtom) !== 'listen');
+
+/**
+ * What a guest given a role can ask the host's player to do. The host's player is the one the session hears, so the
+ * request goes to it, and the result comes back to everyone as the host's next sync.
+ */
+export type ControlCommand =
+	| { type: 'play' }
+	| { type: 'pause' }
+	| { type: 'seek'; seconds: number }
+	| { type: 'next' }
+	| { type: 'previous' }
+	| { type: 'playNow'; media: Media }
+	| { type: 'playList'; list: Media[]; start?: number; shuffle?: boolean }
+	| { type: 'playNext'; media: Media }
+	| { type: 'setOrder'; ids: string[] }
+	| { type: 'remove'; id: string }
+	| { type: 'loop'; value: boolean }
+	| { type: 'automix'; value: boolean };
+
+/** Asks the host's player to do something. The server drops it if this guest's role doesn't allow it. */
+export function sendControl(command: ControlCommand) {
+	socket?.emit('control', command);
+}
+
+/** This tab's own key, so the role the host gave it is kept when its connection drops and comes back. */
+function clientKey(): string {
+	try {
+		let key = sessionStorage.getItem('harmony-client-key');
+		if (!key) {
+			key = crypto.randomUUID();
+			sessionStorage.setItem('harmony-client-key', key);
+		}
+		return key;
+	} catch {
+		return fallbackKey;
+	}
+}
+const fallbackKey = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 
 // Derived from the controls, so a component reading one only re-renders when that value changes (not on
 // every volume-slider tick or buffering flag).
@@ -193,6 +248,7 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		const isHost = data.id === data.hostId;
 		setIsHost(isHost);
 		setHostID(data.hostId);
+		if (data.defaultRole) store.set(defaultRoleAtom, data.defaultRole);
 
 		// A host coming back after a dropped connection keeps playing, and hands the room what it has rather than
 		// taking whatever the room holds (nothing, if it was forgotten meanwhile).
@@ -268,6 +324,7 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		hasRequestedSyncRef.current = false;
 		setParticipants([]);
 		setHostID(undefined);
+		store.set(defaultRoleAtom, 'queue');
 		setIsModalOpen(false);
 	}
 
@@ -312,7 +369,8 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 					? `https://cdn.discordapp.com/avatars/${auth.user.id}/${auth.user.avatar}.png`
 					: signedIn?.photo,
 				reconnecting: hasJoinedRef.current,
-				wasHost: isHostRef.current
+				wasHost: isHostRef.current,
+				clientKey: clientKey()
 			};
 		});
 
@@ -332,6 +390,13 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		});
 		socket.on('seekTo', handleSeekTo);
 		socket.on('syncPlaylist', handleSyncPlaylist);
+		socket.on('syncSettings', (data: { defaultRole?: Role }) => {
+			if (data?.defaultRole) store.set(defaultRoleAtom, data.defaultRole);
+		});
+		// A guest asking this (host) player to do something. SessionControlHost does it.
+		socket.on('control', (command: ControlCommand & { from?: string; fromName?: string }) => {
+			if (isHostRef.current) window.dispatchEvent(new CustomEvent('harmony-control', { detail: command }));
+		});
 	}
 
 	session.start = () => {
@@ -458,11 +523,11 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 								height='auto'
 								style={{ display: 'inline', verticalAlign: 'middle', marginRight: '5px' }}
 							/>{' '}
-							Session Controlled by Host
+							Listening together
 						</ModalHeader>
 						<ModalBody>
 							<Text fontSize='lg'>
-								This session is controlled by the host. To enable playback, please click continue.
+								You're joining a listening session. Continue to start hearing what it plays.
 							</Text>
 						</ModalBody>
 						<ModalFooter>

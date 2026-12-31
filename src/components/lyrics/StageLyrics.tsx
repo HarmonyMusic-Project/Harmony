@@ -8,7 +8,7 @@ import { useLyricsClock } from '../../hooks/useShownSong';
 import { isPlayingAtom } from '../../atoms/MediaControlAtom';
 import type { LyricAlign, LyricStyle } from '../../atoms/LyricsStyleAtom';
 import { type SyncedLyric, lineAfter, lineAt, wordsOf } from '../../util/syncedLyrics';
-import { isHostAtom } from '../general/AppFlow';
+import { canControlAtom } from '../general/AppFlow';
 import LogoIcon from '../icons/LogoIcon';
 import SungWords, { useLineClock } from '../layout/SungWords';
 
@@ -72,7 +72,7 @@ const StageLine = memo(function StageLine({
 	browsing,
 	lit,
 	isPlaying,
-	isHost,
+	canControl,
 	duration,
 	setRef,
 	onSeek
@@ -89,7 +89,7 @@ const StageLine = memo(function StageLine({
 	browsing: boolean;
 	lit: boolean;
 	isPlaying: boolean;
-	isHost: boolean;
+	canControl: boolean;
 	duration: number;
 	setRef: (index: number, element: HTMLDivElement | null) => void;
 	onSeek: (seconds: number) => void;
@@ -105,7 +105,7 @@ const StageLine = memo(function StageLine({
 			data-now={current || undefined}
 			flexShrink={0}
 			w='100%'
-			cursor={isHost ? 'pointer' : 'default'}
+			cursor={canControl ? 'pointer' : 'default'}
 			onClick={() => onSeek(line.timestamp)}
 			// Every line is laid out at the same size and only drawn smaller, so none re-wraps as it becomes the one being sung.
 			opacity={current ? (lit ? 1 : 0.55) : near ? shape.sideOpacity : browsing ? shape.sideOpacity * 0.7 : 0}
@@ -175,7 +175,7 @@ export default memo(function StageLyrics({
 	const sung = useAtomValue(lineAtom);
 	const next = useAtomValue(nextAtom);
 	const isPlaying = useAtomValue(isPlayingAtom);
-	const isHost = useAtomValue(isHostAtom);
+	const canControl = useAtomValue(canControlAtom);
 
 	// Between lines (and before the first) the one that comes next waits in the middle, not yet lit.
 	const upcoming = sung >= 0 ? sung : next;
@@ -334,7 +334,7 @@ export default memo(function StageLyrics({
 					browsing={browsing}
 					lit={i === shown && lit}
 					isPlaying={i === shown && isPlaying}
-					isHost={isHost}
+					canControl={canControl}
 					duration={duration}
 					setRef={setLineRef}
 					onSeek={onSeek}

@@ -11,7 +11,11 @@ const EVENTS = [
 	'seekTo',
 	'requestSyncMedia',
 	'addMediaToPlaylist',
-	'promoteHost'
+	'promoteHost',
+	'syncSettings',
+	'control',
+	'setRole',
+	'setDefaultRole'
 ] as const;
 
 export type WireEvent = (typeof EVENTS)[number];
