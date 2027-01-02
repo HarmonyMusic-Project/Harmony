@@ -339,6 +339,19 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		setHash(null);
 	}
 
+	/** Who this is: their Discord name, else the account signed in to YouTube Music, else a guest name. */
+	function profile() {
+		const auth = discordAuthRef.current;
+		const account = store.get(accountAtom);
+		const signedIn = account.status === 'in' ? account.info : null;
+		return {
+			name: auth?.user?.username ?? signedIn?.name ?? guestName(),
+			avatarURL: auth?.user?.avatar
+				? `https://cdn.discordapp.com/avatars/${auth.user.id}/${auth.user.avatar}.png`
+				: signedIn?.photo
+		};
+	}
+
 	function connect(roomId: string, entry: 'start' | 'join' | 'link') {
 		disconnect();
 		roomRef.current = roomId;
@@ -351,28 +364,19 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 		isHostRef.current = startsAsHost;
 		setIsHost(startsAsHost);
 
-		const auth = discordAuthRef.current;
 		const url = discordSDK
 			? `wss://${window.location.host}/.proxy/events/`
 			: process.env.NODE_ENV === 'production'
 				? 'wss://harmony-events.tnfangel.com/events'
 				: 'ws://localhost:4001/events';
 		// Asked on each connection, so a reconnection says what this client was before the connection dropped.
-		socket = new WireClient(url, () => {
-			// Who this is: their Discord name, else the account signed in to YouTube Music, else a guest name.
-			const account = store.get(accountAtom);
-			const signedIn = account.status === 'in' ? account.info : null;
-			return {
-				roomId,
-				name: auth?.user?.username ?? signedIn?.name ?? guestName(),
-				avatarURL: auth?.user?.avatar
-					? `https://cdn.discordapp.com/avatars/${auth.user.id}/${auth.user.avatar}.png`
-					: signedIn?.photo,
-				reconnecting: hasJoinedRef.current,
-				wasHost: isHostRef.current,
-				clientKey: clientKey()
-			};
-		});
+		socket = new WireClient(url, () => ({
+			roomId,
+			...profile(),
+			reconnecting: hasJoinedRef.current,
+			wasHost: isHostRef.current,
+			clientKey: clientKey()
+		}));
 
 		socket.on('ready', handleReady);
 		socket.on('newHost', handleNewHost);
@@ -490,6 +494,18 @@ export default function AppFlow({ children }: Readonly<{ children: any }>) {
 			});
 		}
 	}, [currentPlaylist, upNext, isHost]);
+
+	// Signing in or out while in a session, or the account only becoming known after joining by a link: the others are told.
+	const account = useAtomValue(accountAtom);
+	const accountName = account.status === 'in' ? account.info?.name : undefined;
+	const accountPhoto = account.status === 'in' ? account.info?.photo : undefined;
+	const wasAccountRef = useRef({ accountName, accountPhoto });
+	useEffect(() => {
+		const was = wasAccountRef.current;
+		if (was.accountName === accountName && was.accountPhoto === accountPhoto) return;
+		wasAccountRef.current = { accountName, accountPhoto };
+		socket?.emit('updateProfile', profile());
+	}, [accountName, accountPhoto]);
 
 	// Players drift (buffering, a slow load), so the host keeps saying where it is while playing.
 	useEffect(() => {

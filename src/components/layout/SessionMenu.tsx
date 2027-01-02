@@ -1,11 +1,10 @@
 import {
-	Avatar,
-	AvatarGroup,
 	Box,
 	Button,
 	ButtonGroup,
 	Collapse,
 	Flex,
+	type FlexProps,
 	Heading,
 	IconButton,
 	Input,
@@ -15,6 +14,7 @@ import {
 	PopoverTrigger,
 	Portal,
 	Text,
+	useBreakpointValue,
 	useDisclosure
 } from '@chakra-ui/react';
 import { useAtomValue } from 'jotai';
@@ -41,6 +41,7 @@ import { useFlash } from '../../hooks/useFlash';
 import { copyText, parseSessionCode, sessionUrl } from '../../util/sessionLink';
 import { menuSurface } from '../../util/surface';
 import { isHostAtom, myRoleAtom, session, socket } from '../general/AppFlow';
+import PersonAvatar from '../general/PersonAvatar';
 
 // The buttons of the artist and album pages: a white pill for the main action, an outlined one for the rest.
 const primary = {
@@ -51,21 +52,6 @@ const primary = {
 	_active: { bg: '#D5D5D5' }
 };
 const secondary = { variant: 'outline', borderRadius: 'full' } as const;
-
-// A person with no picture gets the plain person icon on a colour of their own, the same one every time.
-const AVATAR_COLORS = ['#1A73E8', '#188038', '#D93025', '#E37400', '#A142F4', '#129EAF', '#D01884', '#5F6368'];
-const colorOf = (id: string) => {
-	let hash = 0;
-	for (const char of String(id)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-	return AVATAR_COLORS[hash % AVATAR_COLORS.length];
-};
-
-function ParticipantAvatar({ p }: { p: Participant }) {
-	// Without a name Chakra draws the person icon; with a picture the name is only the fallback if it doesn't load.
-	return (
-		<Avatar size='sm' src={p.avatarURL} name={p.avatarURL ? p.name : undefined} bg={colorOf(p.id)} color='white' />
-	);
-}
 
 /** What each role lets a guest do, as the session menu puts it. */
 const ROLES: { role: Role; label: string; short: string; about: string; icon: React.ReactElement }[] = [
@@ -181,6 +167,31 @@ function RolePicker({ p, onPicked }: Readonly<{ p: Participant; onPicked: () => 
 	);
 }
 
+function ParticipantAvatar({ p, ...rest }: { p: Participant; size?: number } & FlexProps) {
+	// Initials only stand in for a picture that doesn't load. A guest, who never had one, gets the person icon.
+	return <PersonAvatar seed={p.id} photo={p.avatarURL} name={p.avatarURL ? p.name : undefined} {...rest} />;
+}
+
+/** Who is in the session, in the button: the first few overlapping, and how many more there are. */
+function ParticipantStack({ participants }: { participants: Participant[] }) {
+	// A phone's header has room for one.
+	const room = useBreakpointValue({ base: 1, sm: 3 }) ?? 1;
+	const more = participants.length - room;
+	return (
+		<Flex align='center'>
+			{participants.slice(0, room).map((p, index) => (
+				// The ring is the gap between one and the next.
+				<ParticipantAvatar key={p.id} p={p} size={28} ml={index ? '-8px' : 0} boxShadow='0 0 0 2px #4A494C' />
+			))}
+			{more > 0 && (
+				<Text as='span' ml='7px' mr='2px' fontSize='sm' fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+					+{Math.min(more, 99)}
+				</Text>
+			)}
+		</Flex>
+	);
+}
+
 /** Listening is private until a session is started here, or someone else's is joined. */
 export default function SessionMenu() {
 	const current = useAtomValue(sessionAtom);
@@ -237,16 +248,13 @@ export default function SessionMenu() {
 		<Popover placement='bottom-end' isOpen={isOpen} onOpen={onOpen} onClose={onClose}>
 			<PopoverTrigger>
 				{current && participants?.length ? (
-					<Button ref={triggerRef} px='8px' aria-label='Session'>
-						<AvatarGroup size='sm' max={2} cursor='pointer'>
-							{participants.map((p) => (
-								<ParticipantAvatar key={p.id} p={p} />
-							))}
-						</AvatarGroup>
+					<Button ref={triggerRef} px='6px' flexShrink={0} aria-label={`Session, ${participants.length} listening`}>
+						<ParticipantStack participants={participants} />
 					</Button>
 				) : (
 					<IconButton
 						ref={triggerRef}
+						flexShrink={0}
 						icon={<MdGroupAdd size={20} />}
 						aria-label='Session'
 						isLoading={!!current}
@@ -256,7 +264,14 @@ export default function SessionMenu() {
 			<Portal>
 				<PopoverContent ref={contentRef} {...menuSurface} w='330px' maxW='calc(100vw - 16px)'>
 					<PopoverBody display='flex' flexDirection='column' gap='12px' p='14px'>
-						<Heading size='sm'>Listen together</Heading>
+						<Flex align='baseline' justify='space-between' gap='8px'>
+							<Heading size='sm'>Listen together</Heading>
+							{current && !!participants?.length && (
+								<Text fontSize='xs' opacity={0.65}>
+									{participants.length} listening
+								</Text>
+							)}
+						</Flex>
 
 						{/* The host decides for everyone at once; each person's own choice is under their row. */}
 						{current && isHost && (

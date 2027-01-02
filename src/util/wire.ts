@@ -15,7 +15,8 @@ const EVENTS = [
 	'syncSettings',
 	'control',
 	'setRole',
-	'setDefaultRole'
+	'setDefaultRole',
+	'updateProfile'
 ] as const;
 
 export type WireEvent = (typeof EVENTS)[number];
@@ -24,7 +25,7 @@ const VERSION = 1;
 const Op = { Hello: 1, Welcome: 2, Reject: 3, Event: 4, Bye: 5, Ping: 6, Pong: 7 } as const;
 
 /** Of these only the latest matters, so only that is kept to send while away. */
-const LATEST_ONLY = new Set<WireEvent>(['syncMedia', 'syncPlaylist', 'seekTo', 'requestSyncMedia']);
+const LATEST_ONLY = new Set<WireEvent>(['syncMedia', 'syncPlaylist', 'seekTo', 'requestSyncMedia', 'updateProfile']);
 /** Requests to the host's player are for that moment: sent late, a few skips would all happen at once. */
 const NOW_OR_NEVER = new Set<WireEvent>(['control']);
 const MAX_WAITING = 1000;
