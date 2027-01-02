@@ -6,6 +6,7 @@ import { atom, useAtomValue } from 'jotai';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { MdPlayArrow, MdPlaylistAdd, MdPlaylistAddCheck, MdRadio, MdShuffle } from 'react-icons/md';
 import { currentPlaylistAtom } from '../../atoms/CurrentPlaylistAtom';
+import { canQueueAtom } from '../general/AppFlow';
 import { useQueueActions } from '../../hooks/useQueueActions';
 import { useScrollFade } from '../../hooks/useScrollFade';
 import { useShelfAction } from '../../hooks/useShelfAction';
@@ -137,6 +138,7 @@ const Row = memo(function Row({ item }: Readonly<{ item: SearchItem }>) {
 function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem[] }>) {
 	const { run, busy, isNowPlaying } = useShelfAction(item);
 	const { playMedia, addMedia } = useQueueActions();
+	const canQueue = useAtomValue(canQueueAtom);
 	const openMenu = useSongMenu();
 	const openEntityMenu = useEntityMenu();
 	// Whether this song is already in the queue, for the add button beside Play.
@@ -235,6 +237,7 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 									borderRadius='full'
 									leftIcon={<MdShuffle fontSize='18px' />}
 									isLoading={loading === 'shuffle'}
+									isDisabled={!canQueue}
 									onClick={() => playArtist('shuffle')}
 								>
 									Shuffle
@@ -245,6 +248,7 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 									borderRadius='full'
 									leftIcon={<MdRadio fontSize='18px' />}
 									isLoading={loading === 'mix'}
+									isDisabled={!canQueue}
 									onClick={() => playArtist('mix')}
 								>
 									Mix
@@ -264,7 +268,7 @@ function TopCard({ item, songs }: Readonly<{ item: SearchItem; songs: SearchItem
 								>
 									{playable ? 'Play' : 'Open'}
 								</Button>
-								{playable && (
+								{playable && canQueue && (
 									// The best match is the one most often wanted next, so it can be queued from here, not only from its row.
 									<IconButton
 										size='sm'

@@ -31,7 +31,7 @@ import { isLocalId } from '../../util/localFiles';
 import { copyText } from '../../util/sessionLink';
 import { useLingering } from '../../hooks/useLingering';
 import { MENU_LEAVE_MS, contextMenuMotion } from '../../util/motion';
-import { isHostAtom } from './AppFlow';
+import { canControlAtom, canQueueAtom, isHostAtom, sendControl } from './AppFlow';
 import Freeze from './Freeze';
 import { menuSurface } from '../../util/surface';
 
@@ -45,6 +45,10 @@ export default function SongContextMenu() {
 	const queue = useAtomValue(currentPlaylistAtom);
 	const currentId = useAtomValue(currentMediaAtom)?.id;
 	const isHost = useAtomValue(isHostAtom);
+	// What this player may do in a session: the host and a guest given control everything, a guest who can add songs
+	// only add them (at the end or up next), a guest who listens nothing.
+	const canControl = useAtomValue(canControlAtom);
+	const canQueue = useAtomValue(canQueueAtom);
 	const playing = useAtomValue(isPlayingAtom);
 	const setControls = useSetAtom(mediaControlsAtom);
 	const { playNow, playNext, addMedia, removeMedia, moveMedia } = useQueueActions();
@@ -62,13 +66,16 @@ export default function SongContextMenu() {
 	const queued = index >= 0;
 	const isCurrent = currentId === media.id;
 	const inUpNext = upNext.some((item) => item.id === media.id);
-	// Whether the menu has anything above its account and link groups: a guest on a queued song has not.
-	const hasAbove = isHost || !queued;
+	// Whether the menu has anything above its account and link groups: a guest who listens, or who can add songs and has
+	// the playing song's menu open, has not.
+	const hasAbove = canControl || (canQueue && (!isCurrent || !queued));
 	// A file from this device has no page, link or download of YouTube's.
 	const local = isLocalId(media.id);
 	const close = () => setOpen(null);
 	const togglePlaying = () =>
-		setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }));
+		isHost
+			? setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }))
+			: sendControl({ type: playing ? 'pause' : 'play' });
 
 	return (
 		// Remounted for each place it opens at, so it is positioned afresh.
@@ -77,34 +84,35 @@ export default function SongContextMenu() {
 			<Portal>
 				<MenuList {...menuSurface} motionProps={contextMenuMotion} minW='220px' zIndex={30} pointerEvents={open ? undefined : 'none'}>
 				<Freeze frozen={!open}>
-					{isHost ? (
-						<>
-							<MenuItem
-								{...item}
-								icon={isCurrent && playing ? <MdPause fontSize='20px' /> : <MdPlayArrow fontSize='20px' />}
-								onClick={() => (isCurrent ? togglePlaying() : playNow(media))}
-							>
-								{isCurrent ? (playing ? 'Pause' : 'Resume') : 'Play now'}
-							</MenuItem>
-							{!isCurrent && (
-								<MenuItem {...item} icon={<MdSkipNext fontSize='20px' />} onClick={() => playNext(media)}>
-									Play next
-								</MenuItem>
-							)}
-						</>
-					) : null}
+					{canControl && (
+						<MenuItem
+							{...item}
+							icon={isCurrent && playing ? <MdPause fontSize='20px' /> : <MdPlayArrow fontSize='20px' />}
+							onClick={() => (isCurrent ? togglePlaying() : playNow(media))}
+						>
+							{isCurrent ? (playing ? 'Pause' : 'Resume') : 'Play now'}
+						</MenuItem>
+					)}
+					{/* Up next doesn't change what is playing, so anyone who can add songs can do it. */}
+					{canQueue && !isCurrent && (
+						<MenuItem {...item} icon={<MdSkipNext fontSize='20px' />} onClick={() => playNext(media)}>
+							Play next
+						</MenuItem>
+					)}
 					{queued ? (
-						isHost && !isCurrent && (
+						canControl && !isCurrent && (
 							<MenuItem {...item} icon={<MdPlaylistRemove fontSize='20px' />} onClick={() => removeMedia(media.id)}>
 								Remove from queue
 							</MenuItem>
 						)
 					) : (
-						<MenuItem {...item} icon={<MdPlaylistAdd fontSize='20px' />} onClick={() => addMedia([media])}>
-							Add to queue
-						</MenuItem>
+						canQueue && (
+							<MenuItem {...item} icon={<MdPlaylistAdd fontSize='20px' />} onClick={() => addMedia([media])}>
+								Add to queue
+							</MenuItem>
+						)
 					)}
-					{inUpNext && !queued && (
+					{isHost && inUpNext && !queued && (
 						<MenuItem
 							{...item}
 							icon={<MdPlaylistRemove fontSize='20px' />}
@@ -113,7 +121,7 @@ export default function SongContextMenu() {
 							Remove from Up Next
 						</MenuItem>
 					)}
-					{isHost && queued && (
+					{canControl && queued && (
 						<>
 							<MenuItem {...item} icon={<MdArrowUpward fontSize='20px' />} isDisabled={index === 0} closeOnSelect={false} onClick={() => moveMedia(media.id, -1)}>
 								Move up

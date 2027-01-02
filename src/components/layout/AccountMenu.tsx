@@ -1,5 +1,4 @@
 import {
-	Avatar,
 	Button,
 	Divider,
 	Flex,
@@ -25,6 +24,7 @@ import { useCloseOnOutsideClick } from '../../hooks/useCloseOnOutsideClick';
 import { useNav } from '../../hooks/useNav';
 import { accountBridge, canSignInWithCookies } from '../../util/account';
 import { menuSurface } from '../../util/surface';
+import PersonAvatar from '../general/PersonAvatar';
 import CookieLoginModal from './CookieLoginModal';
 
 const primary = { bg: 'white', color: 'black', borderRadius: 'full', _hover: { bg: '#E5E5E5' }, _active: { bg: '#D5D5D5' } };
@@ -69,13 +69,18 @@ export default function AccountMenu() {
 			{() => (
 				<>
 					<PopoverTrigger>
-						{signedIn && account.info?.photo ? (
-							<Button ref={triggerRef} px='8px' aria-label='Account'>
-								<Avatar size='sm' src={account.info.photo} name={account.info.name} />
-							</Button>
-						) : (
-							<IconButton ref={triggerRef} icon={<MdAccountCircle size={22} />} aria-label='Account' />
-						)}
+						<IconButton
+							ref={triggerRef}
+							flexShrink={0}
+							icon={
+								signedIn && account.info ? (
+									<PersonAvatar seed={account.info.name} name={account.info.name} photo={account.info.photo} size={28} />
+								) : (
+									<MdAccountCircle size={22} />
+								)
+							}
+							aria-label='Account'
+						/>
 					</PopoverTrigger>
 					<Portal>
 						<PopoverContent ref={contentRef} {...menuSurface} w='300px'>
@@ -98,7 +103,7 @@ export default function AccountMenu() {
 								{!hasAccount ? null : signedIn ? (
 									<>
 										<Flex align='center' gap='10px' p='8px' borderRadius='10px' bg='#FFFFFF10'>
-											<Avatar size='sm' src={account.info?.photo} name={account.info?.name} />
+											<PersonAvatar seed={account.info?.name ?? ''} name={account.info?.name} photo={account.info?.photo} />
 											<Flex direction='column' minW={0}>
 												<Text fontSize='sm' fontWeight={600} noOfLines={1}>
 													{account.info?.name ?? 'Signed in'}

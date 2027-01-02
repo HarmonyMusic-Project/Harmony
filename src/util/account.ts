@@ -78,6 +78,12 @@ export const canSignInWithCookies = () => !!accountBridge()?.signInWithCookies &
 /** Sent when Google ends the session by itself, so the app can say so. */
 export const SESSION_LAPSED = 'harmony-account-lapsed';
 
+/** Whatever the app still holds of the session, it is no longer one. */
+function lapse() {
+	signedIn = false;
+	window.dispatchEvent(new CustomEvent(SESSION_LAPSED));
+}
+
 async function ask(call: Call): Promise<unknown | null> {
 	const bridge = accountBridge();
 	if (!bridge) return null;
@@ -85,17 +91,18 @@ async function ask(call: Call): Promise<unknown | null> {
 	const answer = await bridge.ask(call).catch(() => null);
 	if (!answer) return null;
 	if (!answer.ok) {
-		if (answer.reason === 'signed-out') window.dispatchEvent(new CustomEvent(SESSION_LAPSED));
+		if (answer.reason === 'signed-out') lapse();
 		return null;
 	}
 	// A session Google has ended is answered as a visitor, with the generic feed: not the account's.
-	if (call.type !== 'accountMenu' && !answeredSignedIn(answer.json)) {
-		window.dispatchEvent(new CustomEvent(SESSION_LAPSED));
+	if (!answeredSignedIn(answer.json)) {
+		lapse();
 		return null;
 	}
 	return answer.json;
 }
 
+/** Who is signed in, or null when it can't be had. If that is because the session ended, `isAccountSignedIn` says so after. */
 export async function accountInfo(): Promise<AccountInfo | null> {
 	return parseAccount(await ask({ type: 'accountMenu' }));
 }

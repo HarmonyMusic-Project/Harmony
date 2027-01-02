@@ -39,6 +39,12 @@ export function rankShelves(shelves: Shelf[], history: Heard[], now: number): Sh
 	);
 }
 
+/** The first shelf of songs at the front: something to play at once, for a listener there is nothing to go by yet. */
+export function songsFirst(shelves: Shelf[], isSongShelf: (shelf: Shelf) => boolean): Shelf[] {
+	const songs = shelves.find(isSongShelf);
+	return songs ? [songs, ...shelves.filter((shelf) => shelf !== songs)] : shelves;
+}
+
 export function rankChips(chips: Home['chips'], moods: Heard[], now: number): Home['chips'] {
 	return byScore(chips, (chip) => {
 		const picked = moods.find((mood) => mood.id === chip.title);

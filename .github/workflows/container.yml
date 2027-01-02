@@ -27,7 +27,7 @@ jobs:
 
         steps:
             - name: 'Checkout'
-              uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
             - name: 'Free disk space'
               run: |
@@ -50,7 +50,7 @@ jobs:
 
             - name: 'Build image'
               id: build-image
-              uses: redhat-actions/buildah-build@7a95fa7ee0f02d552a32753e7414641a04307056 # master
+              uses: redhat-actions/buildah-build@fe349219661724c38ee6c7c550cf888f5516b32e # master
               with:
                   archs: amd64
                   containerfiles: Dockerfile
@@ -59,7 +59,7 @@ jobs:
                   tags: ${{ steps.setup-tags.outputs.build-tags }}
 
             - name: 'Push to GHCR'
-              uses: redhat-actions/push-to-registry@5ed88d269cf581ea9ef6dd6806d01562096bee9c # v2.8
+              uses: redhat-actions/push-to-registry@8574edeb4472e7345a0730cd12948183718000d3 # v3.0.1
               env:
                   REGISTRY_USER: ${{ github.actor }}
                   REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}

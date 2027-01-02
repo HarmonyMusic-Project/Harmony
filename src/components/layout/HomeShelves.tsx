@@ -1,29 +1,35 @@
 'use client';
 
-import { PAGE_GAP } from '../general/PageTransition';
 import { Box, Button, Center, Flex, Heading, Text } from '@chakra-ui/react';
 import { useAtomValue, useStore } from 'jotai';
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react';
 import { accountAtom } from '../../atoms/AccountAtom';
 import { listeningAtom, moodsAtom } from '../../atoms/ListeningAtom';
-import { accountBridge } from '../../util/account';
 import { useForYou } from '../../hooks/useForYou';
 import { useScrollFade } from '../../hooks/useScrollFade';
+import { accountBridge } from '../../util/account';
 import { type Home, type Shelf, api } from '../../util/api';
-import { recordListen } from '../../util/listening';
-import { rankChips, rankShelves } from '../../util/taste';
-import { hiddenScrollbar } from './home/ShelfCard';
-import LocalShelf from './home/LocalShelf';
-import ShelfSectionView from './home/ShelfSection';
+import { recordListen, topSeeds } from '../../util/listening';
+import { rankChips, rankShelves, songsFirst } from '../../util/taste';
+import { PAGE_GAP } from '../general/PageTransition';
 import { CardShelfSkeleton, ChipsSkeleton, SongShelfSkeleton } from '../pages/Skeletons';
+import LocalShelf from './home/LocalShelf';
+import { hiddenScrollbar } from './home/ShelfCard';
+import ShelfSectionView from './home/ShelfSection';
 import { isSongShelf } from './home/ShelfSection';
 
 const STALE_AFTER_MS = 5 * 60 * 1000;
+const LEAD_SHELVES = 2;
 
 // Survives HomeShelves unmounting (opening an album, searching), so coming back is instant
 // instead of re-showing skeletons; stale data is refreshed in the background.
 // `key` says whose feed it is: the account's own is never shown to a signed-out visitor, nor the other way round.
-const memory: { home: Home | null; chip: string | null; at: number; key: 'in' | 'out' } = { home: null, chip: null, at: 0, key: 'out' };
+const memory: { home: Home | null; chip: string | null; at: number; key: 'in' | 'out' } = {
+	home: null,
+	chip: null,
+	at: 0,
+	key: 'out'
+};
 
 /** The kinds of the first shelves of a feed ("s" a shelf of songs, "c" of cards, a capital if it has a line above its title), kept for the next load's placeholders to match. */
 const SHAPE_KEY = 'harmony-home-shape';
@@ -40,7 +46,6 @@ function storedHome(): Home | null {
 	}
 }
 
-
 // A shelf only draws again when its own data changes: loading more shelves, or the "loading" row at the bottom coming and going,
 // would otherwise draw every shelf on the page again, each time, while it is being scrolled.
 const ShelfSection = memo(ShelfSectionView);
@@ -51,7 +56,8 @@ function Greeting() {
 	useEffect(() => setNow(new Date()), []);
 
 	const hour = now?.getHours() ?? 12;
-	const greeting = hour < 5 ? 'Good night' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+	const greeting =
+		hour < 5 ? 'Good night' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
 	return (
 		<Box minH='52px'>
@@ -97,11 +103,15 @@ export default memo(function HomeShelves() {
 		// An account's feed is already ordered for its owner.
 		const own = memory.key === 'out';
 		const chips = own && !params ? rankChips(data.chips, store.get(moodsAtom), Date.now()) : data.chips;
+		const history = store.get(listeningAtom);
+		const ranked = own ? rankShelves(data.shelves, history, Date.now()) : data.shelves;
+		// With nothing played yet there are no shelves made for this listener, so the feed's own songs open the page.
+		const opensWithSongs = own && !params && topSeeds(history, Date.now(), 1).length === 0;
 		const next = {
 			...data,
 			// Keep the chip row when a mood is picked: its response doesn't include one.
 			chips: params || chips.length === 0 ? (memory.home?.chips ?? chips) : chips,
-			shelves: own ? rankShelves(data.shelves, store.get(listeningAtom), Date.now()) : data.shelves
+			shelves: opensWithSongs ? songsFirst(ranked, isSongShelf) : ranked
 		};
 		Object.assign(memory, { home: next, chip: params, at: Date.now() });
 		setHome(next);
@@ -110,11 +120,17 @@ export default memo(function HomeShelves() {
 		if (!params && memory.key === 'out') {
 			try {
 				localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-				localStorage.setItem(SHAPE_KEY, next.shelves.slice(0, 3).map((shelf) => {
-					const kind = isSongShelf(shelf) ? 's' : 'c';
-					// A capital for a shelf with a small line above its title, which is that much taller.
-					return shelf.subtitle ? kind.toUpperCase() : kind;
-				}).join(''));
+				localStorage.setItem(
+					SHAPE_KEY,
+					next.shelves
+						.slice(0, 3)
+						.map((shelf) => {
+							const kind = isSongShelf(shelf) ? 's' : 'c';
+							// A capital for a shelf with a small line above its title, which is that much taller.
+							return shelf.subtitle ? kind.toUpperCase() : kind;
+						})
+						.join('')
+				);
 			} catch {
 				// Storage full or blocked: the next launch just loads from the network.
 			}
@@ -157,7 +173,10 @@ export default memo(function HomeShelves() {
 			const next = await api.content.getHome({ continuation });
 			if (id === requestId.current && next) {
 				// Only what has just arrived is reordered: the shelves already there stay put.
-				const more = memory.key === 'out' ? rankShelves(next.shelves, store.get(listeningAtom), Date.now()) : next.shelves;
+				const more =
+					memory.key === 'out'
+						? rankShelves(next.shelves, store.get(listeningAtom), Date.now())
+						: next.shelves;
 				setHome((prev) => {
 					if (!prev) return prev;
 					const merged = { ...prev, shelves: [...prev.shelves, ...more], continuation: next.continuation };
@@ -183,6 +202,10 @@ export default memo(function HomeShelves() {
 		// Watched again when more has arrived (a fresh look, so it goes on loading while the end is still close).
 	}, [loadMore, status, home?.continuation]);
 
+	const feed = status === 'ready' ? (home?.shelves ?? []) : [];
+	// How many of the feed's shelves come before the local files: none when there are recommendations above them already.
+	const lead = forYou.length > 0 || forYouPending ? 0 : LEAD_SHELVES;
+
 	return (
 		<Flex direction='column' w='100%' h='100%' minW={0} minH={0}>
 			<Box
@@ -202,8 +225,6 @@ export default memo(function HomeShelves() {
 				style={vFade.style}
 			>
 				<Greeting />
-
-				<LocalShelf />
 
 				{home && home.chips.length > 0 && (
 					<Flex
@@ -264,10 +285,19 @@ export default memo(function HomeShelves() {
 						{/* The same kinds of shelf as last time (a script in the page's head says which), so what replaces them doesn't push the page. */}
 						{[0, 1].map((slot) => (
 							<Fragment key={slot}>
-								<Box className={`shelf-sk shelf-sk-${slot}-song`} display='none' flexShrink={0} pt={`var(--shelf-sk-${slot}, 0px)`}>
+								<Box
+									className={`shelf-sk shelf-sk-${slot}-song`}
+									display='none'
+									flexShrink={0}
+									pt={`var(--shelf-sk-${slot}, 0px)`}
+								>
 									<SongShelfSkeleton />
 								</Box>
-								<Box className={`shelf-sk shelf-sk-${slot}-card`} flexShrink={0} pt={`var(--shelf-sk-${slot}, 0px)`}>
+								<Box
+									className={`shelf-sk shelf-sk-${slot}-card`}
+									flexShrink={0}
+									pt={`var(--shelf-sk-${slot}, 0px)`}
+								>
 									<CardShelfSkeleton />
 								</Box>
 							</Fragment>
@@ -282,8 +312,16 @@ export default memo(function HomeShelves() {
 					</Center>
 				)}
 
-				{status === 'ready' &&
-					home?.shelves.map((shelf, i) => <ShelfSection key={`${shelf.title}-${i}`} shelf={shelf} />)}
+				{feed.slice(0, lead).map((shelf, i) => (
+					<ShelfSection key={`${shelf.title}-${i}`} shelf={shelf} />
+				))}
+
+				{/* After the music to discover, not before it. Also there when the feed fails: these play without a connection. */}
+				{status !== 'loading' && !activeChip && <LocalShelf />}
+
+				{feed.slice(lead).map((shelf, i) => (
+					<ShelfSection key={`${shelf.title}-${i + lead}`} shelf={shelf} />
+				))}
 
 				{status === 'ready' && home?.shelves.length === 0 && (
 					<Center py='80px'>

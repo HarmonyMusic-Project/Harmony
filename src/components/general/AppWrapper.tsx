@@ -29,6 +29,7 @@ import EntityContextMenu from './EntityContextMenu';
 import ButtonTooltips from './ButtonTooltips';
 import Hotkeys from './Hotkeys';
 import ListeningTracker from './ListeningTracker';
+import SessionControlHost from './SessionControlHost';
 import SongContextMenu from './SongContextMenu';
 
 const [DownloadModal, preloadDownloadModal] = loadLater(() => import('./DownloadModal'));
@@ -168,6 +169,7 @@ export default function AppWrapper({ children }: Readonly<{ children: any }>) {
 					{downloadWanted && <DownloadModal />}
 					<ButtonTooltips />
 					<Hotkeys />
+					<SessionControlHost />
 					<ListeningTracker />
 					{fullscreenWanted && <FullscreenPlayer />}
 					<Fade in style={{ zIndex: -1, height: '100%' }}>

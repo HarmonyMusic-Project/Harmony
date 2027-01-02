@@ -24,7 +24,7 @@ import { canActAsAccount } from '../../util/account';
 import formatDuration from '../../util/formatDuration';
 import { copyText } from '../../util/sessionLink';
 import { songUrl } from '../../util/songUrl';
-import { isHostAtom } from '../general/AppFlow';
+import { canControlAtom, canQueueAtom, isHostAtom, sendControl } from '../general/AppFlow';
 import ShelfSection from '../layout/home/ShelfSection';
 import { ArtistLinks, EntityLink } from './EntityLinks';
 import { BackButton, Expandable, Section } from './PageParts';
@@ -109,6 +109,9 @@ function SongContent({ song }: Readonly<{ song: SongPageData }>) {
 	const setSaving = useSetAtom(saveToPlaylistAtom);
 	const setControls = useSetAtom(mediaControlsAtom);
 	const isHost = useAtomValue(isHostAtom);
+	// In a session a guest given control plays it on the host's player; a guest who can add songs only queues it.
+	const canControl = useAtomValue(canControlAtom);
+	const canQueue = useAtomValue(canQueueAtom);
 	const playing = useAtomValue(isPlayingAtom);
 	const currentId = useAtomValue(currentMediaIdAtom);
 	const queue = useAtomValue(currentPlaylistAtom);
@@ -146,6 +149,7 @@ function SongContent({ song }: Readonly<{ song: SongPageData }>) {
 
 	const play = () => {
 		if (isCurrent && isHost) setControls((c) => ({ ...(c ?? defaultMediaControls), isPlaying: !c?.isPlaying }));
+		else if (isCurrent && canControl) sendControl({ type: playing ? 'pause' : 'play' });
 		else playNow(media);
 	};
 
@@ -216,17 +220,19 @@ function SongContent({ song }: Readonly<{ song: SongPageData }>) {
 							</Text>
 						)}
 						<Flex gap='10px' wrap='wrap' mt='8px' justify={{ base: 'center', md: 'flex-start' }}>
-							<Button
-								bg='white'
-								color='black'
-								_hover={{ bg: '#E5E5E5' }}
-								borderRadius='full'
-								leftIcon={isCurrent && isHost && playing ? <MdPause fontSize='22px' /> : <MdPlayArrow fontSize='22px' />}
-								onClick={play}
-							>
-								{isCurrent && isHost ? (playing ? 'Pause' : 'Resume') : isHost ? 'Play' : 'Add to queue'}
-							</Button>
-							{isHost && (
+							{canQueue && (
+								<Button
+									bg='white'
+									color='black'
+									_hover={{ bg: '#E5E5E5' }}
+									borderRadius='full'
+									leftIcon={isCurrent && canControl && playing ? <MdPause fontSize='22px' /> : <MdPlayArrow fontSize='22px' />}
+									onClick={play}
+								>
+									{isCurrent && canControl ? (playing ? 'Pause' : 'Resume') : canControl ? 'Play' : 'Add to queue'}
+								</Button>
+							)}
+							{canControl && (
 								<Button
 									variant='outline'
 									borderRadius='full'
