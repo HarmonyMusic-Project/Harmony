@@ -1,7 +1,7 @@
 import { useAtom } from 'jotai';
 import { useCallback, useEffect } from 'react';
 import { accountAtom } from '../atoms/AccountAtom';
-import { SESSION_LAPSED, accountBridge, accountInfo, setAccountSignedIn } from '../util/account';
+import { SESSION_LAPSED, accountBridge, accountInfo, isAccountSignedIn, setAccountSignedIn } from '../util/account';
 import type { SessionCookie } from '../util/cookieParser';
 
 /**
@@ -24,7 +24,8 @@ export function useAccountSync() {
 		// Signed in at once, so the feed is already the account's by the time it is asked for.
 		setAccountSignedIn(true);
 		const info = await accountInfo();
-		setAccount({ status: 'in', info, canSignIn });
+		// The app still holds the cookies of a session that Google has ended: that is not being signed in.
+		setAccount({ status: isAccountSignedIn() ? 'in' : 'lapsed', info, canSignIn });
 	}, [setAccount]);
 
 	useEffect(() => {
@@ -58,8 +59,9 @@ export function useAccountActions() {
 		if (!signedIn) return false;
 		setAccountSignedIn(true);
 		const info = await accountInfo();
-		setAccount((previous) => ({ ...previous, status: 'in', info }));
-		return true;
+		const accepted = isAccountSignedIn();
+		setAccount((previous) => ({ ...previous, status: accepted ? 'in' : 'lapsed', info }));
+		return accepted;
 	}, [setAccount]);
 
 	/** Signs in with pasted cookies, once the app has checked them with YouTube Music. Says why when it did not work. */
