@@ -34,7 +34,7 @@ import MediaSlider from '../layout/MediaSlider';
 import { canReadAudio, listenTo, refreshVolume, setLevelSource } from '../../util/audioLevels';
 import { levelOf } from '../../util/volumeCurve';
 import { player } from '../../util/playerElement';
-import { hasRequestedSyncRef, isHostAtom, socket } from './AppFlow';
+import { canControlAtom, hasRequestedSyncRef, isHostAtom, sendControl, socket } from './AppFlow';
 
 /** Where a song's sound comes from: the streaming server, or, for a file from this device, an address for the file itself. */
 const playbackURL = (id: string) => (isLocalId(id) ? (localObjectURL(id) ?? sharedURL(id) ?? '') : api.getStreamURL(id));
@@ -997,6 +997,12 @@ export default memo(function MediaPlayer() {
 
 	useEffect(() => {
 		function handleHarmonySeek(e: any) {
+			// A guest given control moves the host's player; theirs follows it.
+			if (!store.get(isHostAtom)) {
+				if (store.get(canControlAtom) && typeof e.detail?.seconds === 'number')
+					sendControl({ type: 'seek', seconds: e.detail.seconds });
+				return;
+			}
 			if (typeof e.detail?.seconds === 'number' && playerRef.current) {
 				if (typeof playerRef.current.seekTo === 'function') {
 					playerRef.current.seekTo(e.detail.seconds, 'seconds');
@@ -1027,6 +1033,10 @@ export default memo(function MediaPlayer() {
 	const lastSeek = useRef(0);
 	const seekTo = useCallback(
 		(to: number) => {
+			if (!store.get(isHostAtom)) {
+				if (store.get(canControlAtom)) sendControl({ type: 'seek', seconds: to });
+				return;
+			}
 			const mine = ++lastSeek.current;
 			const apply = () => {
 				if (!playerRef.current) return;
@@ -1048,11 +1058,13 @@ export default memo(function MediaPlayer() {
 				if (drift < -1.5 || drift > (audio.paused ? 1.5 : 4)) apply();
 			}, 350);
 		},
-		[playerRef]
+		[playerRef, store]
 	);
 
 	// A listener follows the host, so the keyboard's media keys and the system's media controls must not play, pause or
-	// seek their copy. Left alone, the browser does that itself; a handler that does nothing stops it.
+	// seek their copy. Left alone, the browser does that itself; a handler that does nothing stops it. A guest given
+	// control has play and pause sent to the host instead.
+	const canControl = useAtomValue(canControlAtom);
 	useEffect(() => {
 		if (isHost || !('mediaSession' in navigator)) return;
 
@@ -1065,10 +1077,17 @@ export default memo(function MediaPlayer() {
 		};
 		const actions: MediaSessionAction[] = ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'seekto'];
 		for (const action of actions) set(action, () => {});
+		if (canControl) {
+			set('play', () => sendControl({ type: 'play' }));
+			set('pause', () => sendControl({ type: 'pause' }));
+			set('seekto', (details) => {
+				if (typeof details.seekTime === 'number') sendControl({ type: 'seek', seconds: details.seekTime });
+			});
+		}
 		return () => {
 			for (const action of actions) set(action, null);
 		};
-	}, [isHost]);
+	}, [isHost, canControl]);
 
 	// With the screen off a phone may hold back React's renders, so the audio element is told what to do by its own
 	// events: a new song starts by itself once it can, and the system's media controls always know the state.
@@ -1158,8 +1177,14 @@ export default memo(function MediaPlayer() {
 	// always acts on the current playlist.
 	const commandRef = useRef<(command: unknown) => void>(() => {});
 	commandRef.current = (command) => {
-		// Only the host of a session controls playback.
-		if (!isHost || !currentMedia) return;
+		// The host's player is the session's. A guest given control asks it; the others can't.
+		if (!isHost) {
+			if (!canControl) return;
+			if (command === 'play-pause') sendControl({ type: mediaControls?.isPlaying ? 'pause' : 'play' });
+			if (command === 'next' || command === 'previous') sendControl({ type: command });
+			return;
+		}
+		if (!currentMedia) return;
 		if (command === 'play-pause') patchControls({ isPlaying: !mediaControls?.isPlaying });
 		if (command === 'next') playNext();
 		if (command === 'previous') {

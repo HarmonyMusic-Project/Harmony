@@ -11,7 +11,11 @@ const EVENTS = [
 	'seekTo',
 	'requestSyncMedia',
 	'addMediaToPlaylist',
-	'promoteHost'
+	'promoteHost',
+	'syncSettings',
+	'control',
+	'setRole',
+	'setDefaultRole'
 ] as const;
 
 export type WireEvent = (typeof EVENTS)[number];
@@ -21,6 +25,8 @@ const Op = { Hello: 1, Welcome: 2, Reject: 3, Event: 4, Bye: 5, Ping: 6, Pong: 7
 
 /** Of these only the latest matters, so only that is kept to send while away. */
 const LATEST_ONLY = new Set<WireEvent>(['syncMedia', 'syncPlaylist', 'seekTo', 'requestSyncMedia']);
+/** Requests to the host's player are for that moment: sent late, a few skips would all happen at once. */
+const NOW_OR_NEVER = new Set<WireEvent>(['control']);
 const MAX_WAITING = 1000;
 
 const OPEN_TIMEOUT_MS = 10_000;
@@ -88,7 +94,7 @@ export class WireClient {
 		const head = [Op.Event, EVENTS.indexOf(event) + 1];
 		const bytes = data === undefined ? frame(head) : frame(head, JSON.stringify([data]));
 		if (this.connected) this.send(bytes);
-		else if (!this.ended) {
+		else if (!this.ended && !NOW_OR_NEVER.has(event)) {
 			if (LATEST_ONLY.has(event)) this.waiting = this.waiting.filter((entry) => entry.event !== event);
 			if (this.waiting.length < MAX_WAITING) this.waiting.push({ event, data: bytes });
 		}

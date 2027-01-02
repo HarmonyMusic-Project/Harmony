@@ -19,7 +19,8 @@ import { useNav } from '../../../hooks/useNav';
 import { useEntityMenu } from '../../../hooks/useEntityMenu';
 import { useSongMenu } from '../../../hooks/useSongMenu';
 import { EntityLink } from '../../pages/EntityLinks';
-import { isHostAtom, socket } from '../AppFlow';
+import { useQueueActions } from '../../../hooks/useQueueActions';
+import { canControlAtom, canQueueAtom, isHostAtom, sendControl } from '../AppFlow';
 import LocalBadge from './LocalBadge';
 import SoundWave, { coverTreatment } from './SoundWave';
 
@@ -55,6 +56,10 @@ export default memo(function ContentItem({
 	const { openAlbum, openArtist, openPlaylist } = useNav();
 	const [isProcessing, setIsProcessing] = useState(false);
 	const isHost = useAtomValue(isHostAtom);
+	// In a session: a guest given control plays songs on the host's player; one who can add songs queues them.
+	const canControl = useAtomValue(canControlAtom);
+	const canQueue = useAtomValue(canQueueAtom);
+	const actions = useQueueActions();
 	const openMenu = useSongMenu();
 	const openEntityMenu = useEntityMenu();
 
@@ -145,21 +150,26 @@ export default memo(function ContentItem({
 								...controls(),
 								isPlaying: !controls().isPlaying
 							});
+						} else if (canControl) {
+							sendControl({ type: controls().isPlaying ? 'pause' : 'play' });
 						}
 						break;
 					}
-					if (isHost) {
-						setMediaControls({
-							...controls(),
-							isLoading: true,
-							isPlaying: false
-						});
+					if (!isHost) {
+						if (canControl) actions.playNow(playItem);
+						else actions.addMedia([playItem]);
+						break;
 					}
+					setMediaControls({
+						...controls(),
+						isLoading: true,
+						isPlaying: false
+					});
 					setCurrentPlaylist({ ...queue(), [playItem.id]: playItem });
-					if (isHost && store.get(currentMediaAtom)?.id !== playItem.id) {
+					if (store.get(currentMediaAtom)?.id !== playItem.id) {
 						setCurrentMedia(playItem);
 					}
-					if (isHost && !playItem.duration) void fillDuration(store, playItem.id, item.type === ContentType.Video);
+					if (!playItem.duration) void fillDuration(store, playItem.id, item.type === ContentType.Video);
 					break;
 				}
 				case ContentType.Album:
@@ -263,13 +273,13 @@ export default memo(function ContentItem({
 							{(item.type === ContentType.Song || item.type === ContentType.Video) &&
 								(isProcessing ? (
 									<Spinner size='md' />
-								) : isHost ? (
+								) : canControl ? (
 									playback === 'playing' ? (
 										<MdPauseCircle fontSize='30px' />
 									) : (
 										<MdPlayCircle fontSize='30px' />
 									)
-								) : isOnCurrentPlaylist ? (
+								) : !canQueue ? null : isOnCurrentPlaylist ? (
 									<MdPlaylistAddCheck fontSize='30px' />
 								) : (
 									<MdPlaylistAdd fontSize='30px' />
@@ -295,7 +305,7 @@ export default memo(function ContentItem({
 					in={(isHovering || isMobile) && (item.type === ContentType.Song || item.type === ContentType.Video)}
 					transition={{ enter: { duration: 0.2 }, exit: { duration: 0.2 } }}
 				>
-					{isHost ? (
+					{!canQueue ? null : canControl ? (
 						<IconButton
 							variant='ghost'
 							size='sm'
@@ -306,6 +316,12 @@ export default memo(function ContentItem({
 							aria-label={isOnCurrentPlaylist ? 'Remove from playlist' : 'Add to playlist'}
 							onClick={(e) => {
 								e.stopPropagation();
+								if (!isHost) {
+									if (item.type !== ContentType.Song && item.type !== ContentType.Video) return;
+									if (isOnCurrentPlaylist) actions.removeMedia(item.id);
+									else actions.addMedia([item]);
+									return;
+								}
 								if (isOnCurrentPlaylist) {
 									const { [item.id]: _, ...rest } = queue();
 									const filtered = Object.fromEntries(
@@ -340,8 +356,7 @@ export default memo(function ContentItem({
 							onClick={(e) => {
 								if (item.type === ContentType.Song || item.type === ContentType.Video) {
 									e.stopPropagation();
-									setCurrentPlaylist({ ...queue(), [item.id]: item });
-									socket?.emit('addMediaToPlaylist', item);
+									actions.addMedia([item]);
 								}
 							}}
 						/>

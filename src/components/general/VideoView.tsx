@@ -15,7 +15,7 @@ import { api, getImageUrl, sizedImage } from '../../util/api';
 import { isLocalId } from '../../util/localFiles';
 import { localObjectURL, sharedURL } from '../../util/localLibrary';
 import { player } from '../../util/playerElement';
-import { isHostAtom } from './AppFlow';
+import { canControlAtom, isHostAtom, sendControl } from './AppFlow';
 import { PAGE_GAP } from './PageTransition';
 
 // How far the picture may be from the sound before it is nudged back, and before it jumps there (seconds).
@@ -137,6 +137,8 @@ export function Picture({ id, poster }: Readonly<{ id: string; poster: string | 
 function Controls() {
 	const isPlaying = useAtomValue(isPlayingAtom);
 	const isHost = useAtomValue(isHostAtom);
+	// The host, or a guest given control (whose pause goes to the host's player).
+	const canControl = useAtomValue(canControlAtom);
 	const setControls = useSetAtom(mediaControlsAtom);
 	const setVideoMode = useSetAtom(videoModeAtom);
 	const [shown, setShown] = useState(false);
@@ -171,7 +173,9 @@ function Controls() {
 	);
 
 	const toggle = () =>
-		setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }));
+		isHost
+			? setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }))
+			: sendControl({ type: isPlaying ? 'pause' : 'play' });
 
 	return (
 		<Box
@@ -198,9 +202,9 @@ function Controls() {
 					setShown(true);
 					setResting(false);
 					hideLater.current = window.setTimeout(() => setShown(false), 3000);
-				} else if (isHost) toggle();
+				} else if (canControl) toggle();
 			}}
-			cursor={shown && resting ? 'none' : isHost ? 'pointer' : 'default'}
+			cursor={shown && resting ? 'none' : canControl ? 'pointer' : 'default'}
 			opacity={shown && !resting ? 1 : 0}
 			transition='opacity 0.2s'
 			// Dimmed enough to read the buttons over any picture, and no more.
@@ -233,7 +237,7 @@ function Controls() {
 					}}
 				/>
 			)}
-			{isHost && (
+			{canControl && (
 				<Center position='absolute' inset={0} pointerEvents='none'>
 					<IconButton
 						pointerEvents='auto'

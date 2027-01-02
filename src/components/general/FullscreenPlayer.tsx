@@ -44,7 +44,7 @@ import formatDuration from '../../util/formatDuration';
 import { localCoverData } from '../../util/localLibrary';
 import { Lyrics, type LyricsStatus } from '../layout/LeftMenu';
 import LyricStylePicker from '../lyrics/LyricStylePicker';
-import { isHostAtom } from './AppFlow';
+import { canControlAtom } from './AppFlow';
 import { EntityLink, LinkedText, SongLink } from '../pages/EntityLinks';
 import { Picture } from './VideoView';
 import VolumeIcon from './VolumeIcon';
@@ -65,7 +65,7 @@ function Progress({ id, duration }: Readonly<{ id: string; duration: number }>) 
 	const seconds = useAtomValue(useSongSeconds(id));
 	// Seeking moves the current song, which through a mix isn't the one shown yet.
 	const isCurrent = useAtomValue(currentMediaAtom)?.id === id;
-	const isHost = useAtomValue(isHostAtom);
+	const canControl = useAtomValue(canControlAtom);
 	const [drag, setDrag] = useState<number | null>(null);
 	const shown = drag ?? seconds;
 
@@ -80,7 +80,7 @@ function Progress({ id, duration }: Readonly<{ id: string; duration: number }>) 
 				max={Math.max(duration, 1)}
 				step={0.5}
 				value={Math.min(shown, Math.max(duration, 1))}
-				isDisabled={!isHost || !duration}
+				isDisabled={!canControl || !duration}
 				isReadOnly={!isCurrent}
 				focusThumbOnChange={false}
 				onChange={setDrag}
@@ -282,7 +282,7 @@ export default function FullscreenPlayer() {
 	const palette = useAtomValue(paletteAtom);
 	const playing = useAtomValue(isPlayingAtom);
 	const busy = useAtomValue(isBusyAtom);
-	const isHost = useAtomValue(isHostAtom);
+	const canControl = useAtomValue(canControlAtom);
 	const [browserFull, setBrowserFull] = useState(false);
 	// Decided after the first render: the server has no document, and an iPhone's pages can't be made full screen.
 	const [canFullscreen, setCanFullscreen] = useState(false);
@@ -530,13 +530,13 @@ export default function FullscreenPlayer() {
 									<IconButton
 										variant='ghost'
 										aria-label='Previous'
-										isDisabled={!isHost || !hasPrevious}
+										isDisabled={!canControl || !hasPrevious}
 										icon={<MdSkipPrevious size={34} />}
 										onClick={() => command('previous')}
 									/>
 									<IconButton
 										aria-label={playing ? 'Pause' : 'Play'}
-										isDisabled={!isHost || busy}
+										isDisabled={!canControl || busy}
 										boxSize='64px'
 										borderRadius='full'
 										bg='whiteAlpha.300'
@@ -555,7 +555,7 @@ export default function FullscreenPlayer() {
 									<IconButton
 										variant='ghost'
 										aria-label='Next'
-										isDisabled={!isHost || !hasNext}
+										isDisabled={!canControl || !hasNext}
 										icon={<MdSkipNext size={34} />}
 										onClick={() => command('next')}
 									/>

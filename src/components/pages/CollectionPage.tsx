@@ -27,7 +27,8 @@ import {
 import Image from '../general/FadeImage';
 import { Fragment, useCallback, useMemo, useRef, useState } from 'react';
 import { MdDelete, MdEdit, MdLibraryAdd, MdLibraryAddCheck, MdPlayArrow, MdPlaylistAdd, MdShuffle } from 'react-icons/md';
-import { useSetAtom } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
+import { canQueueAtom } from '../general/AppFlow';
 import { useEffect } from 'react';
 import { pageImageAtom } from '../../atoms/PageImageAtom';
 import { useFlash } from '../../hooks/useFlash';
@@ -52,6 +53,7 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 		setPageImage(data.thumbnail || null);
 	}, [data.thumbnail, setPageImage]);
 	const { playMedia, addMedia } = useQueueActions();
+	const canQueue = useAtomValue(canQueueAtom);
 	const fade = useScrollFade<HTMLDivElement>({ axis: 'y', fade: 36 });
 	const isAlbum = data.type === 'ALBUM';
 	const [saveFailed, flashSaveFailed] = useFlash();
@@ -227,7 +229,7 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 								_hover={{ bg: '#E5E5E5' }}
 								borderRadius='full'
 								leftIcon={<MdPlayArrow fontSize='22px' />}
-								isDisabled={media.length === 0}
+								isDisabled={!canQueue || media.length === 0}
 								onClick={() => playMedia(media)}
 							>
 								Play
@@ -236,7 +238,7 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 								variant='outline'
 								borderRadius='full'
 								leftIcon={<MdShuffle fontSize='20px' />}
-								isDisabled={media.length === 0}
+								isDisabled={!canQueue || media.length === 0}
 								onClick={() => playMedia(media, { shuffle: true })}
 							>
 								Shuffle
@@ -247,7 +249,7 @@ export default function CollectionPage({ data }: Readonly<{ data: CollectionPage
 								aria-label='Add all to queue'
 								title='Add all to queue'
 								icon={<MdPlaylistAdd fontSize='22px' />}
-								isDisabled={media.length === 0}
+								isDisabled={!canQueue || media.length === 0}
 								onClick={() => addMedia(media)}
 							/>
 							{canSave && (

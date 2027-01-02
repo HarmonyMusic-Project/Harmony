@@ -3,11 +3,12 @@ import { useMemo, useState } from 'react';
 import { currentMediaAtom } from '../atoms/CurrentMediaAtom';
 import { currentPlaylistAtom } from '../atoms/CurrentPlaylistAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../atoms/MediaControlAtom';
-import { isHostAtom, socket } from '../components/general/AppFlow';
+import { canControlAtom, isHostAtom, sendControl, socket } from '../components/general/AppFlow';
 import { type ShelfItem, api } from '../util/api';
 import { fillDuration } from '../util/fillDuration';
 import { shelfSong } from '../util/shelfSong';
 import { useNav } from './useNav';
+import { useQueueActions } from './useQueueActions';
 
 /**
  * What clicking a Home item does: songs play (or toggle if already playing), albums, playlists and
@@ -21,6 +22,7 @@ export function useShelfAction(item: ShelfItem) {
 	const store = useStore();
 	const { openAlbum, openArtist, openPlaylist } = useNav();
 	const [busy, setBusy] = useState(false);
+	const actions = useQueueActions();
 
 	const isSong = item.type === 'SONG' || item.type === 'VIDEO';
 	const songId = item.videoId ?? item.id;
@@ -38,9 +40,11 @@ export function useShelfAction(item: ShelfItem) {
 					const isHost = store.get(isHostAtom);
 
 					if (store.get(currentMediaAtom)?.id === songId) {
+						const controls = store.get(mediaControlsAtom);
 						if (isHost) {
-							const controls = store.get(mediaControlsAtom);
 							store.set(mediaControlsAtom, { ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying });
+						} else if (store.get(canControlAtom)) {
+							sendControl({ type: controls?.isPlaying ? 'pause' : 'play' });
 						}
 						return;
 					}
@@ -52,17 +56,21 @@ export function useShelfAction(item: ShelfItem) {
 						: await (item.type === 'VIDEO' ? api.content.video(songId) : api.content.song(songId)).catch(() => null);
 					const song = shelfSong(item, details);
 
-					if (isHost) {
-						store.set(mediaControlsAtom, {
-							...(store.get(mediaControlsAtom) ?? defaultMediaControls),
-							isLoading: true,
-							isPlaying: false
-						});
-						store.set(currentMediaAtom, song);
+					// A guest given control plays it on the host's player; one who can add songs queues it.
+					if (!isHost) {
+						if (store.get(canControlAtom)) actions.playNow(song);
+						else actions.addMedia([song]);
+						break;
 					}
+					store.set(mediaControlsAtom, {
+						...(store.get(mediaControlsAtom) ?? defaultMediaControls),
+						isLoading: true,
+						isPlaying: false
+					});
+					store.set(currentMediaAtom, song);
 					store.set(currentPlaylistAtom, { ...store.get(currentPlaylistAtom), [song.id]: song });
 					socket?.emit('addMediaToPlaylist', song);
-					if (isHost) void fillDuration(store, songId, item.type === 'VIDEO');
+					void fillDuration(store, songId, item.type === 'VIDEO');
 					break;
 				}
 				case 'ALBUM':

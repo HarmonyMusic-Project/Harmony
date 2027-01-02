@@ -43,7 +43,7 @@ import LyricsSwap from '../lyrics/LyricsSwap';
 import LyricStylePicker from '../lyrics/LyricStylePicker';
 import StageLyrics from '../lyrics/StageLyrics';
 import { lyricsAlignAtom, lyricsHighlightAtom, lyricsSizeAtom, lyricsStyleAtom } from '../../atoms/LyricsStyleAtom';
-import { isHostAtom } from '../general/AppFlow';
+import { canControlAtom, isHostAtom } from '../general/AppFlow';
 import Arrive from '../general/Arrive';
 import ContentItem from '../general/content/ContentItem';
 import LogoIcon from '../icons/LogoIcon';
@@ -369,6 +369,8 @@ const QueueLists = memo(function QueueLists() {
 	const [currentMedia] = useAtom(currentMediaAtom);
 	const [upNext, setUpNext] = useAtom(upNextAtom);
 	const isHost = useAtomValue(isHostAtom);
+	// A guest given control reorders the queue too (their order goes to the host); Up Next is the host's own list.
+	const canControl = useAtomValue(canControlAtom);
 	const { setOrder, addMedia } = useQueueActions();
 	// Where the dragged row was let go, for the slide to its new place (or back to its old one) to start from.
 	const dropped = useRef<{ id: string; dy: number; reordered: boolean } | null>(null);
@@ -405,7 +407,7 @@ const QueueLists = memo(function QueueLists() {
 	});
 	const ids = [...queueIds, ...upNextIds];
 	const inQueue = queueIds.length;
-	const canDrag = isHost && isWhole;
+	const canDrag = canControl && isWhole;
 
 	const putUpNext = (order: string[]) =>
 		setUpNext((previous) => {
@@ -447,6 +449,7 @@ const QueueLists = memo(function QueueLists() {
 		}
 
 		// Within Up Next.
+		if (!isHost) return;
 		const to = over - inQueue;
 		if (to === from - inQueue) return;
 		const next = upNextIds.filter((entry) => entry !== id);
@@ -548,7 +551,7 @@ const QueueLists = memo(function QueueLists() {
 								media,
 								inQueue + i,
 								songs.length - firstInView + i,
-								canDrag ? () => setUpNext((previous) => previous.filter((entry) => entry.id !== media.id)) : undefined
+								isHost && isWhole ? () => setUpNext((previous) => previous.filter((entry) => entry.id !== media.id)) : undefined
 							)
 						)}
 					</Flex>
@@ -560,10 +563,10 @@ const QueueLists = memo(function QueueLists() {
 
 function Lyric({ l, timestamp, scale = 1 }: Readonly<{ l: string; timestamp?: number; scale?: number }>) {
 	const [isHovering, setIsHovering] = useState(false);
-	const [isHost] = useAtom(isHostAtom);
+	const [canControl] = useAtom(canControlAtom);
 
 	const handleClick = () => {
-		if (!isHost) return;
+		if (!canControl) return;
 		if (timestamp !== undefined) {
 			window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds: timestamp } }));
 		}
@@ -588,7 +591,7 @@ function Lyric({ l, timestamp, scale = 1 }: Readonly<{ l: string; timestamp?: nu
 			onMouseEnter={() => setIsHovering(true)}
 			onMouseLeave={() => setIsHovering(false)}
 			onClick={handleClick}
-			cursor={timestamp !== undefined && isHost ? 'pointer' : 'default'}
+			cursor={timestamp !== undefined && canControl ? 'pointer' : 'default'}
 		>
 			<Text w='100%' fontSize={`${16 * scale}px`} wordBreak='break-word' overflowWrap='break-word' whiteSpace='pre-wrap' maxW='100%' mr='6px'>
 				{l}
@@ -628,7 +631,7 @@ const LyricLine = memo(function LyricLine({
 	highlight,
 	timestamp,
 	state,
-	isHost,
+	canControl,
 	setRef,
 	onSeek,
  delay,
@@ -647,7 +650,7 @@ const LyricLine = memo(function LyricLine({
 	highlight: boolean;
 	timestamp: number;
 	state: LyricState;
-	isHost: boolean;
+	canControl: boolean;
 	setRef: (index: number, element: HTMLDivElement | null) => void;
 	onSeek: (timestamp: number) => void;
 }>) {
@@ -680,7 +683,7 @@ const LyricLine = memo(function LyricLine({
 				bg={isActive && highlight ? '#FFFFFF20' : 'transparent'}
 				transition='background-color 0.3s ease'
 				overflow='hidden'
-				cursor={isHost ? 'pointer' : 'default'}
+				cursor={canControl ? 'pointer' : 'default'}
 				onClick={() => onSeek(timestamp)}
 				_hover={{ bg: isActive && highlight ? '#FFFFFF30' : '#FFFFFF10' }}
 			>
@@ -736,9 +739,9 @@ const LIFT_PER_PX = LINE_LIFT / (400 - NO_LIFT_HEIGHT);
 const SyncedLyrics = memo(function SyncedLyrics({
 	lyrics,
  currentMedia,
- isHost,
+ canControl,
  scale = 1
-}: Readonly<{ lyrics: SyncedLyric[]; currentMedia: any; isHost: boolean; scale?: number }>) {
+}: Readonly<{ lyrics: SyncedLyric[]; currentMedia: any; canControl: boolean; scale?: number }>) {
 	const store = useStore();
 	const clock = useLyricsClock();
 	// Only which line, not the time: the list is drawn again when it changes, not on every tick.
@@ -754,10 +757,10 @@ const SyncedLyrics = memo(function SyncedLyrics({
 
 	const handleLyricClick = useCallback(
 		(timestamp: number) => {
-			if (!isHost) return;
+			if (!canControl) return;
 			window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds: timestamp } }));
 		},
-		[isHost]
+		[canControl]
 	);
 	const setLineRef = useCallback((index: number, element: HTMLDivElement | null) => {
 		lineRefs.current[index] = element;
@@ -915,7 +918,7 @@ const SyncedLyrics = memo(function SyncedLyrics({
 					highlight={highlight}
 					timestamp={lyric.timestamp}
 					state={lineState(index, currentLineIndex)}
-					isHost={isHost}
+					canControl={canControl}
 					setRef={setLineRef}
 					onSeek={handleLyricClick}
 					delay={Math.min(Math.abs(index - openedAt), 10) * 0.025}
@@ -1020,7 +1023,7 @@ export const Lyrics = memo(function Lyrics({
 	// What is there when the lyrics are first shown is simply there.
 	const [opened, setOpened] = useState(false);
 	useEffect(() => setOpened(true), []);
-	const isHost = useAtomValue(isHostAtom) && playing?.id === mediaId;
+	const canControl = useAtomValue(canControlAtom) && playing?.id === mediaId;
 	const shown = useRef<{ id: string; result: LyricsResult | null; done: boolean } | null>(null);
 
 	// The length picks which version of the lyrics to use; it can arrive a moment after the song does.
@@ -1060,7 +1063,7 @@ export const Lyrics = memo(function Lyrics({
 	);
 
 	const seekTo = (seconds: number) => {
-		if (isHost) window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds } }));
+		if (canControl) window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds } }));
 	};
 	const timed = syncedLyrics.length > 0;
 	const staged = timed && style !== 'list';
@@ -1088,7 +1091,7 @@ export const Lyrics = memo(function Lyrics({
 		key = style;
 		body =
 			style === 'list' ? (
-				<SyncedLyrics key={mediaId} lyrics={syncedLyrics} currentMedia={currentMedia} isHost={isHost} scale={listScale} />
+				<SyncedLyrics key={mediaId} lyrics={syncedLyrics} currentMedia={currentMedia} canControl={canControl} scale={listScale} />
 			) : (
 				<StageLyrics
 					lyrics={syncedLyrics}
@@ -1127,7 +1130,7 @@ export const Lyrics = memo(function Lyrics({
 					<Lyric
 						key={i + '-' + l}
 						l={l}
-						timestamp={isHost && currentMedia?.duration ? (i / lines.length) * currentMedia.duration : undefined}
+						timestamp={canControl && currentMedia?.duration ? (i / lines.length) * currentMedia.duration : undefined}
 						scale={listScale}
 					/>
 				))}

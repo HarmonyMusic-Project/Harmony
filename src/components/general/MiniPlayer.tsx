@@ -15,7 +15,7 @@ import { type MiniState, nativeMini } from '../../hooks/useMiniPlayer';
 import { getImageUrl } from '../../util/api';
 import formatDuration from '../../util/formatDuration';
 import { localCoverData } from '../../util/localLibrary';
-import { isHostAtom } from './AppFlow';
+import { canControlAtom } from './AppFlow';
 
 // The window is a page of its own with none of the app's styles, so this is all plain CSS, written for it.
 const CSS = `
@@ -53,7 +53,7 @@ function useMiniState(): MiniState | null {
 	const seconds = useAtomValue(currentSecondsAtom);
 	const playing = useAtomValue(isPlayingAtom);
 	const busy = useAtomValue(isBusyAtom);
-	const isHost = useAtomValue(isHostAtom);
+	const canControl = useAtomValue(canControlAtom);
 	const playlist = useAtomValue(currentPlaylistAtom);
 	const upNext = useAtomValue(upNextAtom);
 	const volume = useAtomValue(volumeAtom);
@@ -71,7 +71,8 @@ function useMiniState(): MiniState | null {
 		seconds,
 		playing,
 		busy,
-		isHost,
+		// Named for the desktop app's miniplayer, which reads it: whether its buttons work (the host, or a guest given control).
+		isHost: canControl,
 		hasPrevious: index > 0,
 		hasNext: !!ids[index + 1] || upNext.some((song) => !playlist[song.id]),
 		volume,
@@ -90,7 +91,7 @@ function Content({ win }: Readonly<{ win: Window }>) {
 	const [showVolume, setShowVolume] = useState(false);
 
 	if (!state) return null;
-	const { name, artist, cover, duration, seconds, playing, busy, isHost, hasPrevious, hasNext, volume, muted } = state;
+	const { name, artist, cover, duration, seconds, playing, busy, isHost: canControl, hasPrevious, hasNext, volume, muted } = state;
 	// Sent to the app's own window: the one that plays the sound.
 	const command = (detail: string) => window.dispatchEvent(new CustomEvent('harmony-command', { detail }));
 	const seek = (fraction: number) =>
@@ -123,7 +124,7 @@ function Content({ win }: Readonly<{ win: Window }>) {
 					min={0}
 					max={1000}
 					value={Math.round((drag ?? progress) * 1000)}
-					disabled={!isHost}
+					disabled={!canControl}
 					aria-label='Seek'
 					onPointerDown={() => (pointerDown.current = true)}
 					onPointerUp={() => {
@@ -161,19 +162,20 @@ function Content({ win }: Readonly<{ win: Window }>) {
 					/>
 				</div>
 				<div className='mini-playback'>
-					<button type='button' aria-label='Previous' disabled={!isHost || !hasPrevious} onClick={() => command('previous')}>
+					<button type='button' aria-label='Previous' disabled={!canControl || !hasPrevious} onClick={() => command('previous')}>
 						<MdSkipPrevious size={28} style={iconStyle} />
 					</button>
 					<button
 						type='button'
 						className='main'
 						aria-label={playing ? 'Pause' : 'Play'}
-						disabled={!isHost || busy}
-						onClick={() => setControls((controls) => ({ ...(controls ?? defaultMediaControls), isPlaying: !controls?.isPlaying }))}
+						disabled={!canControl || busy}
+						// The player's own path, which a guest given control sends to the host.
+						onClick={() => command('play-pause')}
 					>
 						{playing || busy ? <MdPause size={32} style={iconStyle} /> : <MdPlayArrow size={32} style={iconStyle} />}
 					</button>
-					<button type='button' aria-label='Next' disabled={!isHost || !hasNext} onClick={() => command('next')}>
+					<button type='button' aria-label='Next' disabled={!canControl || !hasNext} onClick={() => command('next')}>
 						<MdSkipNext size={28} style={iconStyle} />
 					</button>
 				</div>

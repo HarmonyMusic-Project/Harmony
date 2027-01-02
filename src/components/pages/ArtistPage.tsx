@@ -5,7 +5,8 @@ import { Box, Button, Flex, Heading, Skeleton, Text } from '@chakra-ui/react';
 import Image from '../general/FadeImage';
 import { useMemo, useRef, useState } from 'react';
 import { MdPlayArrow, MdRadio, MdShuffle } from 'react-icons/md';
-import { useSetAtom } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
+import { canQueueAtom } from '../general/AppFlow';
 import { useEffect } from 'react';
 import { pageImageAtom } from '../../atoms/PageImageAtom';
 import { useQueueActions } from '../../hooks/useQueueActions';
@@ -26,6 +27,7 @@ export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>)
 		setPageImage(data.thumbnail || null);
 	}, [data.thumbnail, setPageImage]);
 	const { playMedia } = useQueueActions();
+	const canQueue = useAtomValue(canQueueAtom);
 	const fade = useScrollFade<HTMLDivElement>({ axis: 'y', fade: 36 });
 	// Whether the banner is showing, so the darkening over it only comes in with it and the skeleton under it can be seen.
 	const [bannerLoaded, setBannerLoaded] = useState(false);
@@ -109,7 +111,7 @@ export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>)
 							_hover={{ bg: '#E5E5E5' }}
 							borderRadius='full'
 							leftIcon={<MdPlayArrow fontSize='22px' />}
-							isDisabled={media.length === 0}
+							isDisabled={!canQueue || media.length === 0}
 							onClick={() => playMedia(media)}
 						>
 							Play
@@ -119,7 +121,7 @@ export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>)
 							variant='outline'
 							borderRadius='full'
 							leftIcon={<MdShuffle fontSize='20px' />}
-							isDisabled={media.length === 0}
+							isDisabled={!canQueue || media.length === 0}
 							onClick={() => playMedia(media, { shuffle: true })}
 						>
 							Shuffle
@@ -129,7 +131,7 @@ export default function ArtistPage({ data }: Readonly<{ data: ArtistPageData }>)
 							variant='outline'
 							borderRadius='full'
 							leftIcon={<MdRadio fontSize='20px' />}
-							isDisabled={media.length === 0}
+							isDisabled={!canQueue || media.length === 0}
 							// A radio is the first song followed by what plays next, which the player queues itself.
 							onClick={() => media[0] && playMedia([media[0]])}
 						>

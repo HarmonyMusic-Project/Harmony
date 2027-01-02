@@ -6,7 +6,7 @@ import { currentMediaAtom } from '../../atoms/CurrentMediaAtom';
 import { currentSecondsAtom } from '../../atoms/CurrentSecondsAtom';
 import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
-import { isHostAtom } from './AppFlow';
+import { canControlAtom } from './AppFlow';
 
 const SEEK = 5;
 const VOLUME = 0.05;
@@ -49,7 +49,7 @@ export default function Hotkeys() {
 			} else if (key === ' ') {
 				command('play-pause');
 			} else if (key === 'ArrowLeft' || key === 'ArrowRight') {
-				if (!media || !store.get(isHostAtom)) return;
+				if (!media || !store.get(canControlAtom)) return;
 				const seconds = store.get(currentSecondsAtom);
 				const to = Math.max(0, Math.min(media.duration || Infinity, seconds + (key === 'ArrowRight' ? SEEK : -SEEK)));
 				window.dispatchEvent(new CustomEvent('harmony-seek', { detail: { seconds: to } }));

@@ -61,7 +61,7 @@ import { visualizerModeAtom } from '../../atoms/VisualizerModeAtom';
 import { fullscreenPlayerAtom } from '../../atoms/LyricsStyleAtom';
 import { discordActivityStatusAtom } from '../../atoms/DiscordActivityStatus';
 import { defaultMediaControls, mediaControlsAtom } from '../../atoms/MediaControlAtom';
-import { isHostAtom } from '../general/AppFlow';
+import { canControlAtom, isHostAtom, sendControl } from '../general/AppFlow';
 import MediaPlayer from '../general/MediaPlayer';
 import NowPlaying from './NowPlaying';
 import FullLogoIcon from '../icons/FullLogoIcon';
@@ -92,6 +92,9 @@ export default memo(function Controls() {
 	const [discordActivityStatus] = useAtom(discordActivityStatusAtom);
 	const [mediaControls, setMediaControls] = useAtom(mediaControlsAtom);
 	const [isHost] = useAtom(isHostAtom);
+	// The host, or a guest the host gave control to: their buttons work the host's player.
+	const canControl = useAtomValue(canControlAtom);
+	const command = (detail: string) => window.dispatchEvent(new CustomEvent('harmony-command', { detail }));
 	const [videoMode, setVideoMode] = useAtom(videoModeAtom);
 	const setVisualizerMode = useSetAtom(visualizerModeAtom);
 	const setFullscreenPlayer = useSetAtom(fullscreenPlayerAtom);
@@ -160,8 +163,11 @@ export default memo(function Controls() {
 	const isPhone = useBreakpointValue({ base: true, sm: false });
 	const isTight = useBreakpointValue({ base: false, sm: true, md: false });
 
-	const toggleLoop = () =>
+	const toggleLoop = () => {
+		if (!isHost) return sendControl({ type: 'loop', value: !mediaControls?.isLooping });
 		setMediaControls({ ...(mediaControls ?? defaultMediaControls), isLooping: !mediaControls?.isLooping });
+	};
+	const toggleAutomix = () => (isHost ? setAutomix(!automix) : sendControl({ type: 'automix', value: !automix }));
 	const toggleMute = () =>
 		setMediaControls({ ...(mediaControls ?? defaultMediaControls), isMuted: !mediaControls?.isMuted });
 	const setDownloading = useSetAtom(downloadAtom);
@@ -199,7 +205,7 @@ export default memo(function Controls() {
 						_hover={{ bg: '#FFFFFF14' }}
 						_focus={{ bg: '#FFFFFF14' }}
 						icon={mediaControls?.isLooping ? <MdRepeatOn fontSize='20px' /> : <MdRepeat fontSize='20px' />}
-						isDisabled={!isHost}
+						isDisabled={!canControl}
 						onClick={toggleLoop}
 					>
 						{mediaControls?.isLooping ? 'Stop repeating' : 'Repeat song'}
@@ -225,10 +231,10 @@ export default memo(function Controls() {
 							_hover={{ bg: '#FFFFFF14' }}
 							_focus={{ bg: '#FFFFFF14' }}
 							icon={<AutomixIcon size={20} off={!automix} />}
-							isDisabled={!isHost}
-							onClick={() => setAutomix(!automix)}
+							isDisabled={!canControl}
+							onClick={toggleAutomix}
 						>
-							{isHost ? (automix ? 'Disable Automix' : 'Enable Automix') : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
+							{canControl ? (automix ? 'Disable Automix' : 'Enable Automix') : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
 						</MenuItem>
 					)}
 					{like.available && currentMedia && (
@@ -322,7 +328,7 @@ export default memo(function Controls() {
 			aria-label='Toggle Loop'
 			aria-pressed={!!mediaControls?.isLooping}
 			onClick={toggleLoop}
-			isDisabled={!isHost}
+			isDisabled={!canControl}
 		/>
 	);
 
@@ -387,14 +393,9 @@ export default memo(function Controls() {
 										size={isTight ? 'sm' : 'md'}
 										icon={<MdSkipPrevious fontSize='24px' />}
 										aria-label='Previous'
-										isDisabled={!isHost || !currentPlaylistIdArray[currentMediaIndex! - 1]}
-										onClick={() => {
-											const prevId = currentPlaylistIdArray[currentMediaIndex! - 1];
-											if (prevId) {
-												const prevMedia = currentPlaylist[prevId];
-												if (prevMedia) setCurrentMedia(prevMedia);
-											}
-										}}
+										isDisabled={!canControl || !currentPlaylistIdArray[currentMediaIndex! - 1]}
+										// The player knows what came before; the same path as the keyboard's previous key.
+										onClick={() => command('previous')}
 									/>
 									<IconButton
 										icon={
@@ -403,23 +404,18 @@ export default memo(function Controls() {
 											</IconSwap>
 										}
 										size={isTight ? 'md' : 'lg'}
-										isDisabled={!isHost || mediaControls?.isLoading}
+										isDisabled={!canControl || mediaControls?.isLoading}
 										isLoading={!!mediaControls?.isLoading}
-										onClick={() =>
-											setMediaControls({
-												...(mediaControls ?? defaultMediaControls),
-												isPlaying: !mediaControls?.isPlaying
-											})
-										}
+										onClick={() => command('play-pause')}
 										aria-label='Play'
 									/>
 									<IconButton
 										size={isTight ? 'sm' : 'md'}
 										icon={<MdSkipNext fontSize='24px' />}
 										aria-label='Next'
-										isDisabled={!isHost || !hasNext}
+										isDisabled={!canControl || !hasNext}
 										// The player knows what comes next; the same path as the keyboard's next key.
-										onClick={() => window.dispatchEvent(new CustomEvent('harmony-command', { detail: 'next' }))}
+										onClick={() => command('next')}
 									/>
 									{isPhone && closeButton}
 									{!isTight && <Spacer />}
@@ -471,13 +467,13 @@ export default memo(function Controls() {
 													<IconButton
 														variant='ghost'
 														icon={<AutomixIcon size={24} off={!automix} />}
-														aria-label={isHost ? 'Disable Automix' : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
-														title={isHost ? 'Disable Automix' : 'Only the host can change Automix'}
-														isDisabled={!isHost}
+														aria-label={canControl ? 'Disable Automix' : automix ? 'Automix is on (the host decides)' : 'Automix is off (the host decides)'}
+														title={canControl ? 'Disable Automix' : 'Only the host can change Automix'}
+														isDisabled={!canControl}
 														aria-pressed={!automix}
 														// Lit when Automix is disabled, since it is on unless this is switched on.
 														bg={automix ? undefined : 'whiteAlpha.400'}
-														onClick={() => setAutomix(!automix)}
+														onClick={toggleAutomix}
 													/>
 												)}
 												{loopButton}
